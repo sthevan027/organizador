@@ -926,12 +926,41 @@ const PASTAS_DO_SISTEMA: [&str; 12] = [
 /// de caminho longo e sem barra no fim. Pasta que não existe (mais) é
 /// normalizada só pelo texto: resolve `.` e `..`.
 pub fn chave_de_pasta(p: &Path) -> String {
-    let real = fs::canonicalize(caminho_longo(p)).unwrap_or_else(|_| sem_pontos(p));
+    let real = real_ou_texto(p);
     let t = sem_prefixo(&real)
         .to_string_lossy()
         .replace('/', "\\")
         .to_lowercase();
     t.trim_end_matches('\\').to_string()
+}
+
+/// Caminho real da pasta. Se ela não existe (mais), resolve `.` e `..` pelo
+/// texto e usa o caminho real da parte que existe (assim o nome curto 8.3 da
+/// pasta do usuário também não engana).
+fn real_ou_texto(p: &Path) -> PathBuf {
+    // Sem o prefixo `\\?\`: o Windows resolve os `..` sozinho.
+    if let Ok(r) = fs::canonicalize(p) {
+        return r;
+    }
+    let limpo = sem_pontos(p);
+    let mut cauda: Vec<std::ffi::OsString> = Vec::new();
+    let mut atual = limpo.clone();
+    loop {
+        if let Ok(r) = fs::canonicalize(caminho_longo(&atual)) {
+            let mut saida = r;
+            for parte in cauda.iter().rev() {
+                saida.push(parte);
+            }
+            return saida;
+        }
+        match (atual.file_name().map(ToOwned::to_owned), atual.parent()) {
+            (Some(nome), Some(pai)) => {
+                cauda.push(nome);
+                atual = pai.to_path_buf();
+            }
+            _ => return limpo,
+        }
+    }
 }
 
 /// Resolve `.` e `..` só pelo texto (sem tocar no disco).
