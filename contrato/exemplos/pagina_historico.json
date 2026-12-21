@@ -1,0 +1,20 @@
+{
+  "pagina": 1,
+  "por_pagina": 20,
+  "total": 1,
+  "total_paginas": 1,
+  "local": "d",
+  "limpezas": [
+    {
+      "limpeza_id": "8a0d7f6e-0c1b-4c55-a0f7-6c2d1e9b3a21",
+      "estado": "concluida",
+      "iniciada_em": "2026-12-21T12:10:00Z",
+      "terminada_em": "2026-12-21T12:10:42Z",
+      "bytes_liberados": 1480000000,
+      "bytes_enviados_lixeira": 2000000000,
+      "itens_apagados": 2,
+      "itens_pulados": 1,
+      "itens_com_erro": 1
+    }
+  ]
+}
