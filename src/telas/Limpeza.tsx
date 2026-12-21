@@ -1,0 +1,156 @@
+// Telas 2.5 (Limpando) e 2.6 (Resultado).
+import type { ProgressoLimpeza, ResultadoLimpeza } from "../contrato";
+import { contar, formatarBytes } from "../formato";
+import { TEXTO_PULO, textoErro } from "../textos";
+import { Barra, Caixa, Selo } from "./comum";
+
+export interface LimpandoProps {
+  progresso: ProgressoLimpeza | null;
+  /** Nome do que está sendo limpo agora (a tela traduz o código). */
+  nomeAtual: string | null;
+  /** Já houve o primeiro clique em "Cancelar limpeza". */
+  confirmandoCancelar: boolean;
+  onCancelar(): void;
+  onConfirmarCancelar(): void;
+  onDesistirCancelar(): void;
+}
+
+export function Limpando(p: LimpandoProps) {
+  const parando = p.progresso?.estado === "cancelando";
+  return (
+    <section aria-labelledby="titulo-limpando" className="tela">
+      <h1 id="titulo-limpando" tabIndex={-1}>
+        {parando ? "Parando a limpeza..." : "Limpando..."}
+      </h1>
+      <Barra
+        feitos={p.progresso?.itens_concluidos ?? 0}
+        total={p.progresso?.itens_total ?? null}
+        rotulo="Andamento da limpeza"
+      />
+      <div aria-live="polite" role="status">
+        <p>Agora: {parando ? "parando..." : (p.nomeAtual ?? "preparando")}</p>
+        <p>Liberado até agora: {formatarBytes(p.progresso?.bytes_liberados ?? 0)}</p>
+        <p>Enviado para a Lixeira até agora: {formatarBytes(p.progresso?.bytes_enviados_lixeira ?? 0)}</p>
+      </div>
+      {parando ? null : p.confirmandoCancelar ? (
+        <Caixa tipo="atencao" papel="alert">
+          O que já foi apagado não volta. Parar a limpeza agora?{" "}
+          <button type="button" className="perigo" onClick={p.onConfirmarCancelar} autoFocus>
+            Sim, parar a limpeza
+          </button>{" "}
+          <button type="button" onClick={p.onDesistirCancelar}>
+            Continuar limpando
+          </button>
+        </Caixa>
+      ) : (
+        <p>
+          <button type="button" onClick={p.onCancelar}>
+            Cancelar limpeza
+          </button>
+        </p>
+      )}
+    </section>
+  );
+}
+
+export interface ResultadoProps {
+  resultado: ResultadoLimpeza;
+  onAnalisarDeNovo(): void;
+  onHistorico(): void;
+}
+
+export function ResultadoTela({ resultado: r, onAnalisarDeNovo, onHistorico }: ResultadoProps) {
+  const cancelada = r.estado === "cancelada";
+  const falhou = r.estado === "falhou";
+  const codigosPulados = new Set(r.pulados.map((x) => x.codigo));
+  const titulo = cancelada ? "Limpeza parada" : falhou ? "A limpeza não terminou" : "Limpeza concluída";
+  const diferenca = r.bytes_nao_apagados > 0;
+
+  return (
+    <section aria-labelledby="titulo-resultado" className="tela">
+      <h1 id="titulo-resultado" tabIndex={-1}>
+        {titulo}
+      </h1>
+      {cancelada ? (
+        <Caixa tipo="info">
+          Limpeza parada. Já apagamos {contar(r.apagados.length, "item", "itens")} (
+          {formatarBytes(r.bytes_liberados)} liberados de verdade). O resto não foi tocado.
+        </Caixa>
+      ) : null}
+
+      <div className="totais" role="group" aria-label="Totais">
+        <p>
+          <strong>Liberado de verdade: {formatarBytes(r.bytes_liberados)}</strong>
+        </p>
+        <p>
+          <strong>Enviado para a Lixeira: {formatarBytes(r.bytes_enviados_lixeira)}</strong>
+          <br />
+          <span className="suave">Isso ainda ocupa espaço até a Lixeira ser esvaziada.</span>
+        </p>
+        <p className="suave">
+          Anunciado antes de começar: {formatarBytes(r.bytes_anunciados)}.
+          {diferenca ? ` Ficou sem apagar: ${formatarBytes(r.bytes_nao_apagados)}.` : ""}
+        </p>
+      </div>
+
+      <h2>Apagados ({r.apagados.length})</h2>
+      {r.apagados.length === 0 ? (
+        <p>Nada foi apagado.</p>
+      ) : (
+        <ul className="lista-previa">
+          {r.apagados.map((a, n) => (
+            <li key={`${a.codigo}-${n}`}>
+              <span className="nome">{a.nome}</span>
+              <span className="tamanho">
+                {formatarBytes(a.destino === "lixeira" ? a.bytes_enviados_lixeira : a.bytes_liberados)}
+              </span>
+              <Selo tipo={a.destino === "definitivo" ? "sem-volta" : "tem-volta"}>
+                {a.destino === "definitivo" ? "apagado de vez" : "foi para a Lixeira"}
+              </Selo>
+              {codigosPulados.has(a.codigo) ? <Selo tipo="neutro">limpo em parte</Selo> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {r.pulados.length > 0 ? (
+        <>
+          <h2>Pulados ({r.pulados.length})</h2>
+          <ul className="lista-previa">
+            {r.pulados.map((x, n) => (
+              <li key={`${x.codigo}-${n}`}>
+                <span className="nome">{x.nome}</span>
+                <span className="suave">{TEXTO_PULO[x.motivo]}</span>
+                <span className="tamanho">ficou {formatarBytes(x.bytes_nao_apagados)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+
+      {r.erros.length > 0 ? (
+        <>
+          <h2>Com erro ({r.erros.length})</h2>
+          <ul className="lista-previa">
+            {r.erros.map((x, n) => (
+              <li key={`${x.codigo}-${n}`}>
+                <span className="nome">{x.nome}</span>
+                <span>{textoErro(x.erro)}</span>
+                <span className="tamanho">ficou {formatarBytes(x.bytes_nao_apagados)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+
+      <p className="acoes">
+        <button type="button" className="primario" onClick={onAnalisarDeNovo} autoFocus>
+          Analisar de novo
+        </button>
+        <button type="button" onClick={onHistorico}>
+          Ver histórico
+        </button>
+      </p>
+    </section>
+  );
+}
