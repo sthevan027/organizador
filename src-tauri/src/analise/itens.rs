@@ -1,0 +1,1021 @@
+//! A lista fixa de locais e como cada um vira um item da análise.
+//!
+//! Tudo aqui só lê. Nenhum local vem da tela: a tela só recebe códigos.
+
+use super::raizes::Raizes;
+use super::sistema::{Programa, Sistema};
+use super::varredura::{
+    caminho_longo, eh_antigo, filhos, leitura_negada, mais_velho_que, sem_prefixo, varrer,
+    varrer_varios, Cancelado, Contexto, Medida, Varrido,
+};
+use crate::contrato::{
+    AcaoItem, Bloqueio, CodigoBloqueio, CodigoItem, Destino, EstadoItem, Grupo, Item,
+    MotivoListagem, SubItem,
+};
+use chrono::{DateTime, Utc};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+const DIA: Duration = Duration::from_secs(86_400);
+const MIB: u64 = 1024 * 1024;
+const MAX_SUB_ITENS: usize = 200;
+/// Quantos níveis abaixo de uma pasta de projetos o motor procura.
+const PROFUNDIDADE_PROJETOS: u32 = 6;
+
+/// Pastas (dentro da pasta do usuário) onde o motor procura projetos.
+const PASTAS_DE_PROJETOS: [&str; 8] = [
+    "Documents",
+    "Desktop",
+    "source",
+    "repos",
+    "dev",
+    "projects",
+    "code",
+    "Projetos",
+];
+
+/// O que `verificar_item` precisa para conferir o bloqueio de novo.
+#[derive(Debug, Clone, Default)]
+pub struct Verif {
+    /// Programa (ex.: `chrome.exe`) que, aberto, bloqueia o item.
+    pub navegador: Option<&'static str>,
+    /// Locais que precisam continuar legíveis.
+    pub leitura: Vec<PathBuf>,
+}
+
+pub type Tarefa = fn(&mut Corpo) -> Result<(), Cancelado>;
+
+/// Cada passo da análise: código mostrado no progresso e a função.
+pub const TAREFAS: [(&str, Tarefa); 18] = [
+    ("temporarios_usuario", temporarios_usuario),
+    ("relatorios_erro", relatorios_erro),
+    ("cache_chrome", cache_chrome),
+    ("cache_edge", cache_edge),
+    ("cache_firefox", cache_firefox),
+    ("cache_npm", cache_npm),
+    ("cache_yarn", cache_yarn),
+    ("cache_pip", cache_pip),
+    ("cache_nuget", cache_nuget),
+    ("cache_cargo", cache_cargo),
+    ("pastas_compilacao", projetos),
+    ("lixeira", lixeira),
+    ("downloads_antigos", downloads_antigos),
+    ("hibernacao", hibernacao),
+    ("restos_programas", restos_programas),
+    ("temporarios_windows", temporarios_windows),
+    ("componentes_windows", componentes_windows),
+    ("programas_grandes", programas_e_pastas_grandes),
+];
+
+pub struct Corpo<'a, 'b> {
+    pub raizes: &'a Raizes,
+    pub sistema: &'a dyn Sistema,
+    pub ctx: Contexto<'b>,
+    pub itens: Vec<Item>,
+    pub verifs: HashMap<String, Verif>,
+    pub bytes: u64,
+    processos: Option<Vec<String>>,
+    programas: Option<Vec<Programa>>,
+}
+
+impl<'a, 'b> Corpo<'a, 'b> {
+    pub fn novo(raizes: &'a Raizes, sistema: &'a dyn Sistema, ctx: Contexto<'b>) -> Self {
+        Self {
+            raizes,
+            sistema,
+            ctx,
+            itens: Vec::new(),
+            verifs: HashMap::new(),
+            bytes: 0,
+            processos: None,
+            programas: None,
+        }
+    }
+
+    fn processo_aberto(&mut self, exe: &str) -> bool {
+        let sistema = self.sistema;
+        self.processos
+            .get_or_insert_with(|| sistema.processos())
+            .iter()
+            .any(|p| p == exe)
+    }
+
+    fn programas(&mut self) -> Vec<Programa> {
+        let sistema = self.sistema;
+        self.programas
+            .get_or_insert_with(|| sistema.programas())
+            .clone()
+    }
+
+    fn agora(&self) -> SystemTime {
+        self.ctx.agora
+    }
+
+    fn guardar(&mut self, item: Item, verif: Verif) {
+        self.bytes = self.bytes.saturating_add(item.tamanho_bytes);
+        self.verifs.insert(item.codigo.0.clone(), verif);
+        self.itens.push(item);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Montagem de itens
+// ---------------------------------------------------------------------------
+
+struct Def {
+    codigo: String,
+    nome: String,
+    explicacao: &'static str,
+    motivo: Option<MotivoListagem>,
+    grupo: Grupo,
+    destino: Option<Destino>,
+}
+
+impl Def {
+    fn nova(
+        codigo: &str,
+        nome: &str,
+        explicacao: &'static str,
+        motivo: Option<MotivoListagem>,
+        grupo: Grupo,
+        destino: Option<Destino>,
+    ) -> Self {
+        Self {
+            codigo: codigo.to_string(),
+            nome: nome.to_string(),
+            explicacao,
+            motivo,
+            grupo,
+            destino,
+        }
+    }
+}
+
+fn data(st: SystemTime) -> DateTime<Utc> {
+    DateTime::<Utc>::from(st)
+}
+
+fn bloqueio(codigo: CodigoBloqueio) -> Option<Bloqueio> {
+    Some(Bloqueio { codigo })
+}
+
+/// Deixa `estado` e `vem_marcado` coerentes com `bloqueio` e `precisa_admin`.
+pub fn recalcular(item: &mut Item) {
+    item.estado = if item.bloqueio.is_some() {
+        EstadoItem::Bloqueado
+    } else if item.precisa_admin {
+        EstadoItem::PrecisaAdmin
+    } else {
+        EstadoItem::Disponivel
+    };
+    item.vem_marcado = item.grupo == Grupo::Seguro
+        && item.bloqueio.is_none()
+        && item.sub_itens.is_empty()
+        && !item.precisa_admin;
+}
+
+fn montar(
+    def: &Def,
+    m: Medida,
+    bloq: Option<Bloqueio>,
+    precisa_admin: bool,
+    subs: Vec<SubItem>,
+    ultimo: Option<SystemTime>,
+) -> Item {
+    let (bytes, arquivos, estimado) = if subs.is_empty() {
+        (m.bytes, m.arquivos, m.estimado)
+    } else {
+        (
+            subs.iter().map(|s| s.tamanho_bytes).sum(),
+            subs.iter().map(|s| s.quantidade_arquivos).sum(),
+            subs.iter().any(|s| s.tamanho_estimado),
+        )
+    };
+    let mut item = Item {
+        codigo: CodigoItem(def.codigo.clone()),
+        nome: def.nome.clone(),
+        explicacao: def.explicacao.to_string(),
+        motivo_listagem: def.motivo,
+        grupo: def.grupo,
+        estado: EstadoItem::Disponivel,
+        destino: def.destino,
+        tamanho_bytes: bytes,
+        tamanho_estimado: estimado,
+        quantidade_arquivos: arquivos,
+        precisa_admin,
+        vem_marcado: false,
+        bloqueio: bloq,
+        acao: None,
+        ultimo_uso: ultimo.map(data),
+        ultimo_uso_confiavel: false,
+        sub_itens: subs,
+    };
+    recalcular(&mut item);
+    item
+}
+
+struct Candidato {
+    nome: String,
+    caminho: PathBuf,
+    medida: Medida,
+}
+
+/// Sub-itens dos maiores para os menores (empate: pelo caminho), com no
+/// máximo [`MAX_SUB_ITENS`]. Os códigos são `<item>_01`, `<item>_02`...
+fn sub_itens(item: &str, mut lista: Vec<Candidato>) -> Vec<SubItem> {
+    lista.sort_by(|a, b| {
+        b.medida
+            .bytes
+            .cmp(&a.medida.bytes)
+            .then_with(|| a.caminho.cmp(&b.caminho))
+    });
+    lista.truncate(MAX_SUB_ITENS);
+    lista
+        .into_iter()
+        .enumerate()
+        .map(|(i, c)| SubItem {
+            codigo: CodigoItem(format!("{item}_{:02}", i + 1)),
+            nome: c.nome,
+            caminho_exibicao: Some(sem_prefixo(&c.caminho).to_string_lossy().into_owned()),
+            tamanho_bytes: c.medida.bytes,
+            tamanho_estimado: c.medida.estimado,
+            quantidade_arquivos: c.medida.arquivos,
+            bloqueio: None,
+        })
+        .collect()
+}
+
+fn nome_de(p: &Path) -> String {
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Um item que é a soma de um ou mais locais fixos.
+fn simples(
+    c: &mut Corpo,
+    def: Def,
+    locais: Vec<PathBuf>,
+    idade: Option<Duration>,
+    navegador: Option<&'static str>,
+) -> Result<(), Cancelado> {
+    let (m, sem_leitura) = match varrer_varios(&locais, idade, &mut c.ctx)? {
+        Varrido::Inexistente | Varrido::Atalho => return Ok(()),
+        Varrido::Negado => (Medida::default(), true),
+        Varrido::Medido(m) => (m, false),
+    };
+    if !sem_leitura && m.bytes == 0 && m.arquivos == 0 {
+        return Ok(());
+    }
+    let mut bloq = if sem_leitura {
+        bloqueio(CodigoBloqueio::SemPermissao)
+    } else {
+        None
+    };
+    if let Some(exe) = navegador {
+        if c.processo_aberto(exe) {
+            bloq = bloqueio(CodigoBloqueio::NavegadorAberto);
+        }
+    }
+    let item = montar(&def, m, bloq, false, Vec::new(), None);
+    c.guardar(
+        item,
+        Verif {
+            navegador,
+            leitura: locais,
+        },
+    );
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Seguro
+// ---------------------------------------------------------------------------
+
+fn temporarios_usuario(c: &mut Corpo) -> Result<(), Cancelado> {
+    let def = Def::nova(
+        "temporarios_usuario",
+        "Arquivos temporários",
+        "Sobras que os programas deixam enquanto trabalham. Só entram os com mais de 7 dias. Podem ser apagados sem perder nada seu.",
+        Some(MotivoListagem::MaisDe7Dias),
+        Grupo::Seguro,
+        Some(Destino::Definitivo),
+    );
+    let local = vec![c.raizes.temp_usuario()];
+    simples(c, def, local, Some(7 * DIA), None)
+}
+
+fn relatorios_erro(c: &mut Corpo) -> Result<(), Cancelado> {
+    let def = Def::nova(
+        "relatorios_erro",
+        "Relatórios de erro",
+        "Registros que o Windows guarda quando um programa trava. Só entram os com mais de 30 dias.",
+        Some(MotivoListagem::MaisDe30Dias),
+        Grupo::Seguro,
+        Some(Destino::Definitivo),
+    );
+    let l = &c.raizes.local_appdata;
+    let wer = l.join("Microsoft").join("Windows").join("WER");
+    let locais = vec![
+        l.join("CrashDumps"),
+        wer.join("ReportArchive"),
+        wer.join("ReportQueue"),
+    ];
+    simples(c, def, locais, Some(30 * DIA), None)
+}
+
+// ---------------------------------------------------------------------------
+// Você decide: caches
+// ---------------------------------------------------------------------------
+
+const PASTAS_DE_CACHE_NAVEGADOR: [&str; 3] = ["Cache", "Code Cache", "GPUCache"];
+
+fn caches_chromium(c: &mut Corpo, dados: PathBuf) -> Result<Vec<PathBuf>, Cancelado> {
+    let mut locais = Vec::new();
+    for (caminho, meta) in filhos(&dados, &mut c.ctx)? {
+        let nome = nome_de(&caminho);
+        if meta.is_dir() && (nome == "Default" || nome.starts_with("Profile ")) {
+            for sub in PASTAS_DE_CACHE_NAVEGADOR {
+                locais.push(caminho.join(sub));
+            }
+        }
+    }
+    Ok(locais)
+}
+
+const EXPLICA_CACHE_NAVEGADOR: &str = "Páginas e imagens guardadas para abrir mais rápido. O navegador refaz sozinho. Senhas, histórico e cookies não são tocados.";
+
+fn cache_chrome(c: &mut Corpo) -> Result<(), Cancelado> {
+    let dados = c
+        .raizes
+        .local_appdata
+        .join("Google")
+        .join("Chrome")
+        .join("User Data");
+    let locais = caches_chromium(c, dados)?;
+    let def = Def::nova(
+        "cache_chrome",
+        "Cache do Chrome",
+        EXPLICA_CACHE_NAVEGADOR,
+        Some(MotivoListagem::CacheRefeitoSozinho),
+        Grupo::VoceDecide,
+        Some(Destino::Definitivo),
+    );
+    simples(c, def, locais, None, Some("chrome.exe"))
+}
+
+fn cache_edge(c: &mut Corpo) -> Result<(), Cancelado> {
+    let dados = c
+        .raizes
+        .local_appdata
+        .join("Microsoft")
+        .join("Edge")
+        .join("User Data");
+    let locais = caches_chromium(c, dados)?;
+    let def = Def::nova(
+        "cache_edge",
+        "Cache do Edge",
+        EXPLICA_CACHE_NAVEGADOR,
+        Some(MotivoListagem::CacheRefeitoSozinho),
+        Grupo::VoceDecide,
+        Some(Destino::Definitivo),
+    );
+    simples(c, def, locais, None, Some("msedge.exe"))
+}
+
+fn cache_firefox(c: &mut Corpo) -> Result<(), Cancelado> {
+    let perfis = c
+        .raizes
+        .local_appdata
+        .join("Mozilla")
+        .join("Firefox")
+        .join("Profiles");
+    let mut locais = Vec::new();
+    for (caminho, meta) in filhos(&perfis, &mut c.ctx)? {
+        if meta.is_dir() {
+            locais.push(caminho.join("cache2"));
+        }
+    }
+    let def = Def::nova(
+        "cache_firefox",
+        "Cache do Firefox",
+        EXPLICA_CACHE_NAVEGADOR,
+        Some(MotivoListagem::CacheRefeitoSozinho),
+        Grupo::VoceDecide,
+        Some(Destino::Definitivo),
+    );
+    simples(c, def, locais, None, Some("firefox.exe"))
+}
+
+fn cache_de_programacao(
+    c: &mut Corpo,
+    codigo: &str,
+    nome: &str,
+    local: PathBuf,
+) -> Result<(), Cancelado> {
+    let def = Def::nova(
+        codigo,
+        nome,
+        "Pacotes baixados que o programa guarda. Se precisar de novo, ele baixa outra vez (com internet).",
+        Some(MotivoListagem::CacheRefeitoSozinho),
+        Grupo::VoceDecide,
+        Some(Destino::Definitivo),
+    );
+    simples(c, def, vec![local], None, None)
+}
+
+fn cache_npm(c: &mut Corpo) -> Result<(), Cancelado> {
+    let l = c.raizes.local_appdata.join("npm-cache");
+    cache_de_programacao(c, "cache_npm", "Cache do npm", l)
+}
+
+fn cache_yarn(c: &mut Corpo) -> Result<(), Cancelado> {
+    let l = c.raizes.local_appdata.join("Yarn").join("Cache");
+    cache_de_programacao(c, "cache_yarn", "Cache do Yarn", l)
+}
+
+fn cache_pip(c: &mut Corpo) -> Result<(), Cancelado> {
+    let l = c.raizes.local_appdata.join("pip").join("Cache");
+    cache_de_programacao(c, "cache_pip", "Cache do pip (Python)", l)
+}
+
+fn cache_nuget(c: &mut Corpo) -> Result<(), Cancelado> {
+    let l = c.raizes.local_appdata.join("NuGet").join("v3-cache");
+    cache_de_programacao(c, "cache_nuget", "Cache do NuGet (.NET)", l)
+}
+
+fn cache_cargo(c: &mut Corpo) -> Result<(), Cancelado> {
+    let l = c
+        .raizes
+        .usuario
+        .join(".cargo")
+        .join("registry")
+        .join("cache");
+    cache_de_programacao(c, "cache_cargo", "Cache do Cargo (Rust)", l)
+}
+
+// ---------------------------------------------------------------------------
+// Você decide: pastas de compilação e node_modules
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TipoPasta {
+    Compilacao,
+    NodeModules,
+}
+
+struct Achado {
+    pasta: PathBuf,
+    projeto: PathBuf,
+    tipo: TipoPasta,
+}
+
+fn tem_arquivo_com_extensao(dir: &Path, extensoes: &[&str]) -> bool {
+    let Ok(lista) = fs::read_dir(caminho_longo(dir)) else {
+        return false;
+    };
+    lista.flatten().any(|e| {
+        e.path()
+            .extension()
+            .map(|x| extensoes.iter().any(|y| x.eq_ignore_ascii_case(y)))
+            .unwrap_or(false)
+    })
+}
+
+fn tem_arquivo(dir: &Path, nome: &str) -> bool {
+    fs::symlink_metadata(caminho_longo(&dir.join(nome)))
+        .map(|m| m.is_file())
+        .unwrap_or(false)
+}
+
+/// Procura pastas de compilação e `node_modules` ao lado de um arquivo de
+/// projeto. Não entra nelas e não segue atalhos.
+fn procurar_projetos(
+    dir: &Path,
+    nivel: u32,
+    c: &mut Corpo,
+    achados: &mut Vec<Achado>,
+) -> Result<(), Cancelado> {
+    for (caminho, meta) in filhos(dir, &mut c.ctx)? {
+        if !meta.is_dir() {
+            continue;
+        }
+        let nome = nome_de(&caminho).to_lowercase();
+        match nome.as_str() {
+            ".git" => {}
+            "target" => {
+                if tem_arquivo(dir, "Cargo.toml") {
+                    achados.push(Achado {
+                        pasta: caminho,
+                        projeto: dir.to_path_buf(),
+                        tipo: TipoPasta::Compilacao,
+                    });
+                } else {
+                    c.ctx.pulos.nao_eh_de_projeto += 1;
+                }
+            }
+            "node_modules" => {
+                if tem_arquivo(dir, "package.json") {
+                    achados.push(Achado {
+                        pasta: caminho,
+                        projeto: dir.to_path_buf(),
+                        tipo: TipoPasta::NodeModules,
+                    });
+                } else {
+                    c.ctx.pulos.nao_eh_de_projeto += 1;
+                }
+            }
+            "bin" | "obj" if tem_arquivo_com_extensao(dir, &["csproj", "fsproj", "vbproj"]) => {
+                achados.push(Achado {
+                    pasta: caminho,
+                    projeto: dir.to_path_buf(),
+                    tipo: TipoPasta::Compilacao,
+                });
+            }
+            _ => {
+                if nivel < PROFUNDIDADE_PROJETOS {
+                    procurar_projetos(&caminho, nivel + 1, c, achados)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Projeto sem nenhum arquivo mexido nos últimos 60 dias? Na dúvida, não.
+fn projeto_parado(
+    dir: &Path,
+    c: &mut Corpo,
+    nivel: u32,
+    visitados: &mut u32,
+    mais_novo: &mut Option<SystemTime>,
+) -> Result<bool, Cancelado> {
+    let agora = c.agora();
+    for (caminho, meta) in filhos(dir, &mut c.ctx)? {
+        *visitados += 1;
+        if *visitados > 20_000 {
+            return Ok(false);
+        }
+        if meta.is_dir() {
+            let nome = nome_de(&caminho).to_lowercase();
+            if matches!(nome.as_str(), "node_modules" | ".git" | "target") || nivel >= 4 {
+                continue;
+            }
+            if !projeto_parado(&caminho, c, nivel + 1, visitados, mais_novo)? {
+                return Ok(false);
+            }
+        } else if !eh_antigo(&meta, agora, 60 * DIA) {
+            return Ok(false);
+        } else if let Ok(t) = meta.modified() {
+            *mais_novo = (*mais_novo).max(Some(t));
+        }
+    }
+    Ok(true)
+}
+
+fn projetos(c: &mut Corpo) -> Result<(), Cancelado> {
+    let mut achados = Vec::new();
+    for pasta in PASTAS_DE_PROJETOS {
+        let base = c.raizes.usuario.join(pasta);
+        if let Ok(m) = fs::symlink_metadata(caminho_longo(&base)) {
+            if m.is_dir() && !super::varredura::eh_atalho(&m) {
+                procurar_projetos(&base, 0, c, &mut achados)?;
+            }
+        }
+    }
+    let mut compilacao: Vec<Candidato> = Vec::new();
+    let mut modulos: Vec<Candidato> = Vec::new();
+    let mut ultimo_modulos: Option<SystemTime> = None;
+    for a in achados {
+        c.ctx.conferir_ja()?;
+        let alvo = nome_de(&a.pasta);
+        // Só entra se o Git do projeto ignora a pasta (regra 5 do plano).
+        if !c.sistema.git_ignora(&a.projeto, &alvo) {
+            c.ctx.pulos.nao_eh_de_projeto += 1;
+            continue;
+        }
+        let mut parado_desde = None;
+        if a.tipo == TipoPasta::NodeModules {
+            let mut visitados = 0;
+            if !projeto_parado(&a.projeto, c, 0, &mut visitados, &mut parado_desde)? {
+                c.ctx.pulos.recentes += 1;
+                continue;
+            }
+        }
+        let Varrido::Medido(m) = varrer(&a.pasta, None, &mut c.ctx)? else {
+            continue;
+        };
+        if m.bytes == 0 {
+            continue;
+        }
+        let candidato = Candidato {
+            nome: format!("{} ({})", alvo, nome_de(&a.projeto)),
+            caminho: a.pasta,
+            medida: m,
+        };
+        match a.tipo {
+            TipoPasta::Compilacao => compilacao.push(candidato),
+            TipoPasta::NodeModules => {
+                ultimo_modulos = ultimo_modulos.max(parado_desde);
+                modulos.push(candidato);
+            }
+        }
+    }
+    if !compilacao.is_empty() {
+        let def = Def::nova(
+            "pastas_compilacao",
+            "Pastas de compilação",
+            "Resultado de compilar projetos seus (ex.: a pasta target do Rust). Só entram as que têm o arquivo do projeto ao lado e que o Git ignora. Refeitas na próxima compilação.",
+            Some(MotivoListagem::PastaDeCompilacao),
+            Grupo::VoceDecide,
+            Some(Destino::Definitivo),
+        );
+        let subs = sub_itens("pastas_compilacao", compilacao);
+        let item = montar(&def, Medida::default(), None, false, subs, None);
+        c.guardar(item, Verif::default());
+    }
+    if !modulos.is_empty() {
+        let def = Def::nova(
+            "node_modules_parados",
+            "node_modules de projetos parados",
+            "Bibliotecas baixadas de projetos que você não mexe há mais de 60 dias. O comando de instalar do projeto baixa tudo de novo.",
+            Some(MotivoListagem::ProjetoParadoHa60Dias),
+            Grupo::VoceDecide,
+            Some(Destino::Definitivo),
+        );
+        let subs = sub_itens("node_modules_parados", modulos);
+        let item = montar(&def, Medida::default(), None, false, subs, ultimo_modulos);
+        c.guardar(item, Verif::default());
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Você decide: Lixeira, downloads, hibernação, restos de programas
+// ---------------------------------------------------------------------------
+
+fn lixeira(c: &mut Corpo) -> Result<(), Cancelado> {
+    let def = Def::nova(
+        "lixeira",
+        "Lixeira",
+        "O que você já apagou e ainda está na Lixeira. Esvaziar libera o espaço e não tem volta.",
+        None,
+        Grupo::VoceDecide,
+        Some(Destino::Definitivo),
+    );
+    let local = vec![c.raizes.disco.join("$Recycle.Bin")];
+    simples(c, def, local, None, None)
+}
+
+fn downloads_antigos(c: &mut Corpo) -> Result<(), Cancelado> {
+    let pasta = c.raizes.usuario.join("Downloads");
+    let agora = c.agora();
+    let mut lista = Vec::new();
+    let mut mais_novo: Option<SystemTime> = None;
+    for (caminho, meta) in filhos(&pasta, &mut c.ctx)? {
+        let (medida, antigo) = if meta.is_file() {
+            let m = Medida {
+                bytes: meta.len(),
+                arquivos: 1,
+                estimado: false,
+                ultimo: meta.modified().ok(),
+            };
+            (m, eh_antigo(&meta, agora, 90 * DIA))
+        } else if meta.is_dir() {
+            match varrer(&caminho, None, &mut c.ctx)? {
+                Varrido::Medido(m) if m.arquivos > 0 => {
+                    let antigo = m
+                        .ultimo
+                        .map(|u| mais_velho_que(u, agora, 90 * DIA))
+                        .unwrap_or(false);
+                    (m, antigo)
+                }
+                _ => continue,
+            }
+        } else {
+            continue;
+        };
+        if antigo {
+            mais_novo = mais_novo.max(medida.ultimo);
+            lista.push(Candidato {
+                nome: nome_de(&caminho),
+                caminho,
+                medida,
+            });
+        }
+    }
+    if lista.is_empty() {
+        return Ok(());
+    }
+    let def = Def::nova(
+        "downloads_antigos",
+        "Downloads antigos",
+        "Arquivos da pasta Downloads que ninguém mexe há mais de 90 dias. Você escolhe um a um; vão para a Lixeira.",
+        Some(MotivoListagem::SemUsoHa90Dias),
+        Grupo::VoceDecide,
+        Some(Destino::Lixeira),
+    );
+    let subs = sub_itens("downloads_antigos", lista);
+    let item = montar(&def, Medida::default(), None, false, subs, mais_novo);
+    c.guardar(item, Verif::default());
+    Ok(())
+}
+
+fn hibernacao(c: &mut Corpo) -> Result<(), Cancelado> {
+    c.ctx.conferir_ja()?;
+    let arquivo = caminho_longo(&c.raizes.disco.join("hiberfil.sys"));
+    let (bytes, estimado) = match fs::symlink_metadata(&arquivo) {
+        Ok(m) if m.is_file() => (m.len(), false),
+        Ok(_) => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => (0, true),
+    };
+    let def = Def::nova(
+        "hibernacao",
+        "Hibernação",
+        "Arquivo que guarda o estado do computador ao hibernar. Desligar a hibernação libera o espaço, mas o computador deixa de hibernar e o início rápido some. Dá para ligar de novo.",
+        None,
+        Grupo::VoceDecide,
+        Some(Destino::Definitivo),
+    );
+    let m = Medida {
+        bytes,
+        arquivos: u64::from(!estimado),
+        estimado,
+        ultimo: None,
+    };
+    // Mexer na hibernação pede administrador; a análise só mostra.
+    let item = montar(&def, m, None, true, Vec::new(), None);
+    c.guardar(item, Verif::default());
+    Ok(())
+}
+
+fn normalizar(t: &str) -> String {
+    t.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+const PASTAS_DO_SISTEMA: [&str; 12] = [
+    "microsoft",
+    "windows",
+    "temp",
+    "packages",
+    "programs",
+    "d3dscache",
+    "connecteddevices",
+    "virtualstore",
+    "publishers",
+    "comms",
+    "low",
+    "crashdumps",
+];
+
+fn restos_programas(c: &mut Corpo) -> Result<(), Cancelado> {
+    let agora = c.agora();
+    let mut instalados: Vec<String> = c.programas().iter().map(|p| normalizar(&p.nome)).collect();
+    let mut pastas_de_programas = c.raizes.program_files.clone();
+    pastas_de_programas.push(c.raizes.local_appdata.join("Programs"));
+    for base in &pastas_de_programas {
+        for (caminho, meta) in filhos(base, &mut c.ctx)? {
+            if meta.is_dir() {
+                instalados.push(normalizar(&nome_de(&caminho)));
+            }
+        }
+    }
+    let combina = |pasta: &str| {
+        instalados
+            .iter()
+            .any(|p| p.len() >= 4 && (p.contains(pasta) || pasta.contains(p.as_str())))
+    };
+
+    let mut lista = Vec::new();
+    let appdata = c.raizes.appdata.clone();
+    for (caminho, meta) in filhos(&appdata, &mut c.ctx)? {
+        if !meta.is_dir() {
+            continue;
+        }
+        let nome = nome_de(&caminho);
+        let norma = normalizar(&nome);
+        if norma.len() < 3
+            || PASTAS_DO_SISTEMA.contains(&nome.to_lowercase().as_str())
+            || combina(&norma)
+        {
+            continue;
+        }
+        let Varrido::Medido(m) = varrer(&caminho, None, &mut c.ctx)? else {
+            continue;
+        };
+        // Mexida há pouco: provavelmente de um programa que ainda roda.
+        let recente = m
+            .ultimo
+            .map(|u| !mais_velho_que(u, agora, 30 * DIA))
+            .unwrap_or(true);
+        if m.bytes < MIB || recente {
+            continue;
+        }
+        lista.push(Candidato {
+            nome,
+            caminho,
+            medida: m,
+        });
+    }
+    if lista.is_empty() {
+        return Ok(());
+    }
+    let def = Def::nova(
+        "restos_programas",
+        "Restos de programas já desinstalados",
+        "Pastas de configuração sem nenhum programa instalado com esse nome. Pode ser sobra de um programa removido, ou de um que guarda dados em outro lugar. Nunca vêm marcadas; vão para a Lixeira.",
+        Some(MotivoListagem::ProgramaNaoEncontrado),
+        Grupo::VoceDecide,
+        Some(Destino::Lixeira),
+    );
+    let subs = sub_itens("restos_programas", lista);
+    let item = montar(&def, Medida::default(), None, false, subs, None);
+    c.guardar(item, Verif::default());
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Só com administrador: aparecem como "precisa de admin", tamanho estimado
+// ---------------------------------------------------------------------------
+
+fn temporarios_windows(c: &mut Corpo) -> Result<(), Cancelado> {
+    let pasta = c.raizes.windows.join("Temp");
+    let m = match varrer(&pasta, Some(7 * DIA), &mut c.ctx)? {
+        Varrido::Medido(m) => m,
+        Varrido::Negado => Medida::default(),
+        Varrido::Inexistente | Varrido::Atalho => return Ok(()),
+    };
+    let def = Def::nova(
+        "temporarios_windows",
+        "Temporários do Windows",
+        "Sobras do próprio Windows. Limpar pede permissão de administrador. O tamanho é estimado: o app só conta o que consegue ler sem essa permissão.",
+        Some(MotivoListagem::MaisDe7Dias),
+        Grupo::VoceDecide,
+        Some(Destino::Definitivo),
+    );
+    let m = Medida {
+        estimado: true,
+        ..m
+    };
+    let item = montar(&def, m, None, true, Vec::new(), None);
+    c.guardar(item, Verif::default());
+    Ok(())
+}
+
+fn componentes_windows(c: &mut Corpo) -> Result<(), Cancelado> {
+    c.ctx.conferir_ja()?;
+    let pasta = caminho_longo(&c.raizes.windows.join("WinSxS"));
+    if !fs::symlink_metadata(pasta)
+        .map(|m| m.is_dir())
+        .unwrap_or(false)
+    {
+        return Ok(());
+    }
+    let def = Def::nova(
+        "componentes_windows",
+        "Componentes antigos de atualização",
+        "Versões antigas de partes do Windows que as atualizações deixam. Só a ferramenta oficial do Windows limpa isso, pede administrador, pode demorar e não tem desfazer. O tamanho só é conhecido na hora de limpar.",
+        None,
+        Grupo::VoceDecide,
+        Some(Destino::Definitivo),
+    );
+    let m = Medida {
+        estimado: true,
+        ..Medida::default()
+    };
+    let item = montar(&def, m, None, true, Vec::new(), None);
+    c.guardar(item, Verif::default());
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Só para saber
+// ---------------------------------------------------------------------------
+
+const MAX_PROGRAMAS_GRANDES: usize = 5;
+const MAX_PASTAS_GRANDES: usize = 3;
+const MINIMO_PROGRAMA: u64 = 100 * MIB;
+const MINIMO_PASTA_GRANDE: u64 = 500 * MIB;
+
+const PASTAS_JA_COBERTAS: [&str; 18] = [
+    "appdata",
+    "downloads",
+    "desktop",
+    "documents",
+    "pictures",
+    "music",
+    "videos",
+    "onedrive",
+    "temp",
+    "packages",
+    "microsoft",
+    "programs",
+    "google",
+    "mozilla",
+    "npm-cache",
+    "yarn",
+    "pip",
+    "nuget",
+];
+
+fn programas_e_pastas_grandes(c: &mut Corpo) -> Result<(), Cancelado> {
+    // Programas grandes, pelo tamanho que eles mesmos informam.
+    let mut programas: Vec<Programa> = c
+        .programas()
+        .into_iter()
+        .filter(|p| p.tamanho_bytes.unwrap_or(0) >= MINIMO_PROGRAMA)
+        .collect();
+    programas.sort_by(|a, b| {
+        b.tamanho_bytes
+            .cmp(&a.tamanho_bytes)
+            .then_with(|| a.nome.cmp(&b.nome))
+    });
+    programas.truncate(MAX_PROGRAMAS_GRANDES);
+    for (i, p) in programas.into_iter().enumerate() {
+        let def = Def {
+            codigo: format!("programa_grande_{:02}", i + 1),
+            nome: p.nome,
+            explicacao: "Um dos maiores programas instalados. Quer desinstalar? O botão abre a tela de desinstalar do Windows; o app não desinstala sozinho. O tamanho é o que o próprio programa informa.",
+            motivo: Some(MotivoListagem::MaiorProgramaInstalado),
+            grupo: Grupo::SoParaSaber,
+            destino: None,
+        };
+        let m = Medida {
+            bytes: p.tamanho_bytes.unwrap_or(0),
+            arquivos: 0,
+            estimado: true,
+            ultimo: None,
+        };
+        let mut item = montar(&def, m, None, false, Vec::new(), None);
+        item.acao = Some(AcaoItem::AbrirDesinstalar);
+        c.guardar(item, Verif::default());
+    }
+
+    // Pastas grandes que nenhum outro item cobre.
+    let mut candidatos = Vec::new();
+    let bases = [c.raizes.local_appdata.clone(), c.raizes.usuario.clone()];
+    for base in bases {
+        for (caminho, meta) in filhos(&base, &mut c.ctx)? {
+            let nome = nome_de(&caminho);
+            if !meta.is_dir() {
+                continue;
+            }
+            let baixo = nome.to_lowercase();
+            if PASTAS_JA_COBERTAS.contains(&baixo.as_str()) || baixo.starts_with('.') {
+                continue;
+            }
+            if let Varrido::Medido(m) = varrer(&caminho, None, &mut c.ctx)? {
+                if m.bytes >= MINIMO_PASTA_GRANDE {
+                    candidatos.push(Candidato {
+                        nome,
+                        caminho,
+                        medida: m,
+                    });
+                }
+            }
+        }
+    }
+    candidatos.sort_by(|a, b| {
+        b.medida
+            .bytes
+            .cmp(&a.medida.bytes)
+            .then_with(|| a.caminho.cmp(&b.caminho))
+    });
+    candidatos.truncate(MAX_PASTAS_GRANDES);
+    for (i, cand) in candidatos.into_iter().enumerate() {
+        let def = Def {
+            codigo: format!("pasta_grande_{:02}", i + 1),
+            nome: cand.nome,
+            explicacao: "Uma das pastas que mais ocupam espaço. O app só mostra: não dá para saber sozinho se ainda é usada.",
+            motivo: Some(MotivoListagem::PastaGrande),
+            grupo: Grupo::SoParaSaber,
+            destino: None,
+        };
+        let item = montar(&def, cand.medida, None, false, Vec::new(), None);
+        c.guardar(item, Verif::default());
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Conferir o bloqueio de novo (verificar_item)
+// ---------------------------------------------------------------------------
+
+/// Bloqueio de agora para um item da análise. Só lê.
+pub fn bloqueio_agora(verif: &Verif, sistema: &dyn Sistema) -> Option<Bloqueio> {
+    if let Some(exe) = verif.navegador {
+        if sistema.processos().iter().any(|p| p == exe) {
+            return bloqueio(CodigoBloqueio::NavegadorAberto);
+        }
+    }
+    if !verif.leitura.is_empty() && verif.leitura.iter().all(|l| leitura_negada(l)) {
+        return bloqueio(CodigoBloqueio::SemPermissao);
+    }
+    None
+}

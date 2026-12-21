@@ -9,7 +9,7 @@ Fonte em código: `src-tauri/src/contrato.rs` (Rust) e `src/contrato.ts` (TypeSc
 3. **Datas** em RFC 3339 UTC. **Tamanhos** em bytes inteiros.
 4. **Uma operação por vez** (análise ou limpeza). Outra tentativa dá `ja_existe_operacao_em_andamento`.
 5. **A análise vale 30 minutos** (`valida_ate`) e serve para uma limpeza só.
-6. **Nada é apagado nesta etapa.** Os comandos de análise (`iniciar_analise`, `resultado_analise`, `verificar_item`, `operacao_atual`, `cancelar` da análise) só leem. Os de limpeza, histórico e aviso semanal respondem `nao_implementado`, com validação onde há validador.
+6. **Nada é apagado nesta etapa.** Os comandos de análise (`iniciar_analise`, `resultado_analise`, `verificar_item`, `operacao_atual`, `cancelar` da análise) só leem. Os de limpeza, histórico e aviso semanal respondem `nao_implementado`, com validação onde há validador. Item sem nada a limpar (0 bytes) não é listado. Item que precisa de administrador aparece como `precisa_admin`, com tamanho estimado, sem pedir permissão.
 7. Repositório público: exemplos sem caminho pessoal (`C:\Exemplo\...` apenas).
 
 ## Unidade de limpeza e sub-itens

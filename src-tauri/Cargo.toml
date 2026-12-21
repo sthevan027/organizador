@@ -18,6 +18,19 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(windows)'.dependencies]
+# Leitura (só leitura) da lista de programas instalados.
+winreg = "0.55"
+
+[dev-dependencies]
+tempfile = "3"
+
+[features]
+# Só para os testes: deixa apontar o motor para uma pasta de teste. O app final
+# não usa este recurso e não tem nenhum código dele (caso E24).
+raiz-de-teste = []
 
 [profile.release]
 codegen-units = 1

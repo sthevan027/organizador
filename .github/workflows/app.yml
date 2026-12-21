@@ -39,6 +39,36 @@ jobs:
       - name: Rust - testes
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
 
+      - name: Rust - clippy e testes com a raiz de teste
+        run: |
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked --features raiz-de-teste -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --features raiz-de-teste
+
+      # E24: o build final não pode aceitar nem conter a raiz de teste.
+      - name: Rust - build final recusa a raiz de teste (E24)
+        shell: bash
+        run: |
+          cargo build --manifest-path src-tauri/Cargo.toml --release --locked --example analisar
+          exe=src-tauri/target/release/examples/analisar.exe
+          for texto in "raiz-de-teste" "ORGANIZADOR_RAIZ_DE_TESTE"; do
+            if grep -a -F -q -- "$texto" "$exe"; then
+              echo "o binario final contem o texto '$texto'"; exit 1
+            fi
+          done
+          pasta=$(mktemp -d)
+          set +e
+          "$exe" --raiz-de-teste "$pasta"
+          codigo=$?
+          set -e
+          if [ "$codigo" -ne 2 ]; then
+            echo "o argumento devia ser recusado com codigo 2, veio $codigo"; exit 1
+          fi
+          # A variavel de ambiente e ignorada: a analise roda (so leitura) nas pastas reais.
+          ORGANIZADOR_RAIZ_DE_TESTE="$pasta" "$exe" > saida-analise.txt
+          if grep -a -F -q -- "$pasta" saida-analise.txt; then
+            echo "a saida citou a raiz de teste"; exit 1
+          fi
+
       - name: Tela - tipos
         run: bunx tsc --noEmit
 

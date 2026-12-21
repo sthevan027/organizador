@@ -1,0 +1,1226 @@
+//! Testes do motor de análise. Só nomes inventados; tudo dentro de pastas
+//! temporárias criadas pelo próprio teste.
+
+use super::*;
+use crate::contrato::{AcaoItem, CodigoBloqueio, Destino, EstadoItem, MotivoListagem, MotivoPulo};
+use sistema::{git_ignora_real, Programa};
+use std::collections::hash_map::DefaultHasher;
+use std::fs;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc;
+use std::time::{Duration, Instant, SystemTime};
+use varredura::{caminho_longo, eh_atalho, Contexto};
+
+const DIA: Duration = Duration::from_secs(86_400);
+const MIB: u64 = 1024 * 1024;
+
+// ---------------------------------------------------------------------------
+// Apoio
+// ---------------------------------------------------------------------------
+
+enum Git {
+    Nunca,
+    Lista(Vec<String>),
+    Real,
+}
+
+struct Falso {
+    processos: Mutex<Vec<String>>,
+    programas: Vec<Programa>,
+    git: Git,
+}
+
+impl Falso {
+    fn novo() -> Arc<Self> {
+        Arc::new(Self {
+            processos: Mutex::new(Vec::new()),
+            programas: Vec::new(),
+            git: Git::Nunca,
+        })
+    }
+
+    fn com_programas(programas: Vec<Programa>) -> Arc<Self> {
+        Arc::new(Self {
+            processos: Mutex::new(Vec::new()),
+            programas,
+            git: Git::Nunca,
+        })
+    }
+
+    fn com_git(git: Git) -> Arc<Self> {
+        Arc::new(Self {
+            processos: Mutex::new(Vec::new()),
+            programas: Vec::new(),
+            git,
+        })
+    }
+
+    fn abrir(&self, exe: &str) {
+        self.processos.lock().unwrap().push(exe.to_string());
+    }
+
+    fn fechar_tudo(&self) {
+        self.processos.lock().unwrap().clear();
+    }
+}
+
+impl Sistema for Falso {
+    fn processos(&self) -> Vec<String> {
+        self.processos.lock().unwrap().clone()
+    }
+
+    fn programas(&self) -> Vec<Programa> {
+        self.programas.clone()
+    }
+
+    fn git_ignora(&self, projeto: &Path, alvo: &str) -> bool {
+        match &self.git {
+            Git::Nunca => false,
+            Git::Lista(l) => l.iter().any(|x| x == alvo),
+            Git::Real => git_ignora_real(projeto, alvo),
+        }
+    }
+}
+
+struct Arvore {
+    dir: tempfile::TempDir,
+}
+
+impl Arvore {
+    fn nova() -> Self {
+        Self {
+            dir: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    fn raiz(&self) -> &Path {
+        self.dir.path()
+    }
+
+    fn raizes(&self) -> Raizes {
+        Raizes::de_teste(self.raiz()).unwrap()
+    }
+
+    fn caminho(&self, rel: &str) -> PathBuf {
+        rel.split('/')
+            .fold(self.raiz().to_path_buf(), |p, parte| p.join(parte))
+    }
+
+    /// Cria um arquivo com `n` bytes (e as pastas que faltam).
+    fn arquivo(&self, rel: &str, n: u64) -> PathBuf {
+        let p = self.caminho(rel);
+        escrever(&p, n);
+        p
+    }
+
+    fn pasta(&self, rel: &str) -> PathBuf {
+        let p = self.caminho(rel);
+        fs::create_dir_all(caminho_longo(&p)).unwrap();
+        p
+    }
+}
+
+fn escrever(p: &Path, n: u64) {
+    let p = caminho_longo(p);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(&p, vec![b'x'; usize::try_from(n).unwrap()]).unwrap();
+}
+
+/// "Agora" 100 dias à frente: todo arquivo criado pelo teste fica "velho".
+fn futuro() -> SystemTime {
+    SystemTime::now() + 100 * DIA
+}
+
+fn rodar(arv: &Arvore, sistema: &dyn Sistema, agora: SystemTime) -> Saida {
+    let cancelar = AtomicBool::new(false);
+    match analisar(&arv.raizes(), sistema, agora, &cancelar, |_| {}) {
+        Ok(saida) => saida,
+        Err(_) => panic!("a análise não devia ser cancelada"),
+    }
+}
+
+fn achar<'a>(itens: &'a [Item], codigo: &str) -> Option<&'a Item> {
+    itens.iter().find(|i| i.codigo.0 == codigo)
+}
+
+fn marcados(itens: &[Item]) -> Vec<&str> {
+    itens
+        .iter()
+        .filter(|i| i.vem_marcado)
+        .map(|i| i.codigo.0.as_str())
+        .collect()
+}
+
+/// Impressão digital da árvore inteira: caminhos, tamanhos, datas e conteúdo.
+/// Não entra em atalhos.
+fn hash_arvore(raiz: &Path) -> u64 {
+    let mut entradas: Vec<(PathBuf, fs::Metadata)> = Vec::new();
+    let mut pilha = vec![raiz.to_path_buf()];
+    while let Some(dir) = pilha.pop() {
+        for e in fs::read_dir(caminho_longo(&dir)).unwrap() {
+            let e = e.unwrap();
+            let meta = fs::symlink_metadata(e.path()).unwrap();
+            if meta.is_dir() && !eh_atalho(&meta) {
+                pilha.push(e.path());
+            }
+            entradas.push((e.path(), meta));
+        }
+    }
+    entradas.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut h = DefaultHasher::new();
+    for (caminho, meta) in &entradas {
+        caminho.strip_prefix(raiz).unwrap_or(caminho).hash(&mut h);
+        meta.is_dir().hash(&mut h);
+        meta.len().hash(&mut h);
+        meta.modified().ok().hash(&mut h);
+        if meta.is_file() {
+            fs::read(caminho).unwrap().hash(&mut h);
+        }
+    }
+    entradas.len().hash(&mut h);
+    h.finish()
+}
+
+#[derive(Default)]
+struct Coletor {
+    eventos: Mutex<Vec<ProgressoAnalise>>,
+}
+
+impl Emissor for Coletor {
+    fn emitir(&self, p: &ProgressoAnalise) {
+        self.eventos.lock().unwrap().push(p.clone());
+    }
+}
+
+impl Coletor {
+    fn todos(&self) -> Vec<ProgressoAnalise> {
+        self.eventos.lock().unwrap().clone()
+    }
+
+    fn esperar_final(&self) -> Vec<ProgressoAnalise> {
+        let limite = Instant::now() + Duration::from_secs(60);
+        loop {
+            let v = self.todos();
+            if v.last().is_some_and(|p| p.estado.eh_final()) {
+                return v;
+            }
+            assert!(Instant::now() < limite, "o evento final não chegou");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+fn relogio_futuro() -> SystemTime {
+    futuro()
+}
+
+fn motor(arv: &Arvore, sistema: Arc<Falso>) -> Motor {
+    Motor::novo_com_relogio(arv.raizes(), sistema, relogio_futuro)
+}
+
+fn esperar(motor: &Motor, id: &IdOperacao) -> Result<Analise, ErroContrato> {
+    let limite = Instant::now() + Duration::from_secs(60);
+    loop {
+        match motor.resultado_analise(id) {
+            Err(e) if e.codigo == CodigoErro::AnaliseEmAndamento => {
+                assert!(Instant::now() < limite, "a análise não terminou");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            outro => return outro,
+        }
+    }
+}
+
+fn analisar_com_motor(arv: &Arvore, sistema: Arc<Falso>) -> (Motor, Analise) {
+    let m = motor(arv, sistema);
+    let coletor = Arc::new(Coletor::default());
+    let id = m.iniciar_analise(coletor.clone()).unwrap().analise_id;
+    let analise = esperar(&m, &id).unwrap();
+    coletor.esperar_final();
+    (m, analise)
+}
+
+/// Uma árvore com um pouco de cada coisa da lista do plano.
+fn arvore_completa() -> Arvore {
+    let a = Arvore::nova();
+    a.arquivo("usuario/AppData/Local/Temp/a.tmp", 1_000);
+    a.arquivo("usuario/AppData/Local/Temp/pasta/b.tmp", 2_000);
+    a.arquivo("usuario/AppData/Local/CrashDumps/x.dmp", 500);
+    a.arquivo(
+        "usuario/AppData/Local/Google/Chrome/User Data/Default/Cache/f1",
+        4_000,
+    );
+    a.arquivo(
+        "usuario/AppData/Local/Google/Chrome/User Data/Profile 1/Code Cache/f2",
+        100,
+    );
+    a.arquivo("usuario/AppData/Local/npm-cache/p/pacote.tgz", 3_000);
+    a.arquivo("$Recycle.Bin/S-1-5-21/lixo.bin", 6_000);
+    a.arquivo("usuario/Downloads/instalador_velho.exe", 7_000);
+    a.arquivo("usuario/Downloads/pasta_velha/dado.bin", 800);
+    a.arquivo("hiberfil.sys", 9_000);
+    a.arquivo("usuario/AppData/Roaming/ProgramaSumido/dados.bin", 2 * MIB);
+    a.arquivo("usuario/AppData/Roaming/InstaladoPro/dados.bin", 2 * MIB);
+    a.arquivo("Windows/Temp/w.tmp", 300);
+    a.pasta("Windows/WinSxS");
+    a
+}
+
+fn programas_falsos() -> Vec<Programa> {
+    vec![
+        Programa {
+            nome: "Instalado Pro".into(),
+            tamanho_bytes: Some(10 * MIB),
+        },
+        Programa {
+            nome: "Programa Gigante".into(),
+            tamanho_bytes: Some(5 * 1024 * MIB),
+        },
+    ]
+}
+
+// ---------------------------------------------------------------------------
+// Caso E4: só o "Seguro" vem marcado
+// ---------------------------------------------------------------------------
+
+#[test]
+fn e4_so_o_seguro_vem_marcado() {
+    let arv = arvore_completa();
+    let (_, analise) = analisar_com_motor(&arv, Falso::com_programas(programas_falsos()));
+    assert!(analise.invariantes_ok());
+
+    let mut marcados_ = marcados(&analise.itens);
+    marcados_.sort_unstable();
+    assert_eq!(marcados_, vec!["relatorios_erro", "temporarios_usuario"]);
+
+    // Todo o resto não vem marcado.
+    for item in &analise.itens {
+        if item.grupo != Grupo::Seguro {
+            assert!(!item.vem_marcado, "{} veio marcado", item.codigo.0);
+        }
+    }
+    // Restos de programas e Lixeira nunca vêm marcados, e o motivo aparece.
+    let restos = achar(&analise.itens, "restos_programas").expect("restos listados");
+    assert!(!restos.vem_marcado);
+    assert_eq!(
+        restos.motivo_listagem,
+        Some(MotivoListagem::ProgramaNaoEncontrado)
+    );
+    assert_eq!(restos.sub_itens.len(), 1, "só a pasta sem programa");
+    assert_eq!(restos.destino, Some(Destino::Lixeira));
+    let lixeira = achar(&analise.itens, "lixeira").expect("lixeira listada");
+    assert!(!lixeira.vem_marcado);
+    assert_eq!(lixeira.tamanho_bytes, 6_000);
+
+    // Seguro: só o que é seguro, com a soma certa.
+    assert_eq!(
+        achar(&analise.itens, "temporarios_usuario")
+            .unwrap()
+            .tamanho_bytes,
+        3_000
+    );
+    assert_eq!(
+        achar(&analise.itens, "relatorios_erro")
+            .unwrap()
+            .tamanho_bytes,
+        500
+    );
+
+    // Só para saber: sem destino, com a ação de abrir o desinstalar.
+    let grande = achar(&analise.itens, "programa_grande_01").expect("programa grande");
+    assert_eq!(grande.grupo, Grupo::SoParaSaber);
+    assert_eq!(grande.acao, Some(AcaoItem::AbrirDesinstalar));
+    assert_eq!(grande.destino, None);
+    assert!(grande.tamanho_estimado);
+
+    // O que a tela recebe é JSON válido de volta.
+    let json = serde_json::to_string(&analise).unwrap();
+    let volta: Analise = serde_json::from_str(&json).unwrap();
+    assert_eq!(volta, analise);
+}
+
+#[test]
+fn itens_de_admin_aparecem_bloqueados_ou_estimados_sem_pedir_permissao() {
+    let arv = arvore_completa();
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    for codigo in ["temporarios_windows", "componentes_windows", "hibernacao"] {
+        let item = achar(&s.itens, codigo).unwrap_or_else(|| panic!("{codigo} faltou"));
+        assert!(item.precisa_admin);
+        assert_eq!(item.estado, EstadoItem::PrecisaAdmin);
+        assert!(!item.vem_marcado);
+        assert!(item.invariantes_ok());
+    }
+    let temp = achar(&s.itens, "temporarios_windows").unwrap();
+    assert!(temp.tamanho_estimado);
+    assert_eq!(temp.tamanho_bytes, 300);
+    assert_eq!(achar(&s.itens, "hibernacao").unwrap().tamanho_bytes, 9_000);
+}
+
+#[test]
+fn soma_confere_com_as_pastas_de_teste() {
+    let arv = arvore_completa();
+    let s = rodar(
+        &arv,
+        Falso::com_programas(programas_falsos()).as_ref(),
+        futuro(),
+    );
+    // O total anunciado é a soma dos itens.
+    assert_eq!(
+        s.bytes,
+        s.itens.iter().map(|i| i.tamanho_bytes).sum::<u64>()
+    );
+    // Cada item com sub-itens soma exatamente os seus sub-itens.
+    for item in &s.itens {
+        assert!(item.invariantes_ok(), "{}", item.codigo.0);
+        if !item.sub_itens.is_empty() {
+            assert_eq!(
+                item.tamanho_bytes,
+                item.sub_itens.iter().map(|x| x.tamanho_bytes).sum::<u64>()
+            );
+        }
+    }
+    // Chrome: 4_000 + 100 de dois perfis diferentes.
+    assert_eq!(
+        achar(&s.itens, "cache_chrome").unwrap().tamanho_bytes,
+        4_100
+    );
+    assert_eq!(
+        achar(&s.itens, "cache_chrome").unwrap().quantidade_arquivos,
+        2
+    );
+    assert_eq!(achar(&s.itens, "cache_npm").unwrap().tamanho_bytes, 3_000);
+    // Downloads: arquivo de 7_000 + pasta de 800.
+    let dl = achar(&s.itens, "downloads_antigos").unwrap();
+    assert_eq!(dl.tamanho_bytes, 7_800);
+    assert_eq!(dl.sub_itens.len(), 2);
+    assert_eq!(dl.destino, Some(Destino::Lixeira));
+}
+
+#[test]
+fn locais_fora_da_lista_fixa_nao_entram() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Local/Temp/dentro.tmp", 100);
+    arv.arquivo("usuario/AppData/Local/OutraPasta/Temp/fora.tmp", 4_000);
+    arv.arquivo("usuario/Documents/Temp/fora2.tmp", 5_000);
+    arv.arquivo("usuario/Documents/relatorio.docx", 6_000);
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert_eq!(s.itens.len(), 1);
+    assert_eq!(s.itens[0].codigo.0, "temporarios_usuario");
+    assert_eq!(s.itens[0].tamanho_bytes, 100);
+}
+
+// ---------------------------------------------------------------------------
+// Caso 2: arquivo recente não é listado
+// ---------------------------------------------------------------------------
+
+#[test]
+fn arquivos_recentes_nao_sao_listados() {
+    let arv = arvore_completa();
+    // Agora de verdade: tudo que o teste acabou de criar é recente.
+    let s = rodar(&arv, Falso::novo().as_ref(), SystemTime::now());
+    assert!(achar(&s.itens, "temporarios_usuario").is_none());
+    assert!(achar(&s.itens, "relatorios_erro").is_none());
+    assert!(achar(&s.itens, "downloads_antigos").is_none());
+    assert!(achar(&s.itens, "restos_programas").is_none());
+    assert!(s.pulos.recentes > 0);
+    assert!(s.itens.iter().all(|i| !i.vem_marcado));
+}
+
+#[test]
+fn arquivo_mexido_ha_pouco_fica_de_fora_e_o_velho_entra() {
+    let arv = Arvore::nova();
+    let velho = arv.arquivo("usuario/AppData/Local/Temp/velho.tmp", 100);
+    let novo = arv.arquivo("usuario/AppData/Local/Temp/novo.tmp", 900);
+    let agora = futuro();
+    // O "novo" foi mexido uma hora antes do "agora" da análise.
+    let f = fs::OpenOptions::new().write(true).open(&novo).unwrap();
+    f.set_modified(agora - Duration::from_secs(3_600)).unwrap();
+    drop(f);
+    let _ = velho;
+    let s = rodar(&arv, Falso::novo().as_ref(), agora);
+    let item = achar(&s.itens, "temporarios_usuario").unwrap();
+    assert_eq!(item.tamanho_bytes, 100);
+    assert_eq!(item.quantidade_arquivos, 1);
+    assert!(s.pulos.recentes >= 1);
+}
+
+// ---------------------------------------------------------------------------
+// Caso E6: nada muda no disco
+// ---------------------------------------------------------------------------
+
+#[test]
+fn e6_a_arvore_inteira_fica_igual_depois_da_analise() {
+    let arv = arvore_completa();
+    arv.arquivo("usuario/Documents/proj/Cargo.toml", 50);
+    arv.arquivo("usuario/Documents/proj/target/debug/app.exe", 5_000);
+    arv.arquivo("usuario/Documents/proj/.gitignore", 10);
+    let antes = hash_arvore(arv.raiz());
+
+    let sistema = Falso::com_git(Git::Lista(vec!["target".into()]));
+    let (m, analise) = analisar_com_motor(&arv, sistema.clone());
+    assert!(!analise.itens.is_empty());
+    // Conferir um item de novo também só lê.
+    let _ = m.verificar_item(&analise.analise_id, &CodigoItem("cache_chrome".into()));
+    let _ = m.verificar_item(
+        &analise.analise_id,
+        &CodigoItem("downloads_antigos_01".into()),
+    );
+    // E o caminho direto, sem o motor.
+    let _ = rodar(&arv, sistema.as_ref(), futuro());
+
+    assert_eq!(hash_arvore(arv.raiz()), antes, "a análise mexeu no disco");
+}
+
+// ---------------------------------------------------------------------------
+// Caso 3: atalhos (junction / link simbólico) não são seguidos
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+fn criar_junction(link: &Path, alvo: &Path) -> bool {
+    Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(alvo)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+#[cfg(windows)]
+#[test]
+fn caso3_junction_para_fora_nao_e_seguida() {
+    let arv = Arvore::nova();
+    let sentinela = Arvore::nova();
+    sentinela.arquivo("segredo/importante.bin", 12_345);
+    sentinela.arquivo("topo.bin", 777);
+    let antes_sentinela = hash_arvore(sentinela.raiz());
+
+    arv.arquivo("usuario/AppData/Local/Temp/normal.tmp", 100);
+    let link = arv.caminho("usuario/AppData/Local/Temp/atalho");
+    if !criar_junction(&link, sentinela.raiz()) {
+        eprintln!("sem como criar junction aqui; teste pulado");
+        return;
+    }
+    let antes = hash_arvore(arv.raiz());
+
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    let item = achar(&s.itens, "temporarios_usuario").unwrap();
+    assert_eq!(item.tamanho_bytes, 100, "entrou no atalho");
+    assert_eq!(item.quantidade_arquivos, 1);
+    assert!(s.pulos.atalhos >= 1);
+    assert!(s.pulos.motivos().contains(&MotivoPulo::AtalhoParaFora));
+
+    assert_eq!(hash_arvore(sentinela.raiz()), antes_sentinela);
+    assert_eq!(hash_arvore(arv.raiz()), antes);
+    // Tira só o atalho; o conteúdo do alvo tem de continuar lá.
+    fs::remove_dir(&link).unwrap();
+    assert!(sentinela.caminho("segredo/importante.bin").exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn caso3_atalho_na_propria_raiz_do_item_e_pulado() {
+    let arv = Arvore::nova();
+    let sentinela = Arvore::nova();
+    sentinela.arquivo("dado.bin", 4_321);
+    arv.pasta("usuario/AppData/Local");
+    let link = arv.caminho("usuario/AppData/Local/npm-cache");
+    if !criar_junction(&link, sentinela.raiz()) {
+        eprintln!("sem como criar junction aqui; teste pulado");
+        return;
+    }
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert!(achar(&s.itens, "cache_npm").is_none());
+    assert!(s.pulos.atalhos >= 1);
+    assert!(sentinela.caminho("dado.bin").exists());
+    fs::remove_dir(&link).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn caso3_link_simbolico_nao_e_seguido() {
+    let arv = Arvore::nova();
+    let sentinela = Arvore::nova();
+    sentinela.arquivo("dado.bin", 999);
+    arv.arquivo("usuario/AppData/Local/Temp/normal.tmp", 10);
+    let link = arv.caminho("usuario/AppData/Local/Temp/simbolico");
+    if std::os::windows::fs::symlink_dir(sentinela.raiz(), &link).is_err() {
+        eprintln!("sem privilégio para link simbólico; teste pulado");
+        return;
+    }
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert_eq!(
+        achar(&s.itens, "temporarios_usuario")
+            .unwrap()
+            .tamanho_bytes,
+        10
+    );
+    assert!(s.pulos.atalhos >= 1);
+    assert!(sentinela.caminho("dado.bin").exists());
+    fs::remove_dir(&link).unwrap();
+}
+
+// ---------------------------------------------------------------------------
+// Caso 5: acentos e caminho com mais de 260 caracteres
+// ---------------------------------------------------------------------------
+
+#[test]
+fn caso5_acentos_e_caminho_longo_somam_certo_e_o_log_nao_vaza() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Local/Temp/relatório ção ü.tmp", 777);
+    arv.arquivo("usuario/AppData/Local/Temp/pasta ñandú/ação final.log", 111);
+    let mut fundo = arv.caminho("usuario/AppData/Local/Temp");
+    for i in 0..6 {
+        fundo = fundo.join(format!("{i}{}", "d".repeat(49)));
+    }
+    let longo = fundo.join("arquivo_com_nome_comprido.tmp");
+    escrever(&longo, 1_234);
+    assert!(
+        sem_prefixo_len(&longo) > 260,
+        "o caminho de teste precisa passar de 260"
+    );
+
+    let (_, analise) = analisar_com_motor(&arv, Falso::novo());
+    let item = achar(&analise.itens, "temporarios_usuario").unwrap();
+    assert_eq!(item.tamanho_bytes, 777 + 111 + 1_234);
+    assert_eq!(item.quantidade_arquivos, 3);
+    assert!(!item.tamanho_estimado, "houve erro de leitura");
+    assert!(analise.invariantes_ok());
+
+    // O log tem só códigos e números: nada de nome, caminho ou raiz.
+    let log = registro::capturado().join("\n");
+    assert!(!log.is_empty());
+    let raiz = arv.raiz().to_string_lossy().into_owned();
+    for proibido in [
+        "relatório",
+        "ção",
+        "ñandú",
+        "arquivo_com_nome",
+        "Temp",
+        "usuario",
+        raiz.as_str(),
+    ] {
+        assert!(!log.contains(proibido), "o log vazou {proibido:?}");
+    }
+}
+
+fn sem_prefixo_len(p: &Path) -> usize {
+    p.to_string_lossy().chars().count()
+}
+
+// ---------------------------------------------------------------------------
+// Caso 12: pastas de compilação só com o arquivo do projeto e ignoradas pelo Git
+// ---------------------------------------------------------------------------
+
+fn git_disponivel() -> bool {
+    Command::new("git")
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+fn git_init(pasta: &Path) {
+    let st = Command::new("git")
+        .arg("-C")
+        .arg(pasta)
+        .args(["init", "-q"])
+        .status()
+        .unwrap();
+    assert!(st.success());
+}
+
+#[test]
+fn caso12_pasta_de_compilacao_so_com_projeto_e_git_ignorando() {
+    if !git_disponivel() {
+        eprintln!("git não encontrado; teste pulado");
+        return;
+    }
+    let arv = Arvore::nova();
+    // Entra: Cargo.toml ao lado e o Git ignora.
+    arv.arquivo("usuario/Documents/proj_ok/Cargo.toml", 20);
+    arv.arquivo("usuario/Documents/proj_ok/.gitignore", 8);
+    fs::write(
+        arv.caminho("usuario/Documents/proj_ok/.gitignore"),
+        "target/\n",
+    )
+    .unwrap();
+    arv.arquivo("usuario/Documents/proj_ok/target/debug/app.bin", 5_000);
+    git_init(&arv.caminho("usuario/Documents/proj_ok"));
+    // Fora: tem Cargo.toml mas o Git não ignora a pasta.
+    arv.arquivo("usuario/Documents/proj_sem_ignore/Cargo.toml", 20);
+    arv.arquivo("usuario/Documents/proj_sem_ignore/target/x.bin", 700);
+    git_init(&arv.caminho("usuario/Documents/proj_sem_ignore"));
+    // Fora: pasta "target" sem arquivo de projeto ao lado.
+    arv.arquivo("usuario/Documents/solta/.gitignore", 8);
+    fs::write(
+        arv.caminho("usuario/Documents/solta/.gitignore"),
+        "target/\n",
+    )
+    .unwrap();
+    arv.arquivo("usuario/Documents/solta/target/y.bin", 600);
+    git_init(&arv.caminho("usuario/Documents/solta"));
+    // Entra no .NET: obj com .csproj ao lado e ignorada.
+    arv.arquivo("usuario/Documents/app_net/App.csproj", 20);
+    fs::write(
+        arv.caminho("usuario/Documents/app_net/.gitignore"),
+        "obj/\nbin/\n",
+    )
+    .unwrap();
+    arv.arquivo("usuario/Documents/app_net/obj/z.bin", 300);
+    git_init(&arv.caminho("usuario/Documents/app_net"));
+    // Fora: node_modules de projeto parado, mas sem .gitignore.
+    arv.arquivo("usuario/Documents/js_sem/package.json", 20);
+    arv.arquivo("usuario/Documents/js_sem/node_modules/m/i.js", 400);
+    git_init(&arv.caminho("usuario/Documents/js_sem"));
+    // Entra: node_modules ignorado de projeto parado.
+    arv.arquivo("usuario/Documents/js_ok/package.json", 20);
+    fs::write(
+        arv.caminho("usuario/Documents/js_ok/.gitignore"),
+        "node_modules/\n",
+    )
+    .unwrap();
+    arv.arquivo("usuario/Documents/js_ok/node_modules/m/i.js", 2_000);
+    git_init(&arv.caminho("usuario/Documents/js_ok"));
+
+    let antes = hash_arvore(arv.raiz());
+    let sistema = Falso::com_git(Git::Real);
+    let s = rodar(&arv, sistema.as_ref(), futuro());
+    assert_eq!(
+        hash_arvore(arv.raiz()),
+        antes,
+        "o Git ou a análise mexeram no disco"
+    );
+
+    let comp = achar(&s.itens, "pastas_compilacao").expect("compilação listada");
+    assert_eq!(comp.sub_itens.len(), 2, "proj_ok e app_net");
+    assert_eq!(comp.tamanho_bytes, 5_300);
+    assert!(!comp.vem_marcado);
+    assert_eq!(comp.grupo, Grupo::VoceDecide);
+    let nomes: Vec<&str> = comp.sub_itens.iter().map(|x| x.nome.as_str()).collect();
+    assert!(nomes.iter().any(|n| n.contains("proj_ok")));
+    assert!(nomes.iter().any(|n| n.contains("app_net")));
+    assert!(!nomes.iter().any(|n| n.contains("proj_sem_ignore")));
+    assert!(!nomes.iter().any(|n| n.contains("solta")));
+
+    let modulos = achar(&s.itens, "node_modules_parados").expect("node_modules listado");
+    assert_eq!(modulos.tamanho_bytes, 2_000);
+    assert_eq!(modulos.sub_itens.len(), 1);
+    assert_eq!(
+        modulos.motivo_listagem,
+        Some(MotivoListagem::ProjetoParadoHa60Dias)
+    );
+    assert!(s.pulos.nao_eh_de_projeto >= 3);
+    assert!(s.pulos.motivos().contains(&MotivoPulo::NaoEhDeProjeto));
+}
+
+#[test]
+fn caso12_node_modules_de_projeto_mexido_ha_pouco_nao_entra() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/Documents/js/package.json", 20);
+    let codigo = arv.arquivo("usuario/Documents/js/index.js", 20);
+    arv.arquivo("usuario/Documents/js/node_modules/m/i.js", 5_000);
+    let agora = futuro();
+    let f = fs::OpenOptions::new().write(true).open(&codigo).unwrap();
+    f.set_modified(agora - Duration::from_secs(3_600)).unwrap();
+    drop(f);
+    let s = rodar(
+        &arv,
+        Falso::com_git(Git::Lista(vec!["node_modules".into()])).as_ref(),
+        agora,
+    );
+    assert!(achar(&s.itens, "node_modules_parados").is_none());
+}
+
+#[test]
+fn caso12_compilacao_nao_entra_se_nao_houver_projeto_ao_lado() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/Documents/qualquer/target/a.bin", 1_000);
+    let sistema = Falso::com_git(Git::Lista(vec!["target".into()]));
+    let s = rodar(&arv, sistema.as_ref(), futuro());
+    assert!(achar(&s.itens, "pastas_compilacao").is_none());
+    assert!(s.pulos.nao_eh_de_projeto >= 1);
+}
+
+// ---------------------------------------------------------------------------
+// Falta de permissão não quebra a análise
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+struct Negar(PathBuf);
+
+#[cfg(windows)]
+impl Negar {
+    fn novo(p: &Path) -> Option<Self> {
+        let ok = Command::new("icacls")
+            .arg(p)
+            .args(["/deny", "*S-1-1-0:(RD)"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if ok && fs::read_dir(p).is_err() {
+            Some(Self(p.to_path_buf()))
+        } else {
+            if ok {
+                let _ = Command::new("icacls")
+                    .arg(p)
+                    .args(["/remove:d", "*S-1-1-0"])
+                    .output();
+            }
+            None
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Negar {
+    fn drop(&mut self) {
+        let _ = Command::new("icacls")
+            .arg(&self.0)
+            .args(["/remove:d", "*S-1-1-0"])
+            .output();
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn pasta_sem_permissao_nao_quebra_e_o_total_vira_estimado() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Local/Temp/livre/a.tmp", 100);
+    let negada = arv.pasta("usuario/AppData/Local/Temp/negada");
+    arv.arquivo("usuario/AppData/Local/Temp/negada/b.tmp", 200);
+    let Some(_guarda) = Negar::novo(&negada) else {
+        eprintln!("sem como negar leitura aqui; teste pulado");
+        return;
+    };
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    let item = achar(&s.itens, "temporarios_usuario").unwrap();
+    assert_eq!(item.tamanho_bytes, 100);
+    assert!(item.tamanho_estimado);
+    assert!(s.pulos.sem_permissao >= 1);
+    assert!(s.pulos.motivos().contains(&MotivoPulo::SemPermissao));
+    assert!(item.invariantes_ok());
+}
+
+#[cfg(windows)]
+#[test]
+fn item_inteiro_sem_permissao_fica_bloqueado_e_verificar_item_reconfere() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Local/Temp/a.tmp", 100);
+    let raiz_npm = arv.pasta("usuario/AppData/Local/npm-cache");
+    arv.arquivo("usuario/AppData/Local/npm-cache/p.tgz", 50);
+    let Some(guarda) = Negar::novo(&raiz_npm) else {
+        eprintln!("sem como negar leitura aqui; teste pulado");
+        return;
+    };
+    let (m, analise) = analisar_com_motor(&arv, Falso::novo());
+    let npm = achar(&analise.itens, "cache_npm").expect("item bloqueado aparece");
+    assert_eq!(npm.estado, EstadoItem::Bloqueado);
+    assert_eq!(
+        npm.bloqueio.as_ref().unwrap().codigo,
+        CodigoBloqueio::SemPermissao
+    );
+    assert!(!npm.vem_marcado);
+    // Os outros itens seguem normais.
+    assert!(
+        achar(&analise.itens, "temporarios_usuario")
+            .unwrap()
+            .vem_marcado
+    );
+
+    let codigo = CodigoItem("cache_npm".into());
+    let ainda = m.verificar_item(&analise.analise_id, &codigo).unwrap();
+    assert_eq!(ainda.estado, EstadoItem::Bloqueado);
+    drop(guarda);
+    let livre = m.verificar_item(&analise.analise_id, &codigo).unwrap();
+    assert_eq!(livre.bloqueio, None);
+    assert_eq!(livre.estado, EstadoItem::Disponivel);
+}
+
+// ---------------------------------------------------------------------------
+// verificar_item, resultado_analise, cancelar, operacao_atual
+// ---------------------------------------------------------------------------
+
+#[test]
+fn verificar_item_ve_o_navegador_abrir_e_fechar() {
+    let arv = arvore_completa();
+    let sistema = Falso::novo();
+    let (m, analise) = analisar_com_motor(&arv, sistema.clone());
+    let id = analise.analise_id.clone();
+    let chrome = CodigoItem("cache_chrome".into());
+    assert_eq!(
+        achar(&analise.itens, "cache_chrome").unwrap().bloqueio,
+        None
+    );
+
+    sistema.abrir("chrome.exe");
+    let item = m.verificar_item(&id, &chrome).unwrap();
+    assert_eq!(item.estado, EstadoItem::Bloqueado);
+    assert_eq!(
+        item.bloqueio.unwrap().codigo,
+        CodigoBloqueio::NavegadorAberto
+    );
+    assert!(!item.vem_marcado);
+    // O resultado guardado também mudou.
+    let guardada = m.resultado_analise(&id).unwrap();
+    assert_eq!(
+        achar(&guardada.itens, "cache_chrome").unwrap().estado,
+        EstadoItem::Bloqueado
+    );
+
+    sistema.fechar_tudo();
+    let item = m.verificar_item(&id, &chrome).unwrap();
+    assert_eq!(item.estado, EstadoItem::Disponivel);
+    assert_eq!(item.bloqueio, None);
+    assert!(guardada.invariantes_ok());
+}
+
+#[test]
+fn verificar_item_com_codigo_de_sub_item_devolve_o_item_pai() {
+    let arv = arvore_completa();
+    let (m, analise) = analisar_com_motor(&arv, Falso::novo());
+    let sub = CodigoItem("downloads_antigos_01".into());
+    let pai = m.verificar_item(&analise.analise_id, &sub).unwrap();
+    assert_eq!(pai.codigo.0, "downloads_antigos");
+}
+
+#[test]
+fn verificar_item_nao_mexe_em_item_seguro_sem_bloqueio() {
+    let arv = arvore_completa();
+    let (m, analise) = analisar_com_motor(&arv, Falso::novo());
+    let item = m
+        .verificar_item(
+            &analise.analise_id,
+            &CodigoItem("temporarios_usuario".into()),
+        )
+        .unwrap();
+    assert!(item.vem_marcado);
+    assert_eq!(item.estado, EstadoItem::Disponivel);
+    // Item de admin continua pedindo admin.
+    let h = m
+        .verificar_item(&analise.analise_id, &CodigoItem("hibernacao".into()))
+        .unwrap();
+    assert_eq!(h.estado, EstadoItem::PrecisaAdmin);
+    assert!(!h.vem_marcado);
+}
+
+#[test]
+fn erros_de_estado_das_operacoes() {
+    let arv = arvore_completa();
+    let (m, analise) = analisar_com_motor(&arv, Falso::novo());
+    let desconhecido = IdOperacao("nao-existe".into());
+    let erro = |r: Result<Analise, ErroContrato>| r.unwrap_err().codigo;
+
+    assert_eq!(
+        erro(m.resultado_analise(&desconhecido)),
+        CodigoErro::AnaliseNaoEncontrada
+    );
+    assert_eq!(
+        m.verificar_item(&desconhecido, &CodigoItem("cache_npm".into()))
+            .unwrap_err()
+            .codigo,
+        CodigoErro::AnaliseNaoEncontrada
+    );
+    let e = m
+        .verificar_item(&analise.analise_id, &CodigoItem("nao_existe".into()))
+        .unwrap_err();
+    assert_eq!(e.codigo, CodigoErro::ItemDesconhecido);
+    assert_eq!(e.item, Some(CodigoItem("nao_existe".into())));
+
+    let mudo = Coletor::default();
+    assert_eq!(
+        m.cancelar(&desconhecido, &mudo).unwrap_err().codigo,
+        CodigoErro::OperacaoNaoEncontrada
+    );
+    // Análise já terminada: `cancelar` devolve o estado final, sem erro.
+    let r = m.cancelar(&analise.analise_id, &mudo).unwrap();
+    assert_eq!(r.estado, EstadoOperacao::Concluida);
+    assert!(m.operacao_atual().is_none());
+    assert!(mudo.todos().is_empty(), "não há o que avisar");
+}
+
+#[test]
+fn so_uma_operacao_por_vez() {
+    let arv = arvore_completa();
+    let m = motor(&arv, Falso::novo());
+
+    // Emissor que trava no primeiro evento até o teste soltar.
+    struct Trava {
+        primeiro: AtomicBool,
+        soltar: Mutex<mpsc::Receiver<()>>,
+        eventos: Mutex<Vec<ProgressoAnalise>>,
+    }
+    impl Emissor for Trava {
+        fn emitir(&self, p: &ProgressoAnalise) {
+            self.eventos.lock().unwrap().push(p.clone());
+            if !self.primeiro.swap(true, Ordering::SeqCst) {
+                let _ = self.soltar.lock().unwrap().recv();
+            }
+        }
+    }
+    let (soltar, espera) = mpsc::channel();
+    let trava = Arc::new(Trava {
+        primeiro: AtomicBool::new(false),
+        soltar: Mutex::new(espera),
+        eventos: Mutex::new(Vec::new()),
+    });
+    let id = m.iniciar_analise(trava.clone()).unwrap().analise_id;
+
+    // Segunda análise enquanto a primeira roda.
+    let e = m.iniciar_analise(Arc::new(Coletor::default())).unwrap_err();
+    assert_eq!(e.codigo, CodigoErro::JaExisteOperacaoEmAndamento);
+    let atual = m.operacao_atual().expect("há operação em andamento");
+    assert_eq!(atual.operacao_id, id);
+    assert_eq!(atual.analise_id, id);
+    assert_eq!(atual.tipo, TipoOperacao::Analise);
+    assert_eq!(atual.estado, EstadoOperacao::EmAndamento);
+    // Resultado ainda não existe.
+    assert_eq!(
+        m.resultado_analise(&id).unwrap_err().codigo,
+        CodigoErro::AnaliseEmAndamento
+    );
+    assert_eq!(
+        m.verificar_item(&id, &CodigoItem("cache_npm".into()))
+            .unwrap_err()
+            .codigo,
+        CodigoErro::AnaliseEmAndamento
+    );
+
+    soltar.send(()).unwrap();
+    assert!(esperar(&m, &id).is_ok());
+    // Termina: dá para começar outra.
+    let limite = Instant::now() + Duration::from_secs(10);
+    while m.operacao_atual().is_some() {
+        assert!(Instant::now() < limite);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(m.iniciar_analise(Arc::new(Coletor::default())).is_ok());
+}
+
+#[test]
+fn cancelar_no_meio_da_analise() {
+    let arv = arvore_completa();
+    let m = motor(&arv, Falso::novo());
+
+    // Cancela assim que chega o primeiro evento de progresso.
+    struct Cancela {
+        motor: Mutex<Option<Motor>>,
+        eventos: Mutex<Vec<ProgressoAnalise>>,
+        respostas: Mutex<Vec<EstadoOperacao>>,
+    }
+    impl Emissor for Cancela {
+        fn emitir(&self, p: &ProgressoAnalise) {
+            let primeiro = {
+                let mut ev = self.eventos.lock().unwrap();
+                ev.push(p.clone());
+                ev.len() == 1
+            };
+            if primeiro {
+                let motor = self.motor.lock().unwrap().clone().unwrap();
+                let r = motor.cancelar(&p.operacao_id, self).unwrap();
+                self.respostas.lock().unwrap().push(r.estado);
+            }
+        }
+    }
+    let c = Arc::new(Cancela {
+        motor: Mutex::new(Some(m.clone())),
+        eventos: Mutex::new(Vec::new()),
+        respostas: Mutex::new(Vec::new()),
+    });
+    let id = m.iniciar_analise(c.clone()).unwrap().analise_id;
+
+    let limite = Instant::now() + Duration::from_secs(60);
+    let eventos = loop {
+        let v = c.eventos.lock().unwrap().clone();
+        if v.last().is_some_and(|p| p.estado.eh_final()) {
+            break v;
+        }
+        assert!(Instant::now() < limite, "o evento final não chegou");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(
+        c.respostas.lock().unwrap().as_slice(),
+        &[EstadoOperacao::Cancelando]
+    );
+    let ultimo = eventos.last().unwrap();
+    assert_eq!(ultimo.estado, EstadoOperacao::Cancelada);
+    assert_eq!(ultimo.operacao_id, id);
+    // Só o último evento é final, e `cancelando` apareceu antes dele.
+    assert_eq!(eventos.iter().filter(|p| p.estado.eh_final()).count(), 1);
+    assert!(eventos
+        .iter()
+        .any(|p| p.estado == EstadoOperacao::Cancelando));
+    // Sem resultado de análise cancelada; nada em andamento.
+    assert_eq!(
+        m.resultado_analise(&id).unwrap_err().codigo,
+        CodigoErro::OperacaoCancelada
+    );
+    assert!(m.operacao_atual().is_none());
+    assert_eq!(
+        m.cancelar(&id, c.as_ref()).unwrap().estado,
+        EstadoOperacao::Cancelada
+    );
+}
+
+#[test]
+fn a_varredura_olha_o_cancelamento_a_cada_128_entradas() {
+    let flag = AtomicBool::new(false);
+    let mut ctx = Contexto::novo(&flag, SystemTime::now());
+    for _ in 0..127 {
+        assert!(ctx.conferir().is_ok());
+    }
+    flag.store(true, Ordering::Relaxed);
+    assert!(ctx.conferir().is_err());
+    assert!(ctx.conferir_ja().is_err());
+}
+
+#[test]
+fn varredura_cancelada_no_meio_de_uma_pasta_grande() {
+    let arv = Arvore::nova();
+    for i in 0..400 {
+        arv.arquivo(&format!("usuario/AppData/Local/Temp/f{i}.tmp"), 1);
+    }
+    let cancelar = AtomicBool::new(false);
+    let mut passos = 0;
+    let r = analisar(
+        &arv.raizes(),
+        Falso::novo().as_ref(),
+        futuro(),
+        &cancelar,
+        |_| {
+            passos += 1;
+            if passos == 2 {
+                cancelar.store(true, Ordering::Relaxed);
+            }
+        },
+    );
+    assert!(r.is_err());
+}
+
+#[test]
+fn no_maximo_10_eventos_por_segundo() {
+    let base = Instant::now();
+    let mut l = Limitador::novo();
+    assert!(l.pode(base));
+    assert!(!l.pode(base + Duration::from_millis(50)));
+    assert!(!l.pode(base + Duration::from_millis(99)));
+    assert!(l.pode(base + Duration::from_millis(100)));
+    // Um evento por milissegundo durante um segundo inteiro.
+    let mut l = Limitador::novo();
+    let passou = (0..1_000u64)
+        .filter(|ms| l.pode(base + Duration::from_millis(*ms)))
+        .count();
+    assert!(passou <= 10, "passaram {passou}");
+    assert!(passou >= 9);
+}
+
+#[test]
+fn eventos_do_progresso_seguem_o_contrato() {
+    let arv = arvore_completa();
+    let m = motor(&arv, Falso::novo());
+    let c = Arc::new(Coletor::default());
+    let id = m.iniciar_analise(c.clone()).unwrap().analise_id;
+    let eventos = c.esperar_final();
+    assert!(eventos.iter().all(|p| p.operacao_id == id));
+    let ultimo = eventos.last().unwrap();
+    assert_eq!(ultimo.estado, EstadoOperacao::Concluida);
+    assert_eq!(ultimo.item_atual, None);
+    assert_eq!(ultimo.erro, None);
+    assert_eq!(
+        ultimo.itens_total,
+        Some(u32::try_from(TAREFAS.len()).unwrap())
+    );
+    assert_eq!(ultimo.itens_concluidos, ultimo.itens_total.unwrap());
+    // Só o último é final.
+    assert_eq!(eventos.iter().filter(|p| p.estado.eh_final()).count(), 1);
+    // O progresso nunca anda para trás.
+    let mut anterior = 0;
+    for p in &eventos {
+        assert!(p.itens_concluidos >= anterior);
+        anterior = p.itens_concluidos;
+        if let Some(c) = &p.item_atual {
+            assert!(c.eh_valido());
+        }
+    }
+    // O resultado já está pronto quando o evento final chega.
+    assert!(m.resultado_analise(&id).is_ok());
+    assert_eq!(ultimo.bytes_encontrados, {
+        let a = m.resultado_analise(&id).unwrap();
+        a.itens.iter().map(|i| i.tamanho_bytes).sum::<u64>()
+    });
+}
+
+#[test]
+fn a_analise_serve_pasta_inexistente_e_pasta_vazia_sem_item() {
+    let arv = Arvore::nova();
+    arv.pasta("usuario/AppData/Local/Temp");
+    arv.pasta("usuario/Downloads");
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert!(s.itens.is_empty());
+    assert_eq!(s.bytes, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Raiz de teste (E24): só no build de teste
+// ---------------------------------------------------------------------------
+
+#[cfg(feature = "raiz-de-teste")]
+mod raiz_de_teste {
+    use super::*;
+    use crate::analise::raizes::{
+        raizes_do_ambiente, ErroRaizes, ARGUMENTO_RAIZ_DE_TESTE, VARIAVEL_RAIZ_DE_TESTE,
+    };
+
+    fn texto(p: &Path) -> String {
+        p.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn argumento_vence_a_variavel() {
+        let a = Arvore::nova();
+        let b = Arvore::nova();
+        let r = raizes_do_ambiente(
+            [ARGUMENTO_RAIZ_DE_TESTE.to_string(), texto(a.raiz())],
+            Some(texto(b.raiz())),
+        )
+        .unwrap();
+        assert_eq!(r.disco, a.raiz());
+    }
+
+    #[test]
+    fn variavel_serve_quando_nao_ha_argumento() {
+        let a = Arvore::nova();
+        let r = raizes_do_ambiente(Vec::<String>::new(), Some(texto(a.raiz()))).unwrap();
+        assert_eq!(r.disco, a.raiz());
+    }
+
+    #[test]
+    fn sem_raiz_de_teste_aborta() {
+        assert_eq!(
+            raizes_do_ambiente(Vec::<String>::new(), None).unwrap_err(),
+            ErroRaizes::RaizDeTesteAusente
+        );
+        assert_eq!(
+            raizes_do_ambiente([ARGUMENTO_RAIZ_DE_TESTE.to_string()], None).unwrap_err(),
+            ErroRaizes::RaizDeTesteAusente
+        );
+        assert_eq!(
+            raizes_do_ambiente(Vec::<String>::new(), Some(String::new())).unwrap_err(),
+            ErroRaizes::RaizDeTesteAusente
+        );
+    }
+
+    #[test]
+    fn pasta_que_nao_existe_aborta() {
+        let a = Arvore::nova();
+        let falta = texto(&a.caminho("nao_existe"));
+        assert_eq!(
+            raizes_do_ambiente([ARGUMENTO_RAIZ_DE_TESTE.to_string(), falta], None).unwrap_err(),
+            ErroRaizes::RaizDeTesteInvalida
+        );
+        let _ = VARIAVEL_RAIZ_DE_TESTE;
+    }
+}
