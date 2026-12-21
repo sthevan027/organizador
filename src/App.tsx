@@ -287,6 +287,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
       corpo = (
         <ResultadoTela
           resultado={tela.resultado}
+          foraDaLimpeza={tela.foraDaLimpeza}
           onAnalisarDeNovo={() => void controle.analisar()}
           onHistorico={() => void abrirHistorico()}
         />

@@ -1,6 +1,6 @@
 // Tela 2.7: Histórico.
 import type { CodigoErro, EstadoOperacao, ResumoLimpeza } from "../contrato";
-import { formatarBytes, formatarDiaHora } from "../formato";
+import { contar, formatarBytes, formatarDiaHora } from "../formato";
 import { textoErro } from "../textos";
 import { Caixa } from "./comum";
 
@@ -49,7 +49,8 @@ export function Historico(p: HistoricoProps) {
               <span>Liberado de verdade: {formatarBytes(l.bytes_liberados)}</span>
               <span>Enviado para a Lixeira: {formatarBytes(l.bytes_enviados_lixeira)}</span>
               <span className="suave">
-                {l.itens_apagados} apagados, {l.itens_pulados} pulados, {l.itens_com_erro} com erro
+                {contar(l.itens_apagados, "apagado", "apagados")}, {contar(l.itens_pulados, "pulado", "pulados")},{" "}
+                {contar(l.itens_com_erro, "com erro", "com erro")}
               </span>
             </li>
           ))}

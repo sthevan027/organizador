@@ -14,6 +14,7 @@ import {
   type CodigoErro,
   type CodigoItem,
   type IdOperacao,
+  type MotivoPulo,
   type PedidoLimpeza,
   type PreviaLimpeza,
   type ProgressoAnalise,
@@ -29,6 +30,13 @@ import {
   type Marcados,
 } from "./selecao";
 
+/** Item que a prévia já avisou que seria pulado. Fica só na tela; não entra em nenhuma soma. */
+export interface ForaDaLimpeza {
+  codigo: CodigoItem;
+  nome: string;
+  motivo: MotivoPulo;
+}
+
 export type Tela =
   | { t: "inicio" }
   | { t: "analisando"; cancelando: boolean; erroCancelar: CodigoErro | null }
@@ -38,7 +46,7 @@ export type Tela =
   | { t: "confirmacao"; previa: PreviaLimpeza | null; erro: CodigoErro | null; enviando: boolean }
   | { t: "limpando"; confirmandoCancelar: boolean; cancelando: boolean; erroCancelar: CodigoErro | null }
   | { t: "erro_limpeza"; codigo: CodigoErro | null }
-  | { t: "resultado"; resultado: ResultadoLimpeza }
+  | { t: "resultado"; resultado: ResultadoLimpeza; foraDaLimpeza: ForaDaLimpeza[] }
   | { t: "historico" }
   | { t: "aviso" };
 
@@ -90,6 +98,8 @@ export class Controle {
   private ouvintes = new Set<() => void>();
   private epoca = 0;
   private op: Operacao = { id: null, cancelarPedido: false };
+  /** Itens que a prévia disse que ficariam de fora, ligados à limpeza que os pediu. */
+  private fora: { id: IdOperacao; itens: ForaDaLimpeza[] } | null = null;
   private pedidosVerificar = new Map<CodigoItem, number>();
 
   constructor(private readonly motor: Motor) {}
@@ -290,6 +300,12 @@ export class Controle {
     try {
       const { limpeza_id } = await this.motor.limpar(pedido);
       if (!this.mesmaEpoca(e)) return;
+      this.fora = {
+        id: limpeza_id,
+        itens: previa.itens
+          .filter((i) => i.sera_pulado !== null)
+          .map((i) => ({ codigo: i.codigo, nome: i.nome, motivo: i.sera_pulado! })),
+      };
       await this.operacaoComecou(op, limpeza_id, e);
     } catch (erro) {
       if (!this.mesmaEpoca(e)) return;
@@ -303,7 +319,7 @@ export class Controle {
       const r = await this.motor.resultadoLimpeza(id);
       if (!ehResultadoLimpeza(r)) throw INVALIDA;
       if (!this.mesmaEpoca(e)) return;
-      this.ir({ t: "resultado", resultado: r });
+      this.ir({ t: "resultado", resultado: r, foraDaLimpeza: this.fora?.id === id ? this.fora.itens : [] });
     } catch (erro) {
       if (!this.mesmaEpoca(e)) return;
       this.ir({ t: "erro_limpeza", codigo: comoErroContrato(erro).codigo });

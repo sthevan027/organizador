@@ -27,7 +27,7 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo,
   const [dia, setDia] = useState<DiaSemana>(estado?.config.dia ?? "domingo");
   const [hora, setHora] = useState(estado?.config.hora ?? 18);
   const [minuto, setMinuto] = useState(estado?.config.minuto ?? 0);
-  // Enquanto a configuração real não chegou, o formulário fica travado: salvar agora gravaria valores inventados.
+  // Enquanto a configuração real não chegou, o formulário nem aparece: salvar agora gravaria valores inventados.
   const lendo = estado === null;
   const agendamentoFalhou = estado !== null && estado.config.ligado && !estado.agendamento_ativo;
 
@@ -67,7 +67,9 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo,
           if (!lendo) onSalvar({ ligado, dia, hora, minuto });
         }}
       >
-        <fieldset disabled={lendo} className="sem-borda">
+        {/* Enquanto a configuração real não chegou, os campos nem aparecem: valores padrão pareceriam a configuração de verdade. */}
+        {lendo ? null : (
+        <fieldset className="sem-borda">
         <p>
           <label>
             <input type="checkbox" role="switch" checked={ligado} onChange={(e) => setLigado(e.target.checked)} /> Ligar o
@@ -107,11 +109,12 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo,
           </label>
         </p>
         <p className="acoes">
-          <button type="submit" className="primario" disabled={salvando || lendo}>
+          <button type="submit" className="primario" disabled={salvando}>
             {salvando ? "Salvando..." : "Salvar"}
           </button>
         </p>
         </fieldset>
+        )}
         <p className="acoes">
           <button type="button" onClick={onVoltar}>
             Voltar ao início

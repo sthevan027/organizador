@@ -1,5 +1,5 @@
 // Tela 2.3: resultado da análise, em três grupos.
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   analiseExpirou,
   type Analise,
@@ -47,6 +47,37 @@ export interface ListaProps {
   onAnalisarDeNovo(): void;
 }
 
+/**
+ * O resumo fica colado no pé da janela e, sem isto, cobriria o item que recebe o foco do teclado.
+ * Em vez de um número fixo (o rodapé quebra de linha e muda de altura), medimos o rodapé de verdade
+ * e dizemos ao navegador quanto da área de baixo não vale para rolagem (`scroll-padding-bottom`).
+ * Se o rodapé ficar grande demais para a janela (zoom alto), ele deixa de grudar e rola junto.
+ */
+function useReservaDoRodape() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const raiz = document.documentElement;
+    const medir = () => {
+      const altura = el.getBoundingClientRect().height;
+      const solto = altura > window.innerHeight * 0.4;
+      el.classList.toggle("solto", solto);
+      raiz.style.setProperty("--reserva-rodape", solto ? "0px" : `${Math.ceil(altura) + 16}px`);
+    };
+    medir();
+    const obs = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(medir);
+    obs?.observe(el);
+    window.addEventListener("resize", medir);
+    return () => {
+      obs?.disconnect();
+      window.removeEventListener("resize", medir);
+      raiz.style.removeProperty("--reserva-rodape");
+    };
+  }, []);
+  return ref;
+}
+
 function tamanhoTexto(bytes: number, estimado: boolean): string {
   return estimado ? `cerca de ${formatarBytes(bytes)}` : formatarBytes(bytes);
 }
@@ -56,6 +87,7 @@ export function Lista(p: ListaProps) {
   const [gruposFechados, setGruposFechados] = useState<ReadonlySet<string>>(new Set());
   const [abertos, setAbertos] = useState<ReadonlySet<string>>(new Set(p.abertosInicial ?? []));
 
+  const rodape = useReservaDoRodape();
   const expirada = analiseExpirou(p.analise, p.agora);
   const totais = totaisMarcados(p.analise, p.marcados);
   const nada = totais.quantidade === 0;
@@ -154,7 +186,7 @@ export function Lista(p: ListaProps) {
         />
       ))}
 
-      <div className="rodape" role="region" aria-label="Resumo do que está marcado" aria-live="polite">
+      <div ref={rodape} className="rodape" role="region" aria-label="Resumo do que está marcado" aria-live="polite">
         <div className="resumo">
           <strong>{nada ? "Nada marcado" : contar(totais.quantidade, "item marcado", "itens marcados")}</strong>
           <span>

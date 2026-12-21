@@ -1,5 +1,6 @@
 // Telas 2.5 (Limpando) e 2.6 (Resultado).
 import type { CodigoErro, ProgressoLimpeza, ResultadoLimpeza } from "../contrato";
+import type { ForaDaLimpeza } from "../controle";
 import { contar, formatarBytes } from "../formato";
 import { TEXTO_PULO, textoErro } from "../textos";
 import { Barra, Caixa, Selo } from "./comum";
@@ -64,11 +65,13 @@ export function Limpando(p: LimpandoProps) {
 
 export interface ResultadoProps {
   resultado: ResultadoLimpeza;
+  /** Itens que a prévia já tinha avisado que seriam pulados. Não entram nas somas. */
+  foraDaLimpeza?: readonly ForaDaLimpeza[];
   onAnalisarDeNovo(): void;
   onHistorico(): void;
 }
 
-export function ResultadoTela({ resultado: r, onAnalisarDeNovo, onHistorico }: ResultadoProps) {
+export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNovo, onHistorico }: ResultadoProps) {
   const cancelada = r.estado === "cancelada";
   const falhou = r.estado === "falhou";
   const codigosPulados = new Set(r.pulados.map((x) => x.codigo));
@@ -134,6 +137,21 @@ export function ResultadoTela({ resultado: r, onAnalisarDeNovo, onHistorico }: R
                 <span className="nome">{x.nome}</span>
                 <span className="suave">{TEXTO_PULO[x.motivo]}</span>
                 <span className="tamanho">ficou {formatarBytes(x.bytes_nao_apagados)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+
+      {foraDaLimpeza.length > 0 ? (
+        <>
+          <h2>Ficaram de fora ({foraDaLimpeza.length})</h2>
+          <p className="suave">Já tinham sido avisados antes de limpar. Não entram em nenhum total acima.</p>
+          <ul className="lista-previa">
+            {foraDaLimpeza.map((x) => (
+              <li key={x.codigo}>
+                <span className="nome">{x.nome}</span>
+                <span className="suave">{TEXTO_PULO[x.motivo]}</span>
               </li>
             ))}
           </ul>

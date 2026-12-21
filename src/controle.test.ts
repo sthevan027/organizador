@@ -389,6 +389,43 @@ describe("pedido de limpeza", () => {
     expect(previa.bytes_pulados).toBeGreaterThan(0);
   });
 
+  it("o resultado leva os itens que a prévia disse que ficariam de fora", async () => {
+    const m = await montar();
+    await irParaLista(m);
+    const previa = await previaComPulado(m);
+    const pulado = previa.itens.find((i) => i.sera_pulado !== null)!;
+    let mesa: Mesa | null = null;
+    let id = "";
+    const m2 = await montar({
+      previaLimpeza: async () => previa,
+      limpar: async (pedido) => {
+        const r = await (mesa as unknown as Mesa).base.limpar(pedido);
+        id = r.limpeza_id;
+        return r;
+      },
+      resultadoLimpeza: async (idPedido) => {
+        for (let i = 0; i < 300; i++) {
+          try {
+            return await (mesa as unknown as Mesa).base.resultadoLimpeza(idPedido);
+          } catch {
+            await esperar(1);
+          }
+        }
+        throw erro("operacao_nao_encontrada");
+      },
+    });
+    mesa = m2;
+    await irParaLista(m2);
+    await m2.c.irParaConfirmacao();
+    await m2.c.confirmar();
+    m2.emitirLimpeza(progLimpeza(id, "concluida"));
+    for (let i = 0; i < 300 && m2.tela() !== "resultado"; i++) await esperar(1);
+    const tela = m2.c.lerEstado().tela;
+    expect(tela.t).toBe("resultado");
+    if (tela.t !== "resultado") return;
+    expect(tela.foraDaLimpeza).toEqual([{ codigo: pulado.codigo, nome: pulado.nome, motivo: pulado.sera_pulado }]);
+  });
+
   it("se tudo seria pulado, não há pedido e nada é enviado", async () => {
     const m = await montar();
     await irParaLista(m);
