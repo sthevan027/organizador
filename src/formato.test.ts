@@ -3,10 +3,22 @@ import { contar, formatarBytes, formatarDiaHora } from "./formato";
 
 describe("formatarBytes", () => {
   it("usa GB com vírgula e MB para valores pequenos", () => {
-    expect(formatarBytes(6_400_000_000)).toBe("6,4 GB");
-    expect(formatarBytes(20_000_000)).toBe("20 MB");
+    expect(formatarBytes(6.4 * 1024 ** 3)).toBe("6,4 GB");
+    expect(formatarBytes(20 * 1024 ** 2)).toBe("20 MB");
     expect(formatarBytes(0)).toBe("0 MB");
     expect(formatarBytes(10)).toBe("menos de 1 MB");
+  });
+
+  it("usa base 1024, como o Explorer do Windows", () => {
+    expect(formatarBytes(1024 ** 3)).toBe("1,0 GB");
+    expect(formatarBytes(1_000_000_000)).toBe("0,9 GB");
+    expect(formatarBytes(1024 ** 2)).toBe("1 MB");
+  });
+
+  it("limite entre MB e GB: abaixo de 0,1 GB fica em MB", () => {
+    const decimo = 1024 ** 3 / 10;
+    expect(formatarBytes(Math.ceil(decimo))).toBe("0,1 GB");
+    expect(formatarBytes(Math.floor(decimo) - 1)).toBe("102 MB");
   });
 });
 

@@ -1,7 +1,8 @@
 // Formatação de tamanhos, datas e contagens em português do Brasil.
 
-const GB = 1_000_000_000;
-const MB = 1_000_000;
+// Base 1024, como o Explorer do Windows (que escreve "GB" e "MB" mesmo assim).
+const MB = 1024 * 1024;
+const GB = 1024 * MB;
 
 /** GB com vírgula e uma casa; abaixo de 0,1 GB, em MB. */
 export function formatarBytes(n: number): string {

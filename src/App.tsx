@@ -160,16 +160,31 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
       setAvisoTela((a) => ({ ...a, estado: e, salvando: false, versao: a.versao + 1 }));
     } catch (e) {
       if (meu !== pedidoAviso.current) return;
-      // Se o Windows não criou o agendamento, o aviso fica desligado.
-      setAvisoTela((a) => ({
-        ...a,
-        salvando: false,
-        erro: comoErroContrato(e).codigo,
-        estado: a.estado
-          ? { ...a.estado, config: { ...config, ligado: false }, agendamento_ativo: false, proxima_execucao: null }
-          : a.estado,
-        versao: a.versao + 1,
-      }));
+      const codigo = comoErroContrato(e).codigo;
+      if (codigo === "agendamento_falhou") {
+        // O Windows não criou o agendamento: o aviso fica desligado.
+        setAvisoTela((a) => ({
+          ...a,
+          salvando: false,
+          erro: codigo,
+          estado: a.estado
+            ? { ...a.estado, config: { ...config, ligado: false }, agendamento_ativo: false, proxima_execucao: null }
+            : a.estado,
+          versao: a.versao + 1,
+        }));
+        return;
+      }
+      // Outros erros: não sabemos o que ficou salvo. Lê de novo em vez de supor.
+      try {
+        const atual = await motor.lerAvisoSemanal();
+        if (!ehEstadoAvisoSemanal(atual)) throw INVALIDA;
+        if (meu !== pedidoAviso.current) return;
+        setAvisoTela((a) => ({ ...a, salvando: false, erro: codigo, estado: atual, versao: a.versao + 1 }));
+      } catch {
+        if (meu !== pedidoAviso.current) return;
+        // Sem conseguir ler, volta ao estado de "lendo" com erro e botão de tentar de novo.
+        setAvisoTela((a) => ({ ...a, salvando: false, erro: codigo, estado: null, versao: a.versao + 1 }));
+      }
     }
   }
 
