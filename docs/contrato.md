@@ -9,7 +9,7 @@ Fonte em código: `src-tauri/src/contrato.rs` (Rust) e `src/contrato.ts` (TypeSc
 3. **Datas** em RFC 3339 UTC. **Tamanhos** em bytes inteiros.
 4. **Uma operação por vez** (análise ou limpeza). Outra tentativa dá `ja_existe_operacao_em_andamento`.
 5. **A análise vale 30 minutos** (`valida_ate`) e serve para uma limpeza só.
-6. **Nada é apagado nesta etapa.** Todos os comandos respondem `nao_implementado`, com validação onde há validador.
+6. **Nada é apagado nesta etapa.** Os comandos de análise (`iniciar_analise`, `resultado_analise`, `verificar_item`, `operacao_atual`, `cancelar` da análise) só leem. Os de limpeza, histórico e aviso semanal respondem `nao_implementado`, com validação onde há validador.
 7. Repositório público: exemplos sem caminho pessoal (`C:\Exemplo\...` apenas).
 
 ## Unidade de limpeza e sub-itens
@@ -33,6 +33,9 @@ Itens com `sub_itens` (downloads, restos de programas, pastas de compilação, `
 | `acao` | `abrir_desinstalar`. Só em `so_para_saber` |
 | `ultimo_uso`, `ultimo_uso_confiavel` | data pode faltar; sem data, `ultimo_uso_confiavel` é `false` |
 | `vem_marcado` | só `seguro`, sem bloqueio e sem sub-itens |
+| `explicacao` | texto curto fixo do item (por que ele existe e o que acontece se for limpo) |
+| `tamanho_estimado` | `true` quando o tamanho é estimativa (ex.: o que exige admin para medir) e não soma exata. Existe no item e no sub-item |
+| `sub_itens` | itens do tipo pasta/programa. `so_para_saber` **não tem sub-itens** |
 
 **Item bloqueado não pode ser marcado.** A tela desativa a caixa e mostra o botão "verificar de novo" (`verificar_item`). O motor também confere de novo na hora de apagar.
 
@@ -86,6 +89,22 @@ A prévia (`previa_limpeza`) já confere de novo e marca em `sera_pulado` os ite
 ### `executar_acao_item`
 
 Lista fixa: hoje só `abrir_desinstalar` (abre a tela de desinstalar programas do Windows), e só em itens que a trazem em `acao`. Fora disso: `acao_nao_permitida`. Itens `so_para_saber` são recusados em `limpar`.
+
+## Campos de data e contagem
+
+| Onde | Campo | Notas |
+|---|---|---|
+| `Analise` | `criada_em` | quando a análise terminou; `valida_ate` = `criada_em` + 30 min |
+| `ResultadoLimpeza` e `ResumoLimpeza` | `iniciada_em`, `terminada_em` | RFC 3339 UTC |
+| `PreviaLimpeza` | `com_admin` | lista de códigos dos itens que o ajudante com administrador vai tentar |
+| `ItemApagado` | `arquivos_apagados` | quantidade de arquivos que saíram; `bytes_liberados` é a soma do tamanho do que foi apagado |
+| `ItemPulado` | `arquivos_pulados` | quantidade de arquivos que ficaram |
+| `UltimoAviso` | `executado_em` | quando o aviso rodou pela última vez |
+| `ConfigAvisoSemanal` | `dia`, `hora`, `minuto` | `dia`: `segunda`, `terca`, `quarta`, `quinta`, `sexta`, `sabado`, `domingo`; `hora` 0 a 23; `minuto` 0 a 59, horário local |
+
+### Motivos de pulo (`MotivoPulo`)
+
+`em_uso`, `recente`, `atalho_para_fora`, `mudou_desde_analise`, `sem_permissao`, `admin_negado`, `navegador_aberto`, `cancelado`, `nao_eh_de_projeto`. Os três que só existem em código: `recente` (arquivo mexido há pouco), `atalho_para_fora` (atalho/junção que aponta para fora da pasta analisada) e `nao_eh_de_projeto` (pasta de compilação sem arquivo de projeto ao lado, ou não ignorada pelo Git).
 
 ## Lixeira e espaço liberado
 

@@ -524,8 +524,8 @@ pub struct ItemApagado {
     pub nome: String,
     pub destino: Destino,
     pub arquivos_apagados: u64,
-    /// Espaço realmente liberado, medido depois de apagar. Fica em 0 quando o
-    /// destino é a Lixeira.
+    /// Soma do tamanho do que foi apagado (não é medido no disco). Fica em 0
+    /// quando o destino é a Lixeira.
     pub bytes_liberados: u64,
     /// Bytes movidos para a Lixeira. Fica em 0 quando o destino é `definitivo`.
     pub bytes_enviados_lixeira: u64,

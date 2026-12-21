@@ -370,7 +370,7 @@ type Obj = Record<string, unknown>;
 const ehObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const ehTexto = (v: unknown): v is string => typeof v === "string";
 const ehNumero = (v: unknown): v is number =>
-  typeof v === "number" && Number.isInteger(v) && v >= 0;
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const ehBool = (v: unknown): v is boolean => typeof v === "boolean";
 const emLista = <T extends string>(lista: readonly T[], v: unknown): v is T =>
   typeof v === "string" && (lista as readonly string[]).includes(v);
