@@ -238,6 +238,10 @@ impl Unidade<'_> {
         self.sub
             .map_or(self.item.tamanho_bytes, |s| s.tamanho_bytes)
     }
+    pub fn tamanho_estimado(&self) -> bool {
+        self.sub
+            .map_or(self.item.tamanho_estimado, |s| s.tamanho_estimado)
+    }
     /// Bloqueio do sub-item; se não tiver, o do item.
     pub fn bloqueio(&self) -> Option<&Bloqueio> {
         self.sub
@@ -1004,6 +1008,7 @@ mod testes {
             let u = a.unidade(&linha.codigo).unwrap();
             assert_eq!(Some(linha.destino), u.item.destino);
             assert_eq!(linha.tamanho_bytes, u.tamanho_bytes());
+            assert_eq!(linha.tamanho_estimado, u.tamanho_estimado());
             assert_eq!(linha.item_pai.is_some(), u.sub.is_some());
         }
         let lixeira: u64 = previa

@@ -148,5 +148,5 @@ Cobertos: todos os P1 e os P2 da seção 6 de `organizador-telas.md`, com `valid
 
 - **Aviso semanal:** fica só no Agendador de Tarefas do Windows, criado pelo app quando a pessoa liga o aviso e removido quando desliga. O app **não** usa a chave `Run` do Registro nem pasta Inicializar (o Defender trata isso como persistência). `agendamento_ativo` e o erro `agendamento_falhou` refletem esse agendamento.
 - **Testes da Etapa 3:** o motor, no build de teste, exige uma raiz de teste e aborta se ela faltar. Esse desvio existe só no build de teste (`cfg(test)` ou recurso de teste) e nunca no app final. Não faz parte do contrato com a tela.
-- **Pendente da tarefa 8:** religar a hibernação (seção 5, regra 8 do plano de testes) ainda **não tem comando** neste contrato. O comando entra na tarefa 8.
+- **Pendente da tarefa 8:** religar a hibernação (seção 5, regra 8 do plano do app) ainda **não tem comando** neste contrato. O comando entra na tarefa 8.
 - **CI:** o job `sondagem-windows` só informa admin, UAC, unidades C: e D: e `LongPathsEnabled` do runner, sem variáveis de ambiente.

@@ -43,7 +43,7 @@
       "tamanho_bytes": 4000000000,
       "precisa_admin": true,
       "sera_pulado": null,
-      "tamanho_estimado": false
+      "tamanho_estimado": true
     }
   ],
   "com_admin": [
