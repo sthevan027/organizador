@@ -11,14 +11,24 @@ export interface AvisoProps {
   erro: CodigoErro | null;
   salvando: boolean;
   onSalvar(config: ConfigAvisoSemanal): void;
+  /** Lê a configuração de novo (quando a leitura falhou). */
+  onTentarDeNovo?: () => void;
   onVoltar(): void;
 }
 
-export function AvisoSemanal({ estado, erro, salvando, onSalvar, onVoltar }: AvisoProps) {
+/** Minutos oferecidos; se a configuração atual usa outro, ele aparece também. */
+function minutosOferecidos(atual: number): number[] {
+  const base = [0, 15, 30, 45];
+  return base.includes(atual) ? base : [...base, atual].sort((a, b) => a - b);
+}
+
+export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo, onVoltar }: AvisoProps) {
   const [ligado, setLigado] = useState(estado?.config.ligado ?? false);
   const [dia, setDia] = useState<DiaSemana>(estado?.config.dia ?? "domingo");
   const [hora, setHora] = useState(estado?.config.hora ?? 18);
   const [minuto, setMinuto] = useState(estado?.config.minuto ?? 0);
+  // Enquanto a configuração real não chegou, o formulário fica travado: salvar agora gravaria valores inventados.
+  const lendo = estado === null;
   const agendamentoFalhou = estado !== null && estado.config.ligado && !estado.agendamento_ativo;
 
   return (
@@ -33,7 +43,16 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onVoltar }: Avi
       {estado === null && !erro ? <p role="status">Carregando...</p> : null}
       {erro ? (
         <Caixa tipo="erro" papel="alert">
+          {lendo ? "Não deu para ler o aviso semanal. " : ""}
           {textoErro(erro)}
+          {lendo && onTentarDeNovo ? (
+            <>
+              {" "}
+              <button type="button" onClick={onTentarDeNovo}>
+                Tentar de novo
+              </button>
+            </>
+          ) : null}
         </Caixa>
       ) : null}
       {agendamentoFalhou ? (
@@ -45,9 +64,10 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onVoltar }: Avi
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          onSalvar({ ligado, dia, hora, minuto });
+          if (!lendo) onSalvar({ ligado, dia, hora, minuto });
         }}
       >
+        <fieldset disabled={lendo} className="sem-borda">
         <p>
           <label>
             <input type="checkbox" role="switch" checked={ligado} onChange={(e) => setLigado(e.target.checked)} /> Ligar o
@@ -78,7 +98,7 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onVoltar }: Avi
           <label>
             Minuto{" "}
             <select value={minuto} disabled={!ligado} onChange={(e) => setMinuto(Number(e.target.value))}>
-              {[0, 15, 30, 45].map((m) => (
+              {minutosOferecidos(minuto).map((m) => (
                 <option key={m} value={m}>
                   {duasCasas(m)}
                 </option>
@@ -87,9 +107,12 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onVoltar }: Avi
           </label>
         </p>
         <p className="acoes">
-          <button type="submit" className="primario" disabled={salvando || estado === null}>
+          <button type="submit" className="primario" disabled={salvando || lendo}>
             {salvando ? "Salvando..." : "Salvar"}
           </button>
+        </p>
+        </fieldset>
+        <p className="acoes">
           <button type="button" onClick={onVoltar}>
             Voltar ao início
           </button>

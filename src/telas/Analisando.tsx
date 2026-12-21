@@ -7,10 +7,12 @@ import { Barra, Caixa } from "./comum";
 export interface AnalisandoProps {
   progresso: ProgressoAnalise | null;
   cancelando: boolean;
+  /** O motor não aceitou o pedido de parar: a análise continua. */
+  erroCancelar?: CodigoErro | null;
   onCancelar(): void;
 }
 
-export function Analisando({ progresso, cancelando, onCancelar }: AnalisandoProps) {
+export function Analisando({ progresso, cancelando, erroCancelar = null, onCancelar }: AnalisandoProps) {
   const parando = cancelando || progresso?.estado === "cancelando";
   return (
     <section aria-labelledby="titulo-analisando" className="tela">
@@ -29,6 +31,11 @@ export function Analisando({ progresso, cancelando, onCancelar }: AnalisandoProp
           <p>Já achamos {formatarBytes(progresso.bytes_encontrados)} que dá para olhar.</p>
         ) : null}
       </div>
+      {erroCancelar ? (
+        <Caixa tipo="erro" papel="alert">
+          Não deu para parar a análise. Ela continua. {textoErro(erroCancelar)}
+        </Caixa>
+      ) : null}
       <p>
         <button type="button" onClick={onCancelar} disabled={parando}>
           {parando ? "Parando..." : "Cancelar"}

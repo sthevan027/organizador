@@ -1,5 +1,5 @@
 // Telas 2.5 (Limpando) e 2.6 (Resultado).
-import type { ProgressoLimpeza, ResultadoLimpeza } from "../contrato";
+import type { CodigoErro, ProgressoLimpeza, ResultadoLimpeza } from "../contrato";
 import { contar, formatarBytes } from "../formato";
 import { TEXTO_PULO, textoErro } from "../textos";
 import { Barra, Caixa, Selo } from "./comum";
@@ -10,13 +10,17 @@ export interface LimpandoProps {
   nomeAtual: string | null;
   /** Já houve o primeiro clique em "Cancelar limpeza". */
   confirmandoCancelar: boolean;
+  /** A pessoa confirmou que quer parar: mostra "parando" na hora, sem esperar o motor. */
+  cancelando?: boolean;
+  /** O motor não aceitou o pedido de parar: a limpeza continua. */
+  erroCancelar?: CodigoErro | null;
   onCancelar(): void;
   onConfirmarCancelar(): void;
   onDesistirCancelar(): void;
 }
 
 export function Limpando(p: LimpandoProps) {
-  const parando = p.progresso?.estado === "cancelando";
+  const parando = p.cancelando === true || p.progresso?.estado === "cancelando";
   return (
     <section aria-labelledby="titulo-limpando" className="tela">
       <h1 id="titulo-limpando" tabIndex={-1}>
@@ -32,6 +36,11 @@ export function Limpando(p: LimpandoProps) {
         <p>Liberado até agora: {formatarBytes(p.progresso?.bytes_liberados ?? 0)}</p>
         <p>Enviado para a Lixeira até agora: {formatarBytes(p.progresso?.bytes_enviados_lixeira ?? 0)}</p>
       </div>
+      {p.erroCancelar && !parando ? (
+        <Caixa tipo="erro" papel="alert">
+          Não deu para parar a limpeza. Ela continua. {textoErro(p.erroCancelar)}
+        </Caixa>
+      ) : null}
       {parando ? null : p.confirmandoCancelar ? (
         <Caixa tipo="atencao" papel="alert">
           O que já foi apagado não volta. Parar a limpeza agora?{" "}
@@ -74,7 +83,10 @@ export function ResultadoTela({ resultado: r, onAnalisarDeNovo, onHistorico }: R
       {cancelada ? (
         <Caixa tipo="info">
           Limpeza parada. Já apagamos {contar(r.apagados.length, "item", "itens")} (
-          {formatarBytes(r.bytes_liberados)} liberados de verdade). O resto não foi tocado.
+          {formatarBytes(r.bytes_liberados)} liberados de verdade).
+          {r.pulados.length + r.erros.length > 0
+            ? " O que ficou sem apagar, inteiro ou em parte, está nas listas abaixo."
+            : " Nada mais foi tocado."}
         </Caixa>
       ) : null}
 

@@ -303,9 +303,11 @@ function LinhaItem({
       {bloqueado ? (
         <div className="bloqueio">
           <span>{TEXTO_BLOQUEIO[item.bloqueio!.codigo]}</span>{" "}
-          <button type="button" data-nav disabled={verificando} onClick={() => p.onVerificar(item.codigo)}>
-            {verificando ? "Verificando..." : "Já fechei, verificar de novo"}
-          </button>
+          {item.bloqueio!.codigo === "navegador_aberto" || item.bloqueio!.codigo === "programa_em_uso" ? (
+            <button type="button" data-nav disabled={verificando} onClick={() => p.onVerificar(item.codigo)}>
+              {verificando ? "Verificando..." : "Já fechei, verificar de novo"}
+            </button>
+          ) : null}
         </div>
       ) : null}
 

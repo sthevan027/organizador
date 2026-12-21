@@ -1,34 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { comoErroContrato, type Motor } from "./comandos";
+import { Controle, SEM_NAV } from "./controle";
 import {
-  codigosMarcadosDeInicio,
-  ehAnalise,
   ehEstadoAvisoSemanal,
-  ehItem,
   ehPaginaHistorico,
-  ehPreviaLimpeza,
-  ehResultadoLimpeza,
-  type Analise,
   type CodigoErro,
-  type CodigoItem,
   type ConfigAvisoSemanal,
   type EstadoAvisoSemanal,
-  type IdOperacao,
-  type PreviaLimpeza,
-  type ProgressoAnalise,
-  type ProgressoLimpeza,
-  type ResultadoLimpeza,
   type ResumoLimpeza,
 } from "./contrato";
-import {
-  alternar,
-  marcarGrupoSeguro,
-  nomeDaUnidade,
-  podeMarcar,
-  removerInvalidas,
-  substituirItem,
-  type Marcados,
-} from "./selecao";
+import { nomeDaUnidade } from "./selecao";
 import { AnaliseVazia, Analisando, ErroTela } from "./telas/Analisando";
 import { AvisoSemanal } from "./telas/Aviso";
 import { Caixa } from "./telas/comum";
@@ -38,34 +19,19 @@ import { Inicio } from "./telas/Inicio";
 import { Lista } from "./telas/Lista";
 import { Limpando, ResultadoTela } from "./telas/Limpeza";
 
-type Tela =
-  | { t: "inicio" }
-  | { t: "analisando"; cancelando: boolean }
-  | { t: "erro_analise"; codigo: CodigoErro | null }
-  | { t: "vazio" }
-  | { t: "lista"; erro: CodigoErro | null }
-  | { t: "confirmacao"; previa: PreviaLimpeza | null; erro: CodigoErro | null; enviando: boolean }
-  | { t: "limpando"; confirmandoCancelar: boolean }
-  | { t: "erro_limpeza"; codigo: CodigoErro | null }
-  | { t: "resultado"; resultado: ResultadoLimpeza }
-  | { t: "historico" }
-  | { t: "aviso" };
-
-const SEM_NAV: readonly Tela["t"][] = ["analisando", "limpando"];
 const INVALIDA = { codigo: "interno", item: null } as const;
 
 export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
-  const [tela, setTela] = useState<Tela>({ t: "inicio" });
-  const [analise, setAnalise] = useState<Analise | null>(null);
-  const [marcados, setMarcados] = useState<Marcados>(new Set());
-  const [verificando, setVerificando] = useState<ReadonlySet<CodigoItem>>(new Set());
+  const controle = useMemo(() => new Controle(motor), [motor]);
+  const { tela, analise, marcados, verificando, progAnalise, progLimpeza, erroInicio } = useSyncExternalStore(
+    controle.assinar,
+    controle.lerEstado,
+    controle.lerEstado,
+  );
   const [agora, setAgora] = useState(() => new Date());
-  const [progAnalise, setProgAnalise] = useState<ProgressoAnalise | null>(null);
-  const [progLimpeza, setProgLimpeza] = useState<ProgressoLimpeza | null>(null);
   const [ultima, setUltima] = useState<ResumoLimpeza | null | undefined>(undefined);
   const [avisoInicio, setAvisoInicio] = useState<EstadoAvisoSemanal | null | undefined>(undefined);
   const [leituraFalhou, setLeituraFalhou] = useState(false);
-  const [erroInicio, setErroInicio] = useState<CodigoErro | null>(null);
   const [hist, setHist] = useState<{
     limpezas: ResumoLimpeza[] | null;
     pagina: number;
@@ -80,15 +46,18 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     salvando: boolean;
     versao: number;
   }>({ estado: null, erro: null, salvando: false, versao: 0 });
-  const operacao = useRef<IdOperacao | null>(null);
-  const telaRef = useRef(tela);
-  telaRef.current = tela;
+  // Cada abertura de tela de histórico ou de aviso ganha um número; resposta de abertura antiga é ignorada.
+  const pedidoHist = useRef(0);
+  const pedidoAviso = useRef(0);
 
   // Relógio para a validade da análise.
   useEffect(() => {
     const id = setInterval(() => setAgora(new Date()), 30_000);
     return () => clearInterval(id);
   }, []);
+
+  // Eventos de progresso do motor.
+  useEffect(() => controle.conectar(), [controle]);
 
   // O foco vai para o título da tela nova, a menos que ela já tenha escolhido um botão.
   useEffect(() => {
@@ -123,157 +92,14 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     };
   }, [tela.t, motor]);
 
-  // Progresso vindo do motor. O motor faz uma coisa de cada vez.
-  const aoProgressoAnalise = useRef<(p: ProgressoAnalise) => void>(() => {});
-  aoProgressoAnalise.current = (p) => {
-    if (telaRef.current.t !== "analisando") return;
-    setProgAnalise(p);
-    if (p.estado === "concluida") void carregarAnalise(p.operacao_id);
-    else if (p.estado === "falhou") setTela({ t: "erro_analise", codigo: p.erro });
-    else if (p.estado === "cancelada") setTela({ t: "inicio" });
-  };
-  const aoProgressoLimpeza = useRef<(p: ProgressoLimpeza) => void>(() => {});
-  aoProgressoLimpeza.current = (p) => {
-    if (telaRef.current.t !== "limpando") return;
-    setProgLimpeza(p);
-    if (p.estado === "concluida" || p.estado === "cancelada" || p.estado === "falhou") {
-      void carregarResultado(p.operacao_id);
-    }
-  };
-  useEffect(() => {
-    let vivo = true;
-    const offs: Array<() => void> = [];
-    const guardar = (off: () => void) => (vivo ? offs.push(off) : off());
-    void motor.ouvirProgressoAnalise((p) => aoProgressoAnalise.current(p)).then(guardar);
-    void motor.ouvirProgressoLimpeza((p) => aoProgressoLimpeza.current(p)).then(guardar);
-    return () => {
-      vivo = false;
-      offs.forEach((o) => o());
-    };
-  }, [motor]);
-
-  async function carregarAnalise(id: IdOperacao) {
-    try {
-      const a = await motor.resultadoAnalise(id);
-      if (!ehAnalise(a)) throw INVALIDA;
-      setAnalise(a);
-      if (a.itens.length === 0) {
-        setTela({ t: "vazio" });
-        return;
-      }
-      setMarcados(new Set(codigosMarcadosDeInicio(a).filter((c) => podeMarcar(a, c))));
-      setTela({ t: "lista", erro: null });
-    } catch (e) {
-      setTela({ t: "erro_analise", codigo: comoErroContrato(e).codigo });
-    }
-  }
-
-  async function carregarResultado(id: IdOperacao) {
-    try {
-      const r = await motor.resultadoLimpeza(id);
-      if (!ehResultadoLimpeza(r)) throw INVALIDA;
-      setTela({ t: "resultado", resultado: r });
-    } catch (e) {
-      setTela({ t: "erro_limpeza", codigo: comoErroContrato(e).codigo });
-    }
-  }
-
-  async function analisar() {
-    setErroInicio(null);
-    setProgAnalise(null);
-    setTela({ t: "analisando", cancelando: false });
-    try {
-      const { analise_id } = await motor.iniciarAnalise();
-      operacao.current = analise_id;
-    } catch (e) {
-      const codigo = comoErroContrato(e).codigo;
-      if (codigo === "ja_existe_operacao_em_andamento") {
-        setErroInicio(codigo);
-        setTela({ t: "inicio" });
-      } else {
-        setTela({ t: "erro_analise", codigo });
-      }
-    }
-  }
-
-  async function cancelarOperacao() {
-    try {
-      const id = operacao.current ?? (await motor.operacaoAtual())?.operacao_id;
-      if (id) await motor.cancelar(id);
-    } catch {
-      // Se o cancelamento falhar, a operação segue e o fim chega pelo progresso.
-    }
-  }
-
-  async function irParaConfirmacao() {
-    if (!analise) return;
-    setTela({ t: "confirmacao", previa: null, erro: null, enviando: false });
-    try {
-      const previa = await motor.previaLimpeza({ analise_id: analise.analise_id, codigos: [...marcados] });
-      if (!ehPreviaLimpeza(previa)) throw INVALIDA;
-      setTela({ t: "confirmacao", previa, erro: null, enviando: false });
-    } catch (e) {
-      setTela({ t: "confirmacao", previa: null, erro: comoErroContrato(e).codigo, enviando: false });
-    }
-  }
-
-  async function confirmar() {
-    const t = telaRef.current;
-    if (!analise || t.t !== "confirmacao" || t.previa === null) return;
-    const previa = t.previa;
-    // Só vão os códigos que NÃO serão pulados, e o total é o da prévia.
-    const codigos = previa.itens.filter((i) => i.sera_pulado === null).map((i) => i.codigo);
-    if (codigos.length === 0) return;
-    setProgLimpeza(null);
-    setTela({ t: "limpando", confirmandoCancelar: false });
-    try {
-      const { limpeza_id } = await motor.limpar({
-        analise_id: analise.analise_id,
-        codigos,
-        confirmacao: { confirmado: true, bytes_exibidos: previa.bytes_total },
-      });
-      operacao.current = limpeza_id;
-    } catch (e) {
-      setTela({ t: "confirmacao", previa, erro: comoErroContrato(e).codigo, enviando: false });
-    }
-  }
-
-  async function verificar(codigo: CodigoItem) {
-    if (!analise) return;
-    setVerificando((v) => new Set(v).add(codigo));
-    try {
-      const novo = await motor.verificarItem(analise.analise_id, codigo);
-      if (!ehItem(novo)) throw INVALIDA;
-      const atualizada = substituirItem(analise, novo);
-      setAnalise(atualizada);
-      setMarcados((m) => removerInvalidas(atualizada, m));
-      setTela({ t: "lista", erro: null });
-    } catch (e) {
-      setTela({ t: "lista", erro: comoErroContrato(e).codigo });
-    } finally {
-      setVerificando((v) => {
-        const n = new Set(v);
-        n.delete(codigo);
-        return n;
-      });
-    }
-  }
-
-  async function abrirDesinstalar(codigo: CodigoItem) {
-    if (!analise) return;
-    try {
-      await motor.executarAcaoItem({ analise_id: analise.analise_id, codigo, acao: "abrir_desinstalar" });
-    } catch (e) {
-      setTela({ t: "lista", erro: comoErroContrato(e).codigo });
-    }
-  }
-
   async function abrirHistorico() {
+    const meu = ++pedidoHist.current;
     setHist({ limpezas: null, pagina: 0, totalPaginas: 0, local: null, carregandoMais: false, erro: null });
-    setTela({ t: "historico" });
+    controle.irHistorico();
     try {
       const pg = await motor.historico({ pagina: 0, por_pagina: null });
       if (!ehPaginaHistorico(pg)) throw INVALIDA;
+      if (meu !== pedidoHist.current) return;
       setHist({
         limpezas: pg.limpezas,
         pagina: pg.pagina,
@@ -283,15 +109,18 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
         erro: null,
       });
     } catch (e) {
+      if (meu !== pedidoHist.current) return;
       setHist((h) => ({ ...h, erro: comoErroContrato(e).codigo }));
     }
   }
 
   async function carregarMais() {
+    const meu = pedidoHist.current;
     setHist((h) => ({ ...h, carregandoMais: true, erro: null }));
     try {
       const pg = await motor.historico({ pagina: hist.pagina + 1, por_pagina: null });
       if (!ehPaginaHistorico(pg)) throw INVALIDA;
+      if (meu !== pedidoHist.current) return;
       setHist((h) => ({
         limpezas: [...(h.limpezas ?? []), ...pg.limpezas],
         pagina: pg.pagina,
@@ -301,29 +130,36 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
         erro: null,
       }));
     } catch (e) {
+      if (meu !== pedidoHist.current) return;
       setHist((h) => ({ ...h, carregandoMais: false, erro: comoErroContrato(e).codigo }));
     }
   }
 
   async function abrirAviso() {
+    const meu = ++pedidoAviso.current;
     setAvisoTela({ estado: null, erro: null, salvando: false, versao: 0 });
-    setTela({ t: "aviso" });
+    controle.irAviso();
     try {
       const e = await motor.lerAvisoSemanal();
       if (!ehEstadoAvisoSemanal(e)) throw INVALIDA;
+      if (meu !== pedidoAviso.current) return;
       setAvisoTela((a) => ({ ...a, estado: e, versao: a.versao + 1 }));
     } catch (e) {
+      if (meu !== pedidoAviso.current) return;
       setAvisoTela((a) => ({ ...a, erro: comoErroContrato(e).codigo }));
     }
   }
 
   async function salvarAviso(config: ConfigAvisoSemanal) {
+    const meu = pedidoAviso.current;
     setAvisoTela((a) => ({ ...a, salvando: true, erro: null }));
     try {
       const e = await motor.avisoSemanal(config);
       if (!ehEstadoAvisoSemanal(e)) throw INVALIDA;
+      if (meu !== pedidoAviso.current) return;
       setAvisoTela((a) => ({ ...a, estado: e, salvando: false, versao: a.versao + 1 }));
     } catch (e) {
+      if (meu !== pedidoAviso.current) return;
       // Se o Windows não criou o agendamento, o aviso fica desligado.
       setAvisoTela((a) => ({
         ...a,
@@ -337,10 +173,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     }
   }
 
-  const irInicio = () => {
-    setAnalise(null);
-    setTela({ t: "inicio" });
-  };
+  const irInicio = () => controle.irInicio();
 
   let corpo: ReactNode;
   switch (tela.t) {
@@ -351,7 +184,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
           leituraFalhou={leituraFalhou}
           aviso={avisoInicio}
           erroAoIniciar={erroInicio}
-          onAnalisar={() => void analisar()}
+          onAnalisar={() => void controle.analisar()}
           onHistorico={() => void abrirHistorico()}
           onAviso={() => void abrirAviso()}
         />
@@ -362,10 +195,8 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
         <Analisando
           progresso={progAnalise}
           cancelando={tela.cancelando}
-          onCancelar={() => {
-            setTela({ t: "analisando", cancelando: true });
-            void cancelarOperacao();
-          }}
+          erroCancelar={tela.erroCancelar}
+          onCancelar={() => void controle.cancelar()}
         />
       );
       break;
@@ -375,13 +206,13 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
           titulo="A análise não terminou"
           codigo={tela.codigo}
           rotuloAcao="Analisar de novo"
-          onAcao={() => void analisar()}
+          onAcao={() => void controle.analisar()}
           onInicio={irInicio}
         />
       );
       break;
     case "vazio":
-      corpo = <AnaliseVazia onAnalisar={() => void analisar()} onInicio={irInicio} />;
+      corpo = <AnaliseVazia onAnalisar={() => void controle.analisar()} onInicio={irInicio} />;
       break;
     case "lista":
       corpo = analise ? (
@@ -391,12 +222,12 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
           agora={agora}
           verificando={verificando}
           erro={tela.erro}
-          onAlternar={(c) => setMarcados((m) => alternar(analise, m, c))}
-          onMarcarSeguro={() => setMarcados((m) => marcarGrupoSeguro(analise, m))}
-          onVerificar={(c) => void verificar(c)}
-          onAbrirDesinstalar={(c) => void abrirDesinstalar(c)}
-          onLimpar={() => void irParaConfirmacao()}
-          onAnalisarDeNovo={() => void analisar()}
+          onAlternar={(c) => controle.alternar(c)}
+          onMarcarSeguro={() => controle.marcarSeguro()}
+          onVerificar={(c) => void controle.verificar(c)}
+          onAbrirDesinstalar={(c) => void controle.abrirDesinstalar(c)}
+          onLimpar={() => void controle.irParaConfirmacao()}
+          onAnalisarDeNovo={() => void controle.analisar()}
         />
       ) : null;
       break;
@@ -406,9 +237,9 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
           previa={tela.previa}
           erro={tela.erro}
           enviando={tela.enviando}
-          onVoltar={() => setTela({ t: "lista", erro: null })}
-          onConfirmar={() => void confirmar()}
-          onAnalisarDeNovo={() => void analisar()}
+          onVoltar={() => controle.voltarParaLista()}
+          onConfirmar={() => void controle.confirmar()}
+          onAnalisarDeNovo={() => void controle.analisar()}
         />
       );
       break;
@@ -418,12 +249,11 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
           progresso={progLimpeza}
           nomeAtual={nomeDaUnidade(analise, progLimpeza?.item_atual ?? null)}
           confirmandoCancelar={tela.confirmandoCancelar}
-          onCancelar={() => setTela({ t: "limpando", confirmandoCancelar: true })}
-          onDesistirCancelar={() => setTela({ t: "limpando", confirmandoCancelar: false })}
-          onConfirmarCancelar={() => {
-            setTela({ t: "limpando", confirmandoCancelar: false });
-            void cancelarOperacao();
-          }}
+          cancelando={tela.cancelando}
+          erroCancelar={tela.erroCancelar}
+          onCancelar={() => controle.perguntarCancelarLimpeza(true)}
+          onDesistirCancelar={() => controle.perguntarCancelarLimpeza(false)}
+          onConfirmarCancelar={() => void controle.cancelar()}
         />
       );
       break;
@@ -442,7 +272,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
       corpo = (
         <ResultadoTela
           resultado={tela.resultado}
-          onAnalisarDeNovo={() => void analisar()}
+          onAnalisarDeNovo={() => void controle.analisar()}
           onHistorico={() => void abrirHistorico()}
         />
       );
@@ -468,6 +298,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
           erro={avisoTela.erro}
           salvando={avisoTela.salvando}
           onSalvar={(c) => void salvarAviso(c)}
+          onTentarDeNovo={() => void abrirAviso()}
           onVoltar={irInicio}
         />
       );

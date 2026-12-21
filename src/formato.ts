@@ -49,8 +49,12 @@ export function formatarMesAno(iso: string, fuso?: string): string {
   return `${p.month}/${p.year}`;
 }
 
+/** A análise vale 30 minutos: nunca mostramos mais que isso, mesmo se o relógio estiver adiantado. */
+export const VALIDADE_MINUTOS = 30;
+
 export function minutosRestantes(validaAte: string, agora: Date): number {
-  return Math.max(0, Math.ceil((new Date(validaAte).getTime() - agora.getTime()) / 60_000));
+  const minutos = Math.ceil((new Date(validaAte).getTime() - agora.getTime()) / 60_000);
+  return Math.min(VALIDADE_MINUTOS, Math.max(0, minutos));
 }
 
 export function duasCasas(n: number): string {

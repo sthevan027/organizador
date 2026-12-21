@@ -22,7 +22,8 @@ export function textoAviso(a: EstadoAvisoSemanal | null | undefined): string {
   if (!a.config.ligado) return "Aviso semanal: desligado.";
   if (!a.agendamento_ativo) return "Aviso semanal: ligado, mas o Windows não criou o agendamento.";
   const hora = `${String(a.config.hora).padStart(2, "0")}:${String(a.config.minuto).padStart(2, "0")}`;
-  return `Aviso semanal: ligado, toda ${NOME_DIA[a.config.dia].toLowerCase()} às ${hora}.`;
+  const artigo = a.config.dia === "sabado" || a.config.dia === "domingo" ? "todo" : "toda";
+  return `Aviso semanal: ligado, ${artigo} ${NOME_DIA[a.config.dia].toLowerCase()} às ${hora}.`;
 }
 
 export function Inicio(p: InicioProps) {
