@@ -69,3 +69,45 @@ export function ouvirProgressoAnalise(aoReceber: (p: ProgressoAnalise) => void):
 export function ouvirProgressoLimpeza(aoReceber: (p: ProgressoLimpeza) => void): Promise<UnlistenFn> {
   return listen<ProgressoLimpeza>(EVENTO_PROGRESSO_LIMPEZA, (e) => aoReceber(e.payload));
 }
+
+/**
+ * A única porta da tela para o motor. A tela só conhece este tipo.
+ * Há duas versões: `motorReal` (abaixo) e `motorExemplo` (src/motorExemplo.ts).
+ * Trocar uma pela outra é uma linha em `src/main.tsx`.
+ */
+export interface Motor {
+  /** `true` quando os dados são inventados. A tela avisa isso em texto. */
+  readonly ehExemplo: boolean;
+  iniciarAnalise(): Promise<RespostaIniciarAnalise>;
+  resultadoAnalise(analiseId: IdOperacao): Promise<Analise>;
+  verificarItem(analiseId: IdOperacao, codigo: CodigoItem): Promise<Item>;
+  previaLimpeza(pedido: PedidoPrevia): Promise<PreviaLimpeza>;
+  limpar(pedido: PedidoLimpeza): Promise<RespostaLimpar>;
+  resultadoLimpeza(limpezaId: IdOperacao): Promise<ResultadoLimpeza>;
+  cancelar(operacaoId: IdOperacao): Promise<RespostaCancelar>;
+  operacaoAtual(): Promise<OperacaoAtual | null>;
+  historico(pedido: PedidoHistorico): Promise<PaginaHistorico>;
+  avisoSemanal(config: ConfigAvisoSemanal): Promise<EstadoAvisoSemanal>;
+  lerAvisoSemanal(): Promise<EstadoAvisoSemanal>;
+  executarAcaoItem(pedido: PedidoAcaoItem): Promise<void>;
+  ouvirProgressoAnalise(aoReceber: (p: ProgressoAnalise) => void): Promise<() => void>;
+  ouvirProgressoLimpeza(aoReceber: (p: ProgressoLimpeza) => void): Promise<() => void>;
+}
+
+export const motorReal: Motor = {
+  ehExemplo: false,
+  iniciarAnalise,
+  resultadoAnalise,
+  verificarItem,
+  previaLimpeza,
+  limpar,
+  resultadoLimpeza,
+  cancelar,
+  operacaoAtual,
+  historico,
+  avisoSemanal,
+  lerAvisoSemanal,
+  executarAcaoItem,
+  ouvirProgressoAnalise,
+  ouvirProgressoLimpeza,
+};

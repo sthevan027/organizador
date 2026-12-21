@@ -1,0 +1,597 @@
+// Motor de EXEMPLO: tudo aqui é inventado e nada é apagado. Serve para ver as telas.
+// Usa a mesma porta (`Motor`) do motor real. Nomes e pastas são fictícios.
+import type { Motor } from "./comandos";
+import {
+  VALIDADE_ANALISE_MINUTOS,
+  type Analise,
+  type CodigoErro,
+  type CodigoItem,
+  type ConfigAvisoSemanal,
+  type EstadoAvisoSemanal,
+  type EstadoOperacao,
+  type ErroContrato,
+  type IdOperacao,
+  type Item,
+  type ItemApagado,
+  type ItemPrevia,
+  type ItemPulado,
+  type ErroItem,
+  type OperacaoAtual,
+  type PaginaHistorico,
+  type PedidoLimpeza,
+  type PedidoPrevia,
+  type PreviaLimpeza,
+  type ProgressoAnalise,
+  type ProgressoLimpeza,
+  type ResultadoLimpeza,
+  type ResumoLimpeza,
+  type SubItem,
+} from "./contrato";
+
+export type Cenario = "normal" | "vazio" | "erro_analise" | "analise_velha" | "admin_negado";
+
+export const CENARIOS: readonly { id: Cenario; nome: string }[] = [
+  { id: "normal", nome: "Tudo certo" },
+  { id: "vazio", nome: "Nada para limpar" },
+  { id: "erro_analise", nome: "Erro na análise" },
+  { id: "analise_velha", nome: "Análise velha" },
+  { id: "admin_negado", nome: "Permissão negada" },
+];
+
+const MB = 1_000_000;
+const GB = 1_000_000_000;
+
+const SEM_USO = { acao: null, ultimo_uso: null, ultimo_uso_confiavel: false } as const;
+
+function sub(codigo: string, nome: string, caminho: string, mb: number, arquivos: number): SubItem {
+  return {
+    codigo,
+    nome,
+    caminho_exibicao: caminho,
+    tamanho_bytes: mb * MB,
+    tamanho_estimado: false,
+    quantidade_arquivos: arquivos,
+    bloqueio: null,
+  };
+}
+
+function comSubs(base: Omit<Item, "tamanho_bytes" | "quantidade_arquivos" | "sub_itens">, subs: SubItem[]): Item {
+  return {
+    ...base,
+    tamanho_bytes: subs.reduce((s, x) => s + x.tamanho_bytes, 0),
+    quantidade_arquivos: subs.reduce((s, x) => s + x.quantidade_arquivos, 0),
+    sub_itens: subs,
+  };
+}
+
+/** Itens inventados. Nenhum nome ou pasta é real. */
+export function itensDeExemplo(): Item[] {
+  const simples = (
+    codigo: string,
+    nome: string,
+    explicacao: string,
+    extra: Partial<Item>,
+  ): Item => ({
+    codigo,
+    nome,
+    explicacao,
+    motivo_listagem: null,
+    grupo: "voce_decide",
+    estado: "disponivel",
+    destino: "definitivo",
+    tamanho_bytes: 0,
+    tamanho_estimado: false,
+    quantidade_arquivos: 0,
+    precisa_admin: false,
+    vem_marcado: false,
+    bloqueio: null,
+    sub_itens: [],
+    ...SEM_USO,
+    ...extra,
+  });
+
+  return [
+    simples("temporarios_usuario", "Arquivos temporários", "Sobras de programas que o Windows deixa para trás.", {
+      grupo: "seguro",
+      motivo_listagem: "mais_de_7_dias",
+      tamanho_bytes: 1_200 * MB,
+      quantidade_arquivos: 3_400,
+      vem_marcado: true,
+    }),
+    simples("relatorios_erro", "Relatórios de erro do Windows", "Cópias de erros que o Windows guardou para enviar.", {
+      grupo: "seguro",
+      motivo_listagem: "mais_de_30_dias",
+      tamanho_bytes: 340 * MB,
+      quantidade_arquivos: 210,
+      vem_marcado: true,
+    }),
+    simples("cache_navegador", "Cache do navegador", "Cópias de páginas que o navegador guarda para abrir mais rápido.", {
+      motivo_listagem: "cache_refeito_sozinho",
+      estado: "bloqueado",
+      bloqueio: { codigo: "navegador_aberto" },
+      tamanho_bytes: 2_100 * MB,
+      quantidade_arquivos: 5_800,
+    }),
+    simples("cache_npm", "Cache de ferramentas de programação", "Pacotes baixados que as ferramentas refazem sozinhas.", {
+      motivo_listagem: "cache_refeito_sozinho",
+      tamanho_bytes: 900 * MB,
+      quantidade_arquivos: 12_000,
+    }),
+    comSubs(
+      simples("pastas_compilacao", "Pastas de compilação", "Resultado de compilar projetos. Dá para gerar de novo.", {
+        motivo_listagem: "pasta_de_compilacao",
+      }),
+      [
+        sub("compilacao_projeto_a", "Projeto Exemplo A", "C:\\Exemplo\\Projetos\\ProjetoA\\build", 480, 1_200),
+        sub("compilacao_projeto_b", "Projeto Exemplo B", "C:\\Exemplo\\Projetos\\ProjetoB\\build", 310, 800),
+      ],
+    ),
+    comSubs(
+      simples("node_modules_parados", "Pastas de bibliotecas de projetos parados", "Bibliotecas baixadas de projetos sem mexida há tempo.", {
+        motivo_listagem: "projeto_parado_ha_60_dias",
+      }),
+      [
+        sub("node_modules_projeto_a", "Projeto Exemplo A", "C:\\Exemplo\\Projetos\\ProjetoA\\node_modules", 650, 9_000),
+        sub("node_modules_projeto_c", "Projeto Exemplo C", "C:\\Exemplo\\Projetos\\ProjetoC\\node_modules", 420, 6_500),
+      ],
+    ),
+    simples("lixeira", "Lixeira", "Esvazia a Lixeira do Windows. Não dá para desfazer.", {
+      tamanho_bytes: 4_000 * MB,
+      quantidade_arquivos: 640,
+    }),
+    simples("hibernacao", "Arquivo de hibernação", "Arquivo que o Windows usa para hibernar. Pede permissão do Windows.", {
+      estado: "precisa_admin",
+      precisa_admin: true,
+      tamanho_bytes: 6_400 * MB,
+      tamanho_estimado: true,
+      quantidade_arquivos: 1,
+    }),
+    comSubs(
+      simples("downloads_antigos", "Downloads antigos", "Arquivos da pasta Downloads com mais de 30 dias.", {
+        motivo_listagem: "mais_de_30_dias",
+        destino: "lixeira",
+      }),
+      [
+        sub("download_exemplo_01", "instalador-exemplo.exe", "C:\\Exemplo\\Downloads\\instalador-exemplo.exe", 850, 1),
+        sub("download_exemplo_02", "video-exemplo.mp4", "C:\\Exemplo\\Downloads\\video-exemplo.mp4", 1_400, 1),
+        sub("download_exemplo_03", "documentos-exemplo.zip", "C:\\Exemplo\\Downloads\\documentos-exemplo.zip", 220, 1),
+      ],
+    ),
+    comSubs(
+      simples("restos_programas", "Restos de programas", "Pastas de programas que não achamos mais instalados.", {
+        motivo_listagem: "programa_nao_encontrado",
+        destino: "lixeira",
+      }),
+      [
+        sub("resto_programa_01", "Programa Exemplo Um", "C:\\Exemplo\\Dados\\ProgramaUm", 520, 340),
+        sub("resto_programa_02", "Programa Exemplo Dois", "C:\\Exemplo\\Dados\\ProgramaDois", 180, 90),
+      ],
+    ),
+    simples("programa_grande_01", "Programa Grande Exemplo A", "Um dos maiores programas instalados.", {
+      grupo: "so_para_saber",
+      destino: null,
+      motivo_listagem: "maior_programa_instalado",
+      tamanho_bytes: 8_200 * MB,
+      acao: "abrir_desinstalar",
+      ultimo_uso: "2026-03-14T12:00:00Z",
+      ultimo_uso_confiavel: true,
+    }),
+    simples("programa_grande_02", "Programa Grande Exemplo B", "Um dos maiores programas instalados.", {
+      grupo: "so_para_saber",
+      destino: null,
+      motivo_listagem: "maior_programa_instalado",
+      tamanho_bytes: 5_600 * MB,
+      acao: "abrir_desinstalar",
+    }),
+  ];
+}
+
+function erro(codigo: CodigoErro, item: CodigoItem | null = null): ErroContrato {
+  return { codigo, item };
+}
+
+const espera = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export interface OpcoesExemplo {
+  cenario?: Cenario;
+  /** Pausa entre passos de análise e limpeza. Nos testes: 0. */
+  passoMs?: number;
+  agora?: () => Date;
+}
+
+export interface MotorExemplo extends Motor {
+  cenario: Cenario;
+  definirCenario(c: Cenario): void;
+}
+
+const ETAPAS = [
+  "temporarios_usuario",
+  "relatorios_erro",
+  "cache_navegador",
+  "cache_npm",
+  "pastas_compilacao",
+  "node_modules_parados",
+  "lixeira",
+  "hibernacao",
+  "downloads_antigos",
+  "restos_programas",
+  "programas_grandes",
+];
+
+export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
+  const passoMs = opcoes.passoMs ?? 700;
+  const agora = opcoes.agora ?? (() => new Date());
+  let cenario: Cenario = opcoes.cenario ?? "normal";
+  let contador = 0;
+  const analises = new Map<IdOperacao, Analise>();
+  const usadas = new Set<IdOperacao>();
+  const resultados = new Map<IdOperacao, ResultadoLimpeza>();
+  const historicoLista: ResumoLimpeza[] = historicoInicial();
+  let atual: OperacaoAtual | null = null;
+  let cancelaPedido = false;
+  const ouvintesAnalise = new Set<(p: ProgressoAnalise) => void>();
+  const ouvintesLimpeza = new Set<(p: ProgressoLimpeza) => void>();
+  let aviso: EstadoAvisoSemanal = {
+    config: { ligado: false, dia: "domingo", hora: 18, minuto: 0 },
+    agendamento_ativo: false,
+    proxima_execucao: null,
+    ultimo_resultado: null,
+  };
+
+  const novoId = (prefixo: string) => `${prefixo}_exemplo_${++contador}`;
+
+  function montarAnalise(id: IdOperacao): Analise {
+    const base = agora().getTime();
+    const criada = cenario === "analise_velha" ? base - 40 * 60_000 : base;
+    return {
+      analise_id: id,
+      criada_em: new Date(criada).toISOString(),
+      valida_ate: new Date(criada + VALIDADE_ANALISE_MINUTOS * 60_000).toISOString(),
+      itens: cenario === "vazio" ? [] : itensDeExemplo(),
+    };
+  }
+
+  function acharUnidade(analise: Analise, codigo: CodigoItem) {
+    for (const item of analise.itens) {
+      if (item.codigo === codigo) return { item, sub: null as SubItem | null };
+      const s = item.sub_itens.find((x) => x.codigo === codigo);
+      if (s) return { item, sub: s };
+    }
+    return null;
+  }
+
+  function pegarAnalise(id: IdOperacao): Analise {
+    const a = analises.get(id);
+    if (!a) throw erro("analise_nao_encontrada");
+    return a;
+  }
+
+  async function rodarAnalise(id: IdOperacao) {
+    const analise = pegarAnalise(id);
+    const total = analise.itens.length === 0 ? 1 : ETAPAS.length;
+    let bytes = 0;
+    const emitir = (p: Omit<ProgressoAnalise, "operacao_id">) => {
+      for (const o of ouvintesAnalise) o({ operacao_id: id, ...p });
+    };
+    emitir({ estado: "em_andamento", item_atual: null, itens_concluidos: 0, itens_total: null, bytes_encontrados: 0, erro: null });
+    for (let i = 0; i < total; i++) {
+      await espera(passoMs);
+      if (cancelaPedido) {
+        emitir({ estado: "cancelando", item_atual: null, itens_concluidos: i, itens_total: total, bytes_encontrados: bytes, erro: null });
+        await espera(passoMs);
+        atual = null;
+        emitir({ estado: "cancelada", item_atual: null, itens_concluidos: i, itens_total: total, bytes_encontrados: bytes, erro: null });
+        analises.delete(id);
+        return;
+      }
+      if (cenario === "erro_analise" && i === 3) {
+        atual = null;
+        emitir({ estado: "falhou", item_atual: null, itens_concluidos: i, itens_total: total, bytes_encontrados: bytes, erro: "sem_permissao" });
+        analises.delete(id);
+        return;
+      }
+      bytes += analise.itens[i]?.tamanho_bytes ?? 0;
+      emitir({
+        estado: "em_andamento",
+        item_atual: ETAPAS[i] ?? null,
+        itens_concluidos: i + 1,
+        itens_total: total,
+        bytes_encontrados: bytes,
+        erro: null,
+      });
+    }
+    atual = null;
+    emitir({ estado: "concluida", item_atual: null, itens_concluidos: total, itens_total: total, bytes_encontrados: bytes, erro: null });
+  }
+
+  function previa(pedido: PedidoPrevia): PreviaLimpeza {
+    const analise = pegarAnalise(pedido.analise_id);
+    if (new Date(analise.valida_ate).getTime() <= agora().getTime()) throw erro("analise_expirada");
+    if (usadas.has(pedido.analise_id)) throw erro("analise_ja_usada");
+    if (pedido.codigos.length === 0) throw erro("nenhum_item_selecionado");
+    const itens: ItemPrevia[] = [];
+    for (const codigo of pedido.codigos) {
+      const u = acharUnidade(analise, codigo);
+      if (!u) throw erro("item_desconhecido", codigo);
+      if (u.item.grupo === "so_para_saber") throw erro("item_nao_limpavel", codigo);
+      if (u.sub === null && u.item.sub_itens.length > 0) throw erro("item_tem_sub_itens", codigo);
+      if ((u.sub ? u.sub.bloqueio : u.item.bloqueio) !== null) throw erro("item_bloqueado", codigo);
+      const destino = u.item.destino ?? "definitivo";
+      itens.push({
+        codigo,
+        item_pai: u.sub ? u.item.codigo : null,
+        nome: u.sub?.nome ?? u.item.nome,
+        destino,
+        tamanho_bytes: u.sub?.tamanho_bytes ?? u.item.tamanho_bytes,
+        tamanho_estimado: u.sub?.tamanho_estimado ?? u.item.tamanho_estimado,
+        precisa_admin: u.sub === null && u.item.precisa_admin,
+        sera_pulado: codigo === "compilacao_projeto_b" ? "em_uso" : null,
+      });
+    }
+    const soma = (pulado: boolean, destino?: "lixeira" | "definitivo") =>
+      itens
+        .filter((i) => (i.sera_pulado !== null) === pulado && (destino === undefined || i.destino === destino))
+        .reduce((s, i) => s + i.tamanho_bytes, 0);
+    const lixeira = soma(false, "lixeira");
+    const definitivo = soma(false, "definitivo");
+    return {
+      analise_id: pedido.analise_id,
+      bytes_total: lixeira + definitivo,
+      bytes_para_lixeira: lixeira,
+      bytes_definitivos: definitivo,
+      bytes_pulados: soma(true),
+      itens,
+      com_admin: itens.filter((i) => i.precisa_admin && i.sera_pulado === null).map((i) => i.codigo),
+    };
+  }
+
+  async function rodarLimpeza(limpezaId: IdOperacao, pedido: PedidoLimpeza, p: PreviaLimpeza) {
+    const analise = pegarAnalise(pedido.analise_id);
+    const inicio = agora();
+    const apagados: ItemApagado[] = [];
+    const pulados: ItemPulado[] = [];
+    const erros: ErroItem[] = [];
+    let liberados = 0;
+    let lixeira = 0;
+    let estadoFinal: EstadoOperacao = "concluida";
+    const itens = p.itens.filter((i) => i.sera_pulado === null);
+    const emitir = (estado: EstadoOperacao, atualCodigo: CodigoItem | null, feitos: number) => {
+      for (const o of ouvintesLimpeza) {
+        o({
+          operacao_id: limpezaId,
+          estado,
+          item_atual: atualCodigo,
+          itens_concluidos: feitos,
+          itens_total: itens.length,
+          bytes_liberados: liberados,
+          bytes_enviados_lixeira: lixeira,
+          erro: null,
+        });
+      }
+    };
+    emitir("em_andamento", null, 0);
+    for (let i = 0; i < itens.length; i++) {
+      const it = itens[i]!;
+      await espera(passoMs);
+      const u = acharUnidade(analise, it.codigo);
+      const arquivos = u?.sub?.quantidade_arquivos ?? u?.item.quantidade_arquivos ?? 0;
+      if (cancelaPedido) {
+        estadoFinal = "cancelada";
+        for (const resto of itens.slice(i)) {
+          const r = acharUnidade(analise, resto.codigo);
+          pulados.push({
+            codigo: resto.codigo,
+            item_pai: resto.item_pai,
+            nome: resto.nome,
+            motivo: "cancelado",
+            arquivos_pulados: r?.sub?.quantidade_arquivos ?? r?.item.quantidade_arquivos ?? 0,
+            bytes_nao_apagados: resto.tamanho_bytes,
+          });
+        }
+        emitir("cancelando", null, i);
+        await espera(passoMs);
+        break;
+      }
+      if (it.codigo === "hibernacao" && cenario === "admin_negado") {
+        erros.push({ codigo: it.codigo, item_pai: null, nome: it.nome, erro: "admin_negado", bytes_nao_apagados: it.tamanho_bytes });
+      } else if (it.codigo === "temporarios_usuario") {
+        // Item limpo em parte: uma parte estava em uso.
+        const ficou = 20 * MB;
+        const pulou = 100;
+        apagados.push({ codigo: it.codigo, item_pai: null, nome: it.nome, destino: "definitivo", arquivos_apagados: arquivos - pulou, bytes_liberados: it.tamanho_bytes - ficou, bytes_enviados_lixeira: 0 });
+        pulados.push({ codigo: it.codigo, item_pai: null, nome: it.nome, motivo: "em_uso", arquivos_pulados: pulou, bytes_nao_apagados: ficou });
+        liberados += it.tamanho_bytes - ficou;
+      } else if (it.destino === "lixeira") {
+        apagados.push({ codigo: it.codigo, item_pai: it.item_pai, nome: it.nome, destino: "lixeira", arquivos_apagados: arquivos, bytes_liberados: 0, bytes_enviados_lixeira: it.tamanho_bytes });
+        lixeira += it.tamanho_bytes;
+      } else {
+        apagados.push({ codigo: it.codigo, item_pai: it.item_pai, nome: it.nome, destino: "definitivo", arquivos_apagados: arquivos, bytes_liberados: it.tamanho_bytes, bytes_enviados_lixeira: 0 });
+        liberados += it.tamanho_bytes;
+      }
+      emitir("em_andamento", it.codigo, i + 1);
+    }
+    for (const sp of p.itens.filter((i) => i.sera_pulado !== null)) {
+      pulados.push({ codigo: sp.codigo, item_pai: sp.item_pai, nome: sp.nome, motivo: sp.sera_pulado!, arquivos_pulados: acharUnidade(analise, sp.codigo)?.sub?.quantidade_arquivos ?? 0, bytes_nao_apagados: sp.tamanho_bytes });
+    }
+    const fim = agora();
+    const resultado: ResultadoLimpeza = {
+      limpeza_id: limpezaId,
+      analise_id: pedido.analise_id,
+      estado: estadoFinal,
+      iniciada_em: inicio.toISOString(),
+      terminada_em: fim.toISOString(),
+      bytes_anunciados: p.bytes_total,
+      bytes_liberados: apagados.reduce((s, a) => s + a.bytes_liberados, 0),
+      bytes_enviados_lixeira: apagados.reduce((s, a) => s + a.bytes_enviados_lixeira, 0),
+      bytes_nao_apagados:
+        pulados.reduce((s, x) => s + x.bytes_nao_apagados, 0) + erros.reduce((s, x) => s + x.bytes_nao_apagados, 0),
+      apagados,
+      pulados,
+      erros,
+    };
+    resultados.set(limpezaId, resultado);
+    historicoLista.unshift({
+      limpeza_id: limpezaId,
+      estado: estadoFinal,
+      iniciada_em: resultado.iniciada_em,
+      terminada_em: resultado.terminada_em,
+      bytes_liberados: resultado.bytes_liberados,
+      bytes_enviados_lixeira: resultado.bytes_enviados_lixeira,
+      itens_apagados: apagados.length,
+      itens_pulados: pulados.length,
+      itens_com_erro: erros.length,
+    });
+    atual = null;
+    emitir(estadoFinal, null, itens.length);
+  }
+
+  const motor: MotorExemplo = {
+    ehExemplo: true,
+    get cenario() {
+      return cenario;
+    },
+    set cenario(c: Cenario) {
+      cenario = c;
+    },
+    definirCenario(c) {
+      cenario = c;
+    },
+    async iniciarAnalise() {
+      if (atual !== null) throw erro("ja_existe_operacao_em_andamento");
+      const id = novoId("analise");
+      analises.set(id, montarAnalise(id));
+      atual = { operacao_id: id, tipo: "analise", estado: "em_andamento", analise_id: id };
+      cancelaPedido = false;
+      void rodarAnalise(id);
+      return { analise_id: id };
+    },
+    async resultadoAnalise(id) {
+      const a = pegarAnalise(id);
+      if (atual?.operacao_id === id) throw erro("analise_em_andamento");
+      return a;
+    },
+    async verificarItem(id, codigo) {
+      const a = pegarAnalise(id);
+      const u = acharUnidade(a, codigo);
+      if (!u) throw erro("item_desconhecido", codigo);
+      // No exemplo, o navegador "fecha" na hora e o item volta a ficar livre.
+      if (u.item.codigo === "cache_navegador" && u.item.bloqueio !== null) {
+        const livre: Item = { ...u.item, estado: "disponivel", bloqueio: null };
+        a.itens = a.itens.map((i) => (i.codigo === livre.codigo ? livre : i));
+        return livre;
+      }
+      return u.item;
+    },
+    async previaLimpeza(pedido) {
+      return previa(pedido);
+    },
+    async limpar(pedido) {
+      if (atual !== null) throw erro("ja_existe_operacao_em_andamento");
+      if (!pedido.confirmacao.confirmado) throw erro("confirmacao_ausente");
+      const p = previa({ analise_id: pedido.analise_id, codigos: pedido.codigos });
+      if (pedido.confirmacao.bytes_exibidos !== p.bytes_total) throw erro("confirmacao_divergente");
+      usadas.add(pedido.analise_id);
+      const id = novoId("limpeza");
+      atual = { operacao_id: id, tipo: "limpeza", estado: "em_andamento", analise_id: pedido.analise_id };
+      cancelaPedido = false;
+      void rodarLimpeza(id, pedido, p);
+      return { limpeza_id: id };
+    },
+    async resultadoLimpeza(id) {
+      const r = resultados.get(id);
+      if (!r) throw erro("operacao_nao_encontrada");
+      return r;
+    },
+    async cancelar(id) {
+      if (atual === null || atual.operacao_id !== id) throw erro("operacao_nao_encontrada");
+      cancelaPedido = true;
+      atual = { ...atual, estado: "cancelando" };
+      return { operacao_id: id, estado: "cancelando" };
+    },
+    async operacaoAtual() {
+      return atual;
+    },
+    async historico(pedido): Promise<PaginaHistorico> {
+      const por = pedido.por_pagina ?? 20;
+      const inicio = pedido.pagina * por;
+      return {
+        pagina: pedido.pagina,
+        por_pagina: por,
+        total: historicoLista.length,
+        total_paginas: Math.max(1, Math.ceil(historicoLista.length / por)),
+        local: "pasta_do_app",
+        limpezas: historicoLista.slice(inicio, inicio + por),
+      };
+    },
+    async avisoSemanal(config: ConfigAvisoSemanal) {
+      aviso = {
+        config,
+        agendamento_ativo: config.ligado,
+        proxima_execucao: config.ligado ? proximaExecucao(config, agora()) : null,
+        ultimo_resultado: aviso.ultimo_resultado,
+      };
+      return aviso;
+    },
+    async lerAvisoSemanal() {
+      return aviso;
+    },
+    async executarAcaoItem() {
+      // No exemplo, não abre nada.
+    },
+    async ouvirProgressoAnalise(cb) {
+      ouvintesAnalise.add(cb);
+      return () => void ouvintesAnalise.delete(cb);
+    },
+    async ouvirProgressoLimpeza(cb) {
+      ouvintesLimpeza.add(cb);
+      return () => void ouvintesLimpeza.delete(cb);
+    },
+  };
+  return motor;
+}
+
+const DIA_INDEX: Record<ConfigAvisoSemanal["dia"], number> = {
+  domingo: 0,
+  segunda: 1,
+  terca: 2,
+  quarta: 3,
+  quinta: 4,
+  sexta: 5,
+  sabado: 6,
+};
+
+function proximaExecucao(config: ConfigAvisoSemanal, de: Date): string {
+  const alvo = new Date(de);
+  alvo.setHours(config.hora, config.minuto, 0, 0);
+  let dias = (DIA_INDEX[config.dia] - alvo.getDay() + 7) % 7;
+  if (dias === 0 && alvo.getTime() <= de.getTime()) dias = 7;
+  alvo.setDate(alvo.getDate() + dias);
+  return alvo.toISOString();
+}
+
+function historicoInicial(): ResumoLimpeza[] {
+  return [
+    {
+      limpeza_id: "limpeza_exemplo_antiga_2",
+      estado: "concluida",
+      iniciada_em: "2026-12-14T13:00:00Z",
+      terminada_em: "2026-12-14T13:02:00Z",
+      bytes_liberados: 3_100 * MB,
+      bytes_enviados_lixeira: 0,
+      itens_apagados: 5,
+      itens_pulados: 1,
+      itens_com_erro: 0,
+    },
+    {
+      limpeza_id: "limpeza_exemplo_antiga_1",
+      estado: "cancelada",
+      iniciada_em: "2026-12-01T21:10:00Z",
+      terminada_em: "2026-12-01T21:11:00Z",
+      bytes_liberados: 1 * GB,
+      bytes_enviados_lixeira: 850 * MB,
+      itens_apagados: 2,
+      itens_pulados: 3,
+      itens_com_erro: 0,
+    },
+  ];
+}
