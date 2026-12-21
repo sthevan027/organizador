@@ -29,6 +29,10 @@ enum Git {
 
 struct Falso {
     processos: Mutex<Vec<String>>,
+    /// Pastas dos programas abertos (o que o Windows informa de cada um).
+    caminhos: Mutex<Vec<PathBuf>>,
+    /// Com `true`, listar processos falha (`None`).
+    processos_falham: AtomicBool,
     programas: Vec<Programa>,
     git: Git,
     /// PATH que o sistema de mentira informa; `None` = não deu para ler.
@@ -41,6 +45,8 @@ impl Falso {
     fn novo() -> Arc<Self> {
         Arc::new(Self {
             processos: Mutex::new(Vec::new()),
+            caminhos: Mutex::new(Vec::new()),
+            processos_falham: AtomicBool::new(false),
             programas: Vec::new(),
             git: Git::Nunca,
             path: Some(Vec::new()),
@@ -51,6 +57,8 @@ impl Falso {
     fn com_programas(programas: Vec<Programa>) -> Arc<Self> {
         Arc::new(Self {
             processos: Mutex::new(Vec::new()),
+            caminhos: Mutex::new(Vec::new()),
+            processos_falham: AtomicBool::new(false),
             programas,
             git: Git::Nunca,
             path: Some(Vec::new()),
@@ -61,6 +69,8 @@ impl Falso {
     fn com_git(git: Git) -> Arc<Self> {
         Arc::new(Self {
             processos: Mutex::new(Vec::new()),
+            caminhos: Mutex::new(Vec::new()),
+            processos_falham: AtomicBool::new(false),
             programas: Vec::new(),
             git,
             path: Some(Vec::new()),
@@ -71,6 +81,8 @@ impl Falso {
     fn com_path(programas: Vec<Programa>, path: Option<Vec<PathBuf>>) -> Arc<Self> {
         Arc::new(Self {
             processos: Mutex::new(Vec::new()),
+            caminhos: Mutex::new(Vec::new()),
+            processos_falham: AtomicBool::new(false),
             programas,
             git: Git::Nunca,
             path,
@@ -82,15 +94,36 @@ impl Falso {
         self.processos.lock().unwrap().push(exe.to_string());
     }
 
+    /// Programa aberto que roda de `caminho` (arquivo `.exe`).
+    fn abrir_em(&self, exe: &str, caminho: &Path) {
+        self.abrir(exe);
+        self.caminhos.lock().unwrap().push(caminho.to_path_buf());
+    }
+
     fn fechar_tudo(&self) {
         self.processos.lock().unwrap().clear();
+        self.caminhos.lock().unwrap().clear();
+    }
+
+    fn falhar_processos(&self, falhar: bool) {
+        self.processos_falham.store(falhar, Ordering::Relaxed);
     }
 }
 
 impl Sistema for Falso {
-    fn processos(&self) -> Vec<String> {
+    fn processos(&self) -> Option<Vec<String>> {
         assert!(!self.panica.load(Ordering::Relaxed), "falha de teste");
-        self.processos.lock().unwrap().clone()
+        if self.processos_falham.load(Ordering::Relaxed) {
+            return None;
+        }
+        Some(self.processos.lock().unwrap().clone())
+    }
+
+    fn caminhos_de_processos(&self) -> Option<Vec<PathBuf>> {
+        if self.processos_falham.load(Ordering::Relaxed) {
+            return None;
+        }
+        Some(self.caminhos.lock().unwrap().clone())
     }
 
     fn programas(&self) -> Vec<Programa> {
@@ -1259,6 +1292,199 @@ fn sem_conseguir_ler_o_path_nao_lista_nenhum_resto() {
     assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
 }
 
+// --- Parte A da Tarefa 5: PATH normalizado, processos e extensões ---
+
+/// Nome curto 8.3 de uma pasta, se o volume gera. `None` quando não gera.
+#[cfg(windows)]
+fn nome_curto(pasta: &Path) -> Option<PathBuf> {
+    let saida = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &format!(
+                "(New-Object -ComObject Scripting.FileSystemObject).GetFolder('{}').ShortPath",
+                pasta.to_string_lossy()
+            ),
+        ])
+        .output()
+        .ok()?;
+    let t = String::from_utf8_lossy(&saida.stdout).trim().to_string();
+    (!t.is_empty() && t.to_lowercase() != pasta.to_string_lossy().to_lowercase())
+        .then(|| PathBuf::from(t))
+}
+
+#[test]
+fn path_com_ponto_ponto_nao_deixa_a_pasta_aparecer_como_resto() {
+    let arv = Arvore::nova();
+    arv.arquivo(
+        "usuario/AppData/Roaming/FerramentaDoPath/dados.bin",
+        2 * MIB,
+    );
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    arv.pasta("usuario/AppData/Roaming/Outra");
+    // `Outra\..\FerramentaDoPath` é a mesma pasta.
+    let entrada = arv
+        .caminho("usuario/AppData/Roaming/Outra")
+        .join("..")
+        .join("FerramentaDoPath");
+    let sistema = Falso::com_path(Vec::new(), Some(vec![entrada]));
+    let s = rodar(&arv, sistema.as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+}
+
+#[test]
+fn path_com_pasta_que_ja_nao_existe_e_com_ponto_ponto_continua_valendo() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Roaming/Suite/dados.bin", 2 * MIB);
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    // A pasta do PATH dentro de `Suite` não existe (mais): só vale o texto.
+    let entrada = arv
+        .caminho("usuario/AppData/Roaming/Suite")
+        .join("bin")
+        .join("..")
+        .join("ferramentas");
+    let sistema = Falso::com_path(Vec::new(), Some(vec![entrada]));
+    let s = rodar(&arv, sistema.as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+}
+
+#[cfg(windows)]
+#[test]
+fn path_com_nome_curto_8_3_nao_deixa_a_pasta_aparecer_como_resto() {
+    let arv = Arvore::nova();
+    let pasta = arv.pasta("usuario/AppData/Roaming/FerramentaComNomeBemLongo");
+    arv.arquivo(
+        "usuario/AppData/Roaming/FerramentaComNomeBemLongo/dados.bin",
+        2 * MIB,
+    );
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    let Some(curto) = nome_curto(&pasta) else {
+        // O volume do teste não gera nomes 8.3: não há o que provar aqui.
+        eprintln!("volume sem nomes 8.3; teste pulado");
+        return;
+    };
+    assert_ne!(curto, pasta);
+    let sistema = Falso::com_path(Vec::new(), Some(vec![curto]));
+    let s = rodar(&arv, sistema.as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+}
+
+#[test]
+fn programa_portatil_aberto_com_pasta_so_de_dados_nao_aparece_como_resto() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Roaming/PortatilXyz/dados.bin", 2 * MIB);
+    arv.arquivo("usuario/AppData/Roaming/DadosSoltos/dados.bin", 2 * MIB);
+    arv.arquivo("usuario/AppData/Roaming/Sobra/dados.bin", 2 * MIB);
+    let sistema = Falso::novo();
+    // Por nome: `portatilxyz.exe` roda de outro lugar.
+    sistema.abrir_em(
+        "PortatilXyz.exe",
+        &arv.caminho("usuario/Downloads/portatil/p.exe"),
+    );
+    // Por pasta: o programa roda de dentro da pasta (o executável já não está
+    // na listagem, por exemplo porque foi movido depois).
+    sistema.abrir_em(
+        "outronome.exe",
+        &arv.caminho("usuario/AppData/Roaming/DadosSoltos/bin/outronome.exe"),
+    );
+    let s = rodar(&arv, sistema.as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["Sobra".to_string()]);
+    // Fechados, os três voltam a ser possíveis restos.
+    sistema.fechar_tudo();
+    let s = rodar(&arv, sistema.as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s).len(), 3);
+}
+
+#[test]
+fn nao_dar_para_listar_processos_bloqueia_restos_e_navegador() {
+    let arv = arvore_completa();
+    arv.arquivo("usuario/AppData/Roaming/Sobra/dados.bin", 2 * MIB);
+    let sistema = Falso::novo();
+    sistema.falhar_processos(true);
+    let s = rodar(&arv, sistema.as_ref(), futuro());
+    let restos = achar(&s.itens, "restos_programas").expect("listado, mas bloqueado");
+    assert_eq!(
+        restos.bloqueio.as_ref().map(|b| b.codigo),
+        Some(CodigoBloqueio::ProgramaEmUso)
+    );
+    assert_eq!(restos.estado, EstadoItem::Bloqueado);
+    let chrome = achar(&s.itens, "cache_chrome").unwrap();
+    assert_eq!(
+        chrome.bloqueio.as_ref().map(|b| b.codigo),
+        Some(CodigoBloqueio::NavegadorAberto),
+        "sem saber se o navegador está aberto, vale como aberto"
+    );
+    assert!(s.itens.iter().all(Item::invariantes_ok));
+}
+
+#[test]
+fn verificar_item_ve_programa_passar_a_usar_a_pasta_de_resto() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Roaming/Sobra/dados.bin", 3 * MIB);
+    arv.arquivo("usuario/AppData/Roaming/OutraSobra/dados.bin", 2 * MIB);
+    let sistema = Falso::novo();
+    let (m, analise) = analisar_com_motor(&arv, sistema.clone());
+    let id = analise.analise_id.clone();
+    let restos = achar(&analise.itens, "restos_programas").unwrap();
+    assert_eq!(restos.sub_itens.len(), 2);
+    assert!(restos.sub_itens.iter().all(|x| x.bloqueio.is_none()));
+
+    // `sobra` é a maior: sub-item 01. Um programa aberto passa a usá-la.
+    sistema.abrir("sobra.exe");
+    let item = m
+        .verificar_item(&id, &CodigoItem("restos_programas".into()))
+        .unwrap();
+    assert_eq!(item.bloqueio, None);
+    let por_nome = |n: &str| item.sub_itens.iter().find(|x| x.nome == n).unwrap();
+    assert_eq!(
+        por_nome("Sobra").bloqueio.as_ref().map(|b| b.codigo),
+        Some(CodigoBloqueio::ProgramaEmUso)
+    );
+    assert_eq!(por_nome("OutraSobra").bloqueio, None);
+
+    // Fechado de novo: sai o bloqueio.
+    sistema.fechar_tudo();
+    let item = m
+        .verificar_item(&id, &CodigoItem("restos_programas_01".into()))
+        .unwrap();
+    assert!(item.sub_itens.iter().all(|x| x.bloqueio.is_none()));
+
+    // Sem conseguir listar: o item inteiro fica bloqueado.
+    sistema.falhar_processos(true);
+    let item = m
+        .verificar_item(&id, &CodigoItem("restos_programas".into()))
+        .unwrap();
+    assert_eq!(
+        item.bloqueio.as_ref().map(|b| b.codigo),
+        Some(CodigoBloqueio::ProgramaEmUso)
+    );
+    assert!(m.resultado_analise(&id).unwrap().invariantes_ok());
+}
+
+#[test]
+fn novas_extensoes_tambem_tiram_a_pasta_dos_restos() {
+    let arv = Arvore::nova();
+    for ext in [
+        "com", "jar", "vbs", "msi", "lnk", "sys", "node", "psm1", "JAR",
+    ] {
+        arv.arquivo(
+            &format!("usuario/AppData/Roaming/Com_{ext}/dados.bin"),
+            2 * MIB,
+        );
+        arv.arquivo(
+            &format!("usuario/AppData/Roaming/Com_{ext}/fundo/algo.{ext}"),
+            10,
+        );
+    }
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    arv.arquivo("usuario/AppData/Roaming/SoTexto/dados.txt", 2 * MIB);
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    let mut nomes = nomes_dos_restos(&s);
+    nomes.sort();
+    assert_eq!(nomes, vec!["SoDados".to_string(), "SoTexto".to_string()]);
+}
+
 #[cfg(windows)]
 #[test]
 fn resto_de_programa_e_download_com_parte_ilegivel_ficam_de_fora() {
@@ -1344,6 +1570,7 @@ fn bloqueio_agora_usa_a_mesma_regra_da_analise() {
     let verif = |leitura: Vec<PathBuf>| itens::Verif {
         navegador: None,
         leitura,
+        ..itens::Verif::default()
     };
     // Um local que não existe e um negado: nada foi medido, então bloqueia.
     let b = itens::bloqueio_agora(

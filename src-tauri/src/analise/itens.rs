@@ -43,6 +43,19 @@ pub struct Verif {
     pub navegador: Option<&'static str>,
     /// Locais que precisam continuar legíveis.
     pub leitura: Vec<PathBuf>,
+    /// Pastas de "restos de programas" listadas, para conferir de novo se algum
+    /// programa passou a usá-las.
+    pub restos: Vec<RestoVerif>,
+}
+
+/// Uma pasta de resto de programa listada na análise.
+#[derive(Debug, Clone)]
+pub struct RestoVerif {
+    /// Código do sub-item.
+    pub codigo: String,
+    pub pasta: PathBuf,
+    /// Nome da pasta sem pontuação, em minúsculas.
+    pub norma: String,
 }
 
 pub type Tarefa = fn(&mut Corpo) -> Result<(), Cancelado>;
@@ -76,7 +89,9 @@ pub struct Corpo<'a, 'b> {
     pub itens: Vec<Item>,
     pub verifs: HashMap<String, Verif>,
     pub bytes: u64,
-    processos: Option<Vec<String>>,
+    /// `Some(None)` = já perguntou e não deu para listar.
+    processos: Option<Option<Vec<String>>>,
+    caminhos: Option<Option<Vec<PathBuf>>>,
     programas: Option<Vec<Programa>>,
 }
 
@@ -90,16 +105,32 @@ impl<'a, 'b> Corpo<'a, 'b> {
             verifs: HashMap::new(),
             bytes: 0,
             processos: None,
+            caminhos: None,
             programas: None,
         }
     }
 
-    fn processo_aberto(&mut self, exe: &str) -> bool {
+    /// `None` quando não deu para listar os processos.
+    fn processo_aberto(&mut self, exe: &str) -> Option<bool> {
         let sistema = self.sistema;
         self.processos
             .get_or_insert_with(|| sistema.processos())
-            .iter()
-            .any(|p| p == exe)
+            .as_ref()
+            .map(|l| l.iter().any(|p| p == exe))
+    }
+
+    /// Nomes e caminhos dos programas abertos; `None` se um dos dois falhou.
+    fn programas_abertos(&mut self) -> Option<ProgramasAbertos> {
+        let sistema = self.sistema;
+        let nomes = self
+            .processos
+            .get_or_insert_with(|| sistema.processos())
+            .clone()?;
+        let caminhos = self
+            .caminhos
+            .get_or_insert_with(|| sistema.caminhos_de_processos())
+            .clone()?;
+        Some(ProgramasAbertos::novo(nomes, &caminhos))
     }
 
     fn programas(&mut self) -> Vec<Programa> {
@@ -275,7 +306,8 @@ fn simples(
         None
     };
     if let Some(exe) = navegador {
-        if c.processo_aberto(exe) {
+        // Não saber se o navegador está aberto vale como aberto.
+        if c.processo_aberto(exe).unwrap_or(true) {
             bloq = bloqueio(CodigoBloqueio::NavegadorAberto);
         }
     }
@@ -285,6 +317,7 @@ fn simples(
         Verif {
             navegador,
             leitura: locais,
+            ..Verif::default()
         },
     );
     Ok(())
@@ -783,14 +816,35 @@ const PASTAS_DO_SISTEMA: [&str; 12] = [
     "crashdumps",
 ];
 
-/// Forma comparável de uma pasta: minúscula, só barra invertida, sem prefixo
-/// de caminho longo e sem barra no fim.
-fn chave_de_pasta(p: &Path) -> String {
-    let t = sem_prefixo(p)
+/// Forma comparável de uma pasta: caminho real (sem `..`, sem nome curto 8.3,
+/// com atalhos de pasta resolvidos), minúscula, só barra invertida, sem prefixo
+/// de caminho longo e sem barra no fim. Pasta que não existe (mais) é
+/// normalizada só pelo texto: resolve `.` e `..`.
+pub fn chave_de_pasta(p: &Path) -> String {
+    let real = fs::canonicalize(caminho_longo(p)).unwrap_or_else(|_| sem_pontos(p));
+    let t = sem_prefixo(&real)
         .to_string_lossy()
         .replace('/', "\\")
         .to_lowercase();
     t.trim_end_matches('\\').to_string()
+}
+
+/// Resolve `.` e `..` só pelo texto (sem tocar no disco).
+fn sem_pontos(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut saida = PathBuf::new();
+    for parte in p.components() {
+        match parte {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !saida.pop() {
+                    saida.push("..");
+                }
+            }
+            outra => saida.push(outra.as_os_str()),
+        }
+    }
+    saida
 }
 
 /// A pasta está no PATH ou tem uma pasta do PATH dentro dela?
@@ -800,7 +854,65 @@ fn envolve_o_path(pasta: &Path, path: &[String]) -> bool {
     path.iter().any(|p| *p == f || p.starts_with(&prefixo))
 }
 
-const EXTENSOES_EXECUTAVEIS: [&str; 5] = ["exe", "cmd", "bat", "ps1", "dll"];
+/// O que está aberto agora: nomes (sem `.exe`) e pastas dos programas.
+pub struct ProgramasAbertos {
+    nomes: Vec<String>,
+    /// Chaves de pasta ([`chave_de_pasta`] só do texto, sem tocar no disco).
+    caminhos: Vec<String>,
+}
+
+impl ProgramasAbertos {
+    pub fn novo(nomes: Vec<String>, caminhos: &[PathBuf]) -> Self {
+        Self {
+            nomes: nomes
+                .iter()
+                .map(|n| normalizar(n.trim_end_matches(".exe")))
+                .filter(|n| !n.is_empty())
+                .collect(),
+            caminhos: caminhos
+                .iter()
+                .map(|c| {
+                    sem_prefixo(&sem_pontos(c))
+                        .to_string_lossy()
+                        .replace('/', "\\")
+                        .to_lowercase()
+                })
+                .collect(),
+        }
+    }
+
+    /// Algum programa aberto roda de dentro da pasta, ou tem o nome dela?
+    pub fn usa(&self, pasta: &Path, norma: &str) -> bool {
+        let f = chave_de_pasta(pasta);
+        let bruta = sem_prefixo(&sem_pontos(pasta))
+            .to_string_lossy()
+            .replace('/', "\\")
+            .to_lowercase();
+        let por_pasta = self.caminhos.iter().any(|c| {
+            [&f, &bruta]
+                .iter()
+                .any(|p| !p.is_empty() && c.starts_with(&format!("{}\\", p.trim_end_matches('\\'))))
+        });
+        let por_nome = !norma.is_empty()
+            && self.nomes.iter().any(|n| {
+                // Igual, ou um começa pelo outro (ex.: `code` e `codeinsiders`).
+                let (curto, longo) = if n.len() <= norma.len() {
+                    (n.as_str(), norma)
+                } else {
+                    (norma, n.as_str())
+                };
+                curto == longo || (curto.len() >= 5 && longo.starts_with(curto))
+            });
+        por_pasta || por_nome
+    }
+}
+
+/// Arquivo com uma destas extensões tira a pasta de "restos": pode ser um
+/// programa, um script ou um componente em uso. A limpeza não confia só nesta
+/// regra (confere processos e PATH de novo).
+const EXTENSOES_EXECUTAVEIS: [&str; 13] = [
+    "exe", "cmd", "bat", "ps1", "dll", "com", "jar", "vbs", "msi", "lnk", "sys", "node", "psm1",
+];
 
 /// Tem algum executável ou script dentro (em qualquer nível)? Na dúvida
 /// (parte ilegível, limite de leitura), diz que sim.
@@ -851,6 +963,9 @@ fn restos_programas(c: &mut Corpo) -> Result<(), Cancelado> {
         return Ok(());
     };
     let path: Vec<String> = pastas_path.iter().map(|p| chave_de_pasta(p)).collect();
+    // Programas abertos agora (por nome e por pasta). Se não der para listar,
+    // o item aparece bloqueado: sem saber o que está aberto, nada é limpo.
+    let abertos = c.programas_abertos();
     let mut instalados: Vec<String> = c.programas().iter().map(|p| normalizar(&p.nome)).collect();
     let mut pastas_de_programas = c.raizes.program_files.clone();
     pastas_de_programas.push(c.raizes.local_appdata.join("Programs"));
@@ -868,6 +983,7 @@ fn restos_programas(c: &mut Corpo) -> Result<(), Cancelado> {
     };
 
     let mut lista = Vec::new();
+    let mut normas: Vec<(PathBuf, String)> = Vec::new();
     let appdata = c.raizes.appdata.clone();
     for (caminho, meta) in filhos(&appdata, &mut c.ctx)? {
         if !meta.is_dir() {
@@ -882,6 +998,11 @@ fn restos_programas(c: &mut Corpo) -> Result<(), Cancelado> {
             continue;
         }
         if envolve_o_path(&caminho, &path) {
+            continue;
+        }
+        // Programa aberto com esse nome, ou rodando de dentro da pasta (inclusive
+        // programa portátil): não é resto.
+        if abertos.as_ref().is_some_and(|a| a.usa(&caminho, &norma)) {
             continue;
         }
         let Varrido::Medido(m) = varrer(&caminho, None, &mut c.ctx)? else {
@@ -903,6 +1024,7 @@ fn restos_programas(c: &mut Corpo) -> Result<(), Cancelado> {
         if tem_executavel(&caminho, &mut c.ctx)? {
             continue;
         }
+        normas.push((caminho.clone(), norma));
         lista.push(Candidato {
             nome,
             caminho,
@@ -921,8 +1043,32 @@ fn restos_programas(c: &mut Corpo) -> Result<(), Cancelado> {
         Some(Destino::Lixeira),
     );
     let subs = sub_itens("restos_programas", lista);
-    let item = montar(&def, Medida::default(), None, false, subs, None);
-    c.guardar(item, Verif::default());
+    let restos: Vec<RestoVerif> = subs
+        .iter()
+        .filter_map(|sub| {
+            let (pasta, norma) = normas.iter().find(|(p, _)| {
+                Some(sem_prefixo(p).to_string_lossy().into_owned()) == sub.caminho_exibicao
+            })?;
+            Some(RestoVerif {
+                codigo: sub.codigo.0.clone(),
+                pasta: pasta.clone(),
+                norma: norma.clone(),
+            })
+        })
+        .collect();
+    let bloq = if abertos.is_none() {
+        bloqueio(CodigoBloqueio::ProgramaEmUso)
+    } else {
+        None
+    };
+    let item = montar(&def, Medida::default(), bloq, false, subs, None);
+    c.guardar(
+        item,
+        Verif {
+            restos,
+            ..Verif::default()
+        },
+    );
     Ok(())
 }
 
@@ -1105,9 +1251,17 @@ fn local_medivel(l: &Path) -> bool {
 /// Bloqueio de agora para um item da análise. Só lê.
 pub fn bloqueio_agora(verif: &Verif, sistema: &dyn Sistema) -> Option<Bloqueio> {
     if let Some(exe) = verif.navegador {
-        if sistema.processos().iter().any(|p| p == exe) {
+        // Não saber se o navegador está aberto vale como aberto.
+        let aberto = sistema
+            .processos()
+            .is_none_or(|lista| lista.iter().any(|p| p == exe));
+        if aberto {
             return bloqueio(CodigoBloqueio::NavegadorAberto);
         }
+    }
+    // Restos de programas: sem a lista de programas abertos, nada é limpo.
+    if !verif.restos.is_empty() && abertos_agora(sistema).is_none() {
+        return bloqueio(CodigoBloqueio::ProgramaEmUso);
     }
     // Mesma regra da análise (`varrer_varios`): bloqueia quando nenhum local
     // pôde ser medido e algum foi negado. Local que não existe não conta.
@@ -1116,4 +1270,28 @@ pub fn bloqueio_agora(verif: &Verif, sistema: &dyn Sistema) -> Option<Bloqueio> 
         return bloqueio(CodigoBloqueio::SemPermissao);
     }
     None
+}
+
+/// Programas abertos agora; `None` se não deu para listar.
+pub fn abertos_agora(sistema: &dyn Sistema) -> Option<ProgramasAbertos> {
+    let nomes = sistema.processos()?;
+    let caminhos = sistema.caminhos_de_processos()?;
+    Some(ProgramasAbertos::novo(nomes, &caminhos))
+}
+
+/// Sub-itens de restos de programas que algum programa aberto usa agora.
+/// Devolve os códigos dos sub-itens em uso. `None` = não deu para listar.
+pub fn restos_em_uso(verif: &Verif, sistema: &dyn Sistema) -> Option<Vec<String>> {
+    if verif.restos.is_empty() {
+        return Some(Vec::new());
+    }
+    let abertos = abertos_agora(sistema)?;
+    Some(
+        verif
+            .restos
+            .iter()
+            .filter(|r| abertos.usa(&r.pasta, &r.norma))
+            .map(|r| r.codigo.clone())
+            .collect(),
+    )
 }

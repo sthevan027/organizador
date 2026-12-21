@@ -12,11 +12,12 @@ pub mod varredura;
 mod testes;
 
 use crate::contrato::{
-    Analise, Bloqueio, CodigoErro, CodigoItem, ErroContrato, EstadoOperacao, Grupo, IdOperacao,
-    Item, OperacaoAtual, ProgressoAnalise, RespostaCancelar, RespostaIniciarAnalise, TipoOperacao,
+    Analise, Bloqueio, CodigoBloqueio, CodigoErro, CodigoItem, ErroContrato, EstadoOperacao, Grupo,
+    IdOperacao, Item, OperacaoAtual, ProgressoAnalise, RespostaCancelar, RespostaIniciarAnalise,
+    TipoOperacao,
 };
 use chrono::{DateTime, Utc};
-use itens::{bloqueio_agora, recalcular, Corpo, Verif, TAREFAS};
+use itens::{bloqueio_agora, recalcular, restos_em_uso, Corpo, Verif, TAREFAS};
 use raizes::Raizes;
 use sistema::Sistema;
 use std::collections::HashMap;
@@ -374,7 +375,10 @@ impl Motor {
             }
         };
         // Leitura do disco e dos processos fora do cadeado.
-        let agora: Option<Bloqueio> = bloqueio_agora(&verif, self.interno.sistema.as_ref());
+        let sistema = self.interno.sistema.as_ref();
+        let agora: Option<Bloqueio> = bloqueio_agora(&verif, sistema);
+        // Restos de programas: um programa pode ter passado a usar a pasta.
+        let em_uso = restos_em_uso(&verif, sistema).unwrap_or_default();
         let mut estado = travar(&self.interno.estado);
         let Some(Registro::Concluida { analise, .. }) = estado.registro_mut(id) else {
             return Err(ErroContrato::novo(CodigoErro::AnaliseNaoEncontrada));
@@ -383,6 +387,11 @@ impl Motor {
             return Err(ErroContrato::com_item(CodigoErro::ItemDesconhecido, codigo));
         };
         item.bloqueio = agora;
+        for sub in &mut item.sub_itens {
+            sub.bloqueio = em_uso.contains(&sub.codigo.0).then_some(Bloqueio {
+                codigo: CodigoBloqueio::ProgramaEmUso,
+            });
+        }
         recalcular(item);
         Ok(item.clone())
     }

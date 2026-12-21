@@ -14,7 +14,12 @@ pub struct Programa {
 
 pub trait Sistema: Sync {
     /// Nomes dos programas em execução, em minúsculas (ex.: `chrome.exe`).
-    fn processos(&self) -> Vec<String>;
+    /// `None` quando não deu para listar: nunca vale como "nada aberto".
+    fn processos(&self) -> Option<Vec<String>>;
+    /// Onde ficam os arquivos dos programas em execução (o que o Windows
+    /// informa; processo protegido não informa). `None` quando não deu para
+    /// listar.
+    fn caminhos_de_processos(&self) -> Option<Vec<PathBuf>>;
     /// Programas instalados, segundo o Windows.
     fn programas(&self) -> Vec<Programa>;
     /// O Git do projeto ignora `alvo` (pasta dentro de `projeto`)?
@@ -73,22 +78,68 @@ pub fn git_ignora_real(projeto: &Path, alvo: &str) -> bool {
 
 impl Sistema for SistemaReal {
     #[cfg(windows)]
-    fn processos(&self) -> Vec<String> {
+    fn processos(&self) -> Option<Vec<String>> {
         let saida = comando(do_sistema("tasklist.exe").as_os_str())
             .args(["/NH", "/FO", "CSV"])
             .stderr(Stdio::null())
-            .output();
-        let Ok(saida) = saida else { return Vec::new() };
-        String::from_utf8_lossy(&saida.stdout)
+            .output()
+            .ok()?;
+        if !saida.status.success() {
+            return None;
+        }
+        let lista: Vec<String> = String::from_utf8_lossy(&saida.stdout)
             .lines()
             .filter_map(|l| l.trim_start_matches('"').split('"').next())
+            .filter(|n| !n.is_empty())
             .map(|n| n.to_lowercase())
-            .collect()
+            .collect();
+        // Um Windows em funcionamento sempre tem processos: lista vazia é falha.
+        if lista.is_empty() {
+            None
+        } else {
+            Some(lista)
+        }
     }
 
     #[cfg(not(windows))]
-    fn processos(&self) -> Vec<String> {
-        Vec::new()
+    fn processos(&self) -> Option<Vec<String>> {
+        None
+    }
+
+    #[cfg(windows)]
+    fn caminhos_de_processos(&self) -> Option<Vec<PathBuf>> {
+        let powershell = do_sistema("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe");
+        let saida = comando(powershell.as_os_str())
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Get-CimInstance Win32_Process | ForEach-Object { $_.ExecutablePath }",
+            ])
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if !saida.status.success() {
+            return None;
+        }
+        let lista: Vec<PathBuf> = String::from_utf8_lossy(&saida.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(PathBuf::from)
+            .collect();
+        if lista.is_empty() {
+            None
+        } else {
+            Some(lista)
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn caminhos_de_processos(&self) -> Option<Vec<PathBuf>> {
+        None
     }
 
     #[cfg(windows)]
