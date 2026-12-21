@@ -24,6 +24,9 @@ pub trait Sistema: Sync {
     fn programas(&self) -> Vec<Programa>;
     /// O Git do projeto ignora `alvo` (pasta dentro de `projeto`)?
     fn git_ignora(&self, projeto: &Path, alvo: &str) -> bool;
+    /// O Git do projeto versiona algum arquivo dentro de `alvo`? `None` quando
+    /// o Git falhou: quem apaga não pode seguir sem a resposta.
+    fn git_versionados(&self, projeto: &Path, alvo: &str) -> Option<bool>;
     /// Pastas do PATH (do usuário e da máquina). `None` se não deu para ler:
     /// quem depende disso deve, na dúvida, não listar nada.
     fn pastas_do_path(&self) -> Option<Vec<PathBuf>>;
@@ -74,6 +77,24 @@ pub fn git_ignora_real(projeto: &Path, alvo: &str) -> bool {
         .status()
         .map(|s| s.code() == Some(0))
         .unwrap_or(false)
+}
+
+/// Algum arquivo de `alvo` está no índice do Git? Usa `git ls-files`, que só
+/// lê. `None` quando o Git não rodou ou deu erro.
+pub fn git_versionados_real(projeto: &Path, alvo: &str) -> Option<bool> {
+    let projeto = sem_prefixo(projeto);
+    let saida = comando(std::ffi::OsStr::new("git"))
+        .arg("-C")
+        .arg(&projeto)
+        .args(["-c", "core.fsmonitor=false", "ls-files", "-z", "--", alvo])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !saida.status.success() {
+        return None;
+    }
+    Some(!saida.stdout.is_empty())
 }
 
 impl Sistema for SistemaReal {
@@ -195,6 +216,10 @@ impl Sistema for SistemaReal {
 
     fn git_ignora(&self, projeto: &Path, alvo: &str) -> bool {
         git_ignora_real(projeto, alvo)
+    }
+
+    fn git_versionados(&self, projeto: &Path, alvo: &str) -> Option<bool> {
+        git_versionados_real(projeto, alvo)
     }
 
     #[cfg(windows)]

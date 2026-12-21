@@ -1,7 +1,8 @@
 //! Motor do Organizador (limpeza profunda do Windows).
 //!
-//! Etapa 3: o motor de análise (só lê o disco). Os comandos de limpeza
-//! seguem respondendo `nao_implementado`. Nenhum comando apaga arquivos.
+//! Etapa 5: motor de análise (só lê o disco) e motor de limpeza sem
+//! administrador, com histórico. Itens que pedem administrador seguem
+//! recusados até a etapa 8. As telas ainda não chamam a limpeza (etapa 6).
 
 pub mod analise;
 pub mod contrato;
@@ -19,6 +20,10 @@ impl Emissor for EmissorTauri {
     fn emitir(&self, progresso: &ProgressoAnalise) {
         // Se a tela sumiu, não há ninguém para avisar: segue sem erro.
         let _ = self.0.emit(EVENTO_PROGRESSO_ANALISE, progresso);
+    }
+
+    fn emitir_limpeza(&self, progresso: &ProgressoLimpeza) {
+        let _ = self.0.emit(EVENTO_PROGRESSO_LIMPEZA, progresso);
     }
 }
 
@@ -55,24 +60,32 @@ fn verificar_item(
 
 /// Só calcula a prévia da confirmação. Não apaga nada.
 #[tauri::command]
-fn previa_limpeza(pedido: PedidoPrevia) -> Result<PreviaLimpeza, ErroContrato> {
-    let _ = pedido;
-    nao_implementado()
+fn previa_limpeza(
+    motor: State<'_, Motor>,
+    pedido: PedidoPrevia,
+) -> Result<PreviaLimpeza, ErroContrato> {
+    motor.previa_limpeza(&pedido)
+}
+
+/// Começa a limpeza dos itens confirmados e volta na hora com o id.
+#[tauri::command]
+fn limpar(
+    motor: State<'_, Motor>,
+    app: AppHandle,
+    pedido: PedidoLimpeza,
+) -> Result<RespostaLimpar, ErroContrato> {
+    motor.limpar(&pedido, Arc::new(EmissorTauri(app)))
 }
 
 #[tauri::command]
-fn limpar(pedido: PedidoLimpeza) -> Result<RespostaLimpar, ErroContrato> {
-    let _ = pedido;
-    nao_implementado()
+fn resultado_limpeza(
+    motor: State<'_, Motor>,
+    limpeza_id: IdOperacao,
+) -> Result<ResultadoLimpeza, ErroContrato> {
+    motor.resultado_limpeza(&limpeza_id)
 }
 
-#[tauri::command]
-fn resultado_limpeza(limpeza_id: IdOperacao) -> Result<ResultadoLimpeza, ErroContrato> {
-    let _ = limpeza_id;
-    nao_implementado()
-}
-
-/// Hoje só existe operação de análise; cancelar limpeza vem na etapa 5.
+/// Cancela a análise ou a limpeza em andamento.
 #[tauri::command]
 fn cancelar(
     motor: State<'_, Motor>,
@@ -88,9 +101,11 @@ fn operacao_atual(motor: State<'_, Motor>) -> Result<Option<OperacaoAtual>, Erro
 }
 
 #[tauri::command]
-fn historico(pedido: PedidoHistorico) -> Result<PaginaHistorico, ErroContrato> {
-    validar_pedido_historico(&pedido)?;
-    nao_implementado()
+fn historico(
+    motor: State<'_, Motor>,
+    pedido: PedidoHistorico,
+) -> Result<PaginaHistorico, ErroContrato> {
+    motor.historico(&pedido)
 }
 
 #[tauri::command]

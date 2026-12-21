@@ -14,6 +14,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime};
 use varredura::{caminho_longo, eh_atalho, Contexto};
 
+mod limpeza_testes;
+
 const DIA: Duration = Duration::from_secs(86_400);
 const MIB: u64 = 1024 * 1024;
 
@@ -39,6 +41,10 @@ struct Falso {
     path: Option<Vec<PathBuf>>,
     /// Com `true`, perguntar pelos processos dá pânico (teste de falha).
     panica: AtomicBool,
+    /// Resposta de "o Git versiona algo aqui?": `None` = o Git falhou.
+    versionados: Mutex<Option<bool>>,
+    /// Chamado a cada pergunta de processos (deixa o teste agir no meio da limpeza).
+    gancho: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl Falso {
@@ -51,6 +57,8 @@ impl Falso {
             git: Git::Nunca,
             path: Some(Vec::new()),
             panica: AtomicBool::new(false),
+            versionados: Mutex::new(Some(false)),
+            gancho: Mutex::new(None),
         })
     }
 
@@ -63,6 +71,8 @@ impl Falso {
             git: Git::Nunca,
             path: Some(Vec::new()),
             panica: AtomicBool::new(false),
+            versionados: Mutex::new(Some(false)),
+            gancho: Mutex::new(None),
         })
     }
 
@@ -75,6 +85,8 @@ impl Falso {
             git,
             path: Some(Vec::new()),
             panica: AtomicBool::new(false),
+            versionados: Mutex::new(Some(false)),
+            gancho: Mutex::new(None),
         })
     }
 
@@ -87,6 +99,8 @@ impl Falso {
             git: Git::Nunca,
             path,
             panica: AtomicBool::new(false),
+            versionados: Mutex::new(Some(false)),
+            gancho: Mutex::new(None),
         })
     }
 
@@ -113,6 +127,10 @@ impl Falso {
 impl Sistema for Falso {
     fn processos(&self) -> Option<Vec<String>> {
         assert!(!self.panica.load(Ordering::Relaxed), "falha de teste");
+        let gancho = self.gancho.lock().unwrap().clone();
+        if let Some(g) = gancho {
+            g();
+        }
         if self.processos_falham.load(Ordering::Relaxed) {
             return None;
         }
@@ -135,6 +153,13 @@ impl Sistema for Falso {
             Git::Nunca => false,
             Git::Lista(l) => l.iter().any(|x| x == alvo),
             Git::Real => git_ignora_real(projeto, alvo),
+        }
+    }
+
+    fn git_versionados(&self, projeto: &Path, alvo: &str) -> Option<bool> {
+        match &self.git {
+            Git::Real => sistema::git_versionados_real(projeto, alvo),
+            _ => *self.versionados.lock().unwrap(),
         }
     }
 

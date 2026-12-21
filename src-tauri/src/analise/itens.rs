@@ -46,6 +46,40 @@ pub struct Verif {
     /// Pastas de "restos de programas" listadas, para conferir de novo se algum
     /// programa passou a usá-las.
     pub restos: Vec<RestoVerif>,
+    /// O que a limpeza pode apagar, por código de unidade (item ou sub-item).
+    /// Nunca sai do motor: a tela só conhece códigos.
+    pub alvos: Vec<Alvo>,
+}
+
+/// Que tipo de coisa um alvo é; define as regras da limpeza.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TipoAlvo {
+    /// Locais fixos (temporários, caches): apaga o conteúdo, definitivo.
+    Locais,
+    /// A Lixeira do disco: esvazia.
+    Lixeira,
+    Download,
+    Resto,
+    Compilacao,
+    NodeModules,
+}
+
+/// Uma unidade que a limpeza sabe apagar: o item inteiro (item sem
+/// sub-itens) ou um sub-item.
+#[derive(Debug, Clone)]
+pub struct Alvo {
+    pub codigo: String,
+    pub tipo: TipoAlvo,
+    pub caminhos: Vec<PathBuf>,
+    /// Pasta do projeto (só para compilação e `node_modules`).
+    pub projeto: Option<PathBuf>,
+    /// Só para restos de programas: nome da pasta sem pontuação.
+    pub norma: String,
+    /// Só entram arquivos mais velhos que isto.
+    pub idade: Option<Duration>,
+    /// O que a análise mediu.
+    pub bytes: u64,
+    pub arquivos: u64,
 }
 
 /// Uma pasta de resto de programa listada na análise.
@@ -251,11 +285,13 @@ struct Candidato {
     nome: String,
     caminho: PathBuf,
     medida: Medida,
+    /// Pasta do projeto, quando o candidato é de um projeto.
+    projeto: Option<PathBuf>,
 }
 
 /// Sub-itens dos maiores para os menores (empate: pelo caminho), com no
 /// máximo [`MAX_SUB_ITENS`]. Os códigos são `<item>_01`, `<item>_02`...
-fn sub_itens(item: &str, mut lista: Vec<Candidato>) -> Vec<SubItem> {
+fn sub_itens(item: &str, mut lista: Vec<Candidato>) -> (Vec<SubItem>, Vec<Candidato>) {
     lista.sort_by(|a, b| {
         b.medida
             .bytes
@@ -263,17 +299,41 @@ fn sub_itens(item: &str, mut lista: Vec<Candidato>) -> Vec<SubItem> {
             .then_with(|| a.caminho.cmp(&b.caminho))
     });
     lista.truncate(MAX_SUB_ITENS);
-    lista
-        .into_iter()
+    let subs = lista
+        .iter()
         .enumerate()
         .map(|(i, c)| SubItem {
             codigo: CodigoItem(format!("{item}_{:02}", i + 1)),
-            nome: c.nome,
+            nome: c.nome.clone(),
             caminho_exibicao: Some(sem_prefixo(&c.caminho).to_string_lossy().into_owned()),
             tamanho_bytes: c.medida.bytes,
             tamanho_estimado: c.medida.estimado,
             quantidade_arquivos: c.medida.arquivos,
             bloqueio: None,
+        })
+        .collect();
+    (subs, lista)
+}
+
+/// Um alvo por sub-item, na mesma ordem dos candidatos.
+fn alvos_de(
+    item: &str,
+    candidatos: &[Candidato],
+    tipo: TipoAlvo,
+    idade: Option<Duration>,
+) -> Vec<Alvo> {
+    candidatos
+        .iter()
+        .enumerate()
+        .map(|(i, c)| Alvo {
+            codigo: format!("{item}_{:02}", i + 1),
+            tipo,
+            caminhos: vec![c.caminho.clone()],
+            projeto: c.projeto.clone(),
+            norma: normalizar(&nome_de(&c.caminho)),
+            idade,
+            bytes: c.medida.bytes,
+            arquivos: c.medida.arquivos,
         })
         .collect()
 }
@@ -312,11 +372,22 @@ fn simples(
         }
     }
     let item = montar(&def, m, bloq, false, Vec::new(), None);
+    let alvos = vec![Alvo {
+        codigo: def.codigo.clone(),
+        tipo: TipoAlvo::Locais,
+        caminhos: locais.clone(),
+        projeto: None,
+        norma: String::new(),
+        idade,
+        bytes: m.bytes,
+        arquivos: m.arquivos,
+    }];
     c.guardar(
         item,
         Verif {
             navegador,
             leitura: locais,
+            alvos,
             ..Verif::default()
         },
     );
@@ -505,7 +576,7 @@ struct Achado {
     tipo: TipoPasta,
 }
 
-fn tem_arquivo_com_extensao(dir: &Path, extensoes: &[&str]) -> bool {
+pub(super) fn tem_arquivo_com_extensao(dir: &Path, extensoes: &[&str]) -> bool {
     let Ok(lista) = fs::read_dir(caminho_longo(dir)) else {
         return false;
     };
@@ -517,7 +588,7 @@ fn tem_arquivo_com_extensao(dir: &Path, extensoes: &[&str]) -> bool {
     })
 }
 
-fn tem_arquivo(dir: &Path, nome: &str) -> bool {
+pub(super) fn tem_arquivo(dir: &Path, nome: &str) -> bool {
     fs::symlink_metadata(caminho_longo(&dir.join(nome)))
         .map(|m| m.is_file())
         .unwrap_or(false)
@@ -655,6 +726,7 @@ fn projetos(c: &mut Corpo) -> Result<(), Cancelado> {
             nome: format!("{} ({})", alvo, nome_de(&a.projeto)),
             caminho: a.pasta,
             medida: m,
+            projeto: Some(a.projeto),
         };
         match a.tipo {
             TipoPasta::Compilacao => compilacao.push(candidato),
@@ -673,9 +745,16 @@ fn projetos(c: &mut Corpo) -> Result<(), Cancelado> {
             Grupo::VoceDecide,
             Some(Destino::Definitivo),
         );
-        let subs = sub_itens("pastas_compilacao", compilacao);
+        let (subs, cands) = sub_itens("pastas_compilacao", compilacao);
+        let alvos = alvos_de("pastas_compilacao", &cands, TipoAlvo::Compilacao, None);
         let item = montar(&def, Medida::default(), None, false, subs, None);
-        c.guardar(item, Verif::default());
+        c.guardar(
+            item,
+            Verif {
+                alvos,
+                ..Verif::default()
+            },
+        );
     }
     if !modulos.is_empty() {
         let def = Def::nova(
@@ -686,9 +765,16 @@ fn projetos(c: &mut Corpo) -> Result<(), Cancelado> {
             Grupo::VoceDecide,
             Some(Destino::Definitivo),
         );
-        let subs = sub_itens("node_modules_parados", modulos);
+        let (subs, cands) = sub_itens("node_modules_parados", modulos);
+        let alvos = alvos_de("node_modules_parados", &cands, TipoAlvo::NodeModules, None);
         let item = montar(&def, Medida::default(), None, false, subs, ultimo_modulos);
-        c.guardar(item, Verif::default());
+        c.guardar(
+            item,
+            Verif {
+                alvos,
+                ..Verif::default()
+            },
+        );
     }
     Ok(())
 }
@@ -707,7 +793,13 @@ fn lixeira(c: &mut Corpo) -> Result<(), Cancelado> {
         Some(Destino::Definitivo),
     );
     let local = vec![c.raizes.disco.join("$Recycle.Bin")];
-    simples(c, def, local, None, None)
+    simples(c, def, local, None, None)?;
+    if let Some(v) = c.verifs.get_mut("lixeira") {
+        for a in &mut v.alvos {
+            a.tipo = TipoAlvo::Lixeira;
+        }
+    }
+    Ok(())
 }
 
 fn downloads_antigos(c: &mut Corpo) -> Result<(), Cancelado> {
@@ -745,6 +837,7 @@ fn downloads_antigos(c: &mut Corpo) -> Result<(), Cancelado> {
                 nome: nome_de(&caminho),
                 caminho,
                 medida,
+                projeto: None,
             });
         }
     }
@@ -759,9 +852,21 @@ fn downloads_antigos(c: &mut Corpo) -> Result<(), Cancelado> {
         Grupo::VoceDecide,
         Some(Destino::Lixeira),
     );
-    let subs = sub_itens("downloads_antigos", lista);
+    let (subs, cands) = sub_itens("downloads_antigos", lista);
+    let alvos = alvos_de(
+        "downloads_antigos",
+        &cands,
+        TipoAlvo::Download,
+        Some(90 * DIA),
+    );
     let item = montar(&def, Medida::default(), None, false, subs, mais_novo);
-    c.guardar(item, Verif::default());
+    c.guardar(
+        item,
+        Verif {
+            alvos,
+            ..Verif::default()
+        },
+    );
     Ok(())
 }
 
@@ -848,7 +953,7 @@ fn sem_pontos(p: &Path) -> PathBuf {
 }
 
 /// A pasta está no PATH ou tem uma pasta do PATH dentro dela?
-fn envolve_o_path(pasta: &Path, path: &[String]) -> bool {
+pub(super) fn envolve_o_path(pasta: &Path, path: &[String]) -> bool {
     let f = chave_de_pasta(pasta);
     let prefixo = format!("{f}\\");
     path.iter().any(|p| *p == f || p.starts_with(&prefixo))
@@ -916,7 +1021,7 @@ const EXTENSOES_EXECUTAVEIS: [&str; 13] = [
 
 /// Tem algum executável ou script dentro (em qualquer nível)? Na dúvida
 /// (parte ilegível, limite de leitura), diz que sim.
-fn tem_executavel(pasta: &Path, ctx: &mut Contexto) -> Result<bool, Cancelado> {
+pub(super) fn tem_executavel(pasta: &Path, ctx: &mut Contexto) -> Result<bool, Cancelado> {
     let mut pilha = vec![caminho_longo(pasta)];
     let mut lidos: u32 = 0;
     while let Some(dir) = pilha.pop() {
@@ -1029,6 +1134,7 @@ fn restos_programas(c: &mut Corpo) -> Result<(), Cancelado> {
             nome,
             caminho,
             medida: m,
+            projeto: None,
         });
     }
     if lista.is_empty() {
@@ -1042,7 +1148,8 @@ fn restos_programas(c: &mut Corpo) -> Result<(), Cancelado> {
         Grupo::VoceDecide,
         Some(Destino::Lixeira),
     );
-    let subs = sub_itens("restos_programas", lista);
+    let (subs, cands) = sub_itens("restos_programas", lista);
+    let alvos = alvos_de("restos_programas", &cands, TipoAlvo::Resto, Some(30 * DIA));
     let restos: Vec<RestoVerif> = subs
         .iter()
         .filter_map(|sub| {
@@ -1066,6 +1173,7 @@ fn restos_programas(c: &mut Corpo) -> Result<(), Cancelado> {
         item,
         Verif {
             restos,
+            alvos,
             ..Verif::default()
         },
     );
@@ -1208,6 +1316,7 @@ fn programas_e_pastas_grandes(c: &mut Corpo) -> Result<(), Cancelado> {
                         nome,
                         caminho,
                         medida: m,
+                        projeto: None,
                     });
                 }
             }
@@ -1294,4 +1403,30 @@ pub fn restos_em_uso(verif: &Verif, sistema: &dyn Sistema) -> Option<Vec<String>
             .map(|r| r.codigo.clone())
             .collect(),
     )
+}
+
+/// Nome fixo de um item da lista (o histórico guarda só códigos e, ao ler de
+/// volta, mostra este nome). `None` para código que não é da lista.
+pub fn nome_do_item(codigo: &str) -> Option<&'static str> {
+    Some(match codigo {
+        "temporarios_usuario" => "Arquivos temporários",
+        "relatorios_erro" => "Relatórios de erro",
+        "cache_chrome" => "Cache do Chrome",
+        "cache_edge" => "Cache do Edge",
+        "cache_firefox" => "Cache do Firefox",
+        "cache_npm" => "Cache do npm",
+        "cache_yarn" => "Cache do Yarn",
+        "cache_pip" => "Cache do pip (Python)",
+        "cache_nuget" => "Cache do NuGet (.NET)",
+        "cache_cargo" => "Cache do Cargo (Rust)",
+        "pastas_compilacao" => "Pastas de compilação",
+        "node_modules_parados" => "node_modules de projetos parados",
+        "lixeira" => "Lixeira",
+        "downloads_antigos" => "Downloads antigos",
+        "hibernacao" => "Hibernação",
+        "restos_programas" => "Possíveis restos de programas",
+        "temporarios_windows" => "Temporários do Windows",
+        "componentes_windows" => "Componentes antigos de atualização",
+        _ => return None,
+    })
 }
