@@ -553,6 +553,10 @@ fn projeto_parado(
     mais_novo: &mut Option<SystemTime>,
 ) -> Result<bool, Cancelado> {
     let agora = c.agora();
+    // Pasta que não dá para ler: não se sabe o que tem. Na dúvida, não.
+    if fs::read_dir(caminho_longo(dir)).is_err() {
+        return Ok(false);
+    }
     for (caminho, meta) in filhos(dir, &mut c.ctx)? {
         *visitados += 1;
         if *visitados > 20_000 {
@@ -560,8 +564,12 @@ fn projeto_parado(
         }
         if meta.is_dir() {
             let nome = nome_de(&caminho).to_lowercase();
-            if matches!(nome.as_str(), "node_modules" | ".git" | "target") || nivel >= 4 {
+            if matches!(nome.as_str(), "node_modules" | ".git" | "target") {
                 continue;
+            }
+            // Fundo demais para olhar: na dúvida, não está parado.
+            if nivel >= 4 {
+                return Ok(false);
             }
             if !projeto_parado(&caminho, c, nivel + 1, visitados, mais_novo)? {
                 return Ok(false);
@@ -653,7 +661,7 @@ fn projetos(c: &mut Corpo) -> Result<(), Cancelado> {
 }
 
 // ---------------------------------------------------------------------------
-// Você decide: Lixeira, downloads, hibernação, restos de programas
+// Você decide: Lixeira, downloads, hibernação, possíveis restos de programas
 // ---------------------------------------------------------------------------
 
 fn lixeira(c: &mut Corpo) -> Result<(), Cancelado> {
@@ -685,7 +693,8 @@ fn downloads_antigos(c: &mut Corpo) -> Result<(), Cancelado> {
             (m, eh_antigo(&meta, agora, 90 * DIA))
         } else if meta.is_dir() {
             match varrer(&caminho, None, &mut c.ctx)? {
-                Varrido::Medido(m) if m.arquivos > 0 => {
+                // Parte ilegível: a data mais nova é desconhecida. Na dúvida, não.
+                Varrido::Medido(m) if m.arquivos > 0 && !m.estimado => {
                     let antigo = m
                         .ultimo
                         .map(|u| mais_velho_que(u, agora, 90 * DIA))
@@ -774,8 +783,74 @@ const PASTAS_DO_SISTEMA: [&str; 12] = [
     "crashdumps",
 ];
 
+/// Forma comparável de uma pasta: minúscula, só barra invertida, sem prefixo
+/// de caminho longo e sem barra no fim.
+fn chave_de_pasta(p: &Path) -> String {
+    let t = sem_prefixo(p)
+        .to_string_lossy()
+        .replace('/', "\\")
+        .to_lowercase();
+    t.trim_end_matches('\\').to_string()
+}
+
+/// A pasta está no PATH ou tem uma pasta do PATH dentro dela?
+fn envolve_o_path(pasta: &Path, path: &[String]) -> bool {
+    let f = chave_de_pasta(pasta);
+    let prefixo = format!("{f}\\");
+    path.iter().any(|p| *p == f || p.starts_with(&prefixo))
+}
+
+const EXTENSOES_EXECUTAVEIS: [&str; 5] = ["exe", "cmd", "bat", "ps1", "dll"];
+
+/// Tem algum executável ou script dentro (em qualquer nível)? Na dúvida
+/// (parte ilegível, limite de leitura), diz que sim.
+fn tem_executavel(pasta: &Path, ctx: &mut Contexto) -> Result<bool, Cancelado> {
+    let mut pilha = vec![caminho_longo(pasta)];
+    let mut lidos: u32 = 0;
+    while let Some(dir) = pilha.pop() {
+        ctx.conferir_ja()?;
+        let Ok(lista) = fs::read_dir(&dir) else {
+            return Ok(true);
+        };
+        for e in lista {
+            ctx.conferir()?;
+            lidos += 1;
+            if lidos > 200_000 {
+                return Ok(true);
+            }
+            let Ok(e) = e else { return Ok(true) };
+            let Ok(meta) = e.metadata() else {
+                return Ok(true);
+            };
+            if super::varredura::eh_atalho(&meta) {
+                continue;
+            }
+            if meta.is_dir() {
+                pilha.push(e.path());
+            } else if e
+                .path()
+                .extension()
+                .map(|x| {
+                    EXTENSOES_EXECUTAVEIS
+                        .iter()
+                        .any(|y| x.eq_ignore_ascii_case(y))
+                })
+                .unwrap_or(false)
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 fn restos_programas(c: &mut Corpo) -> Result<(), Cancelado> {
     let agora = c.agora();
+    // Sem o PATH não dá para saber o que está em uso: não lista nenhum resto.
+    let Some(pastas_path) = c.sistema.pastas_do_path() else {
+        return Ok(());
+    };
+    let path: Vec<String> = pastas_path.iter().map(|p| chave_de_pasta(p)).collect();
     let mut instalados: Vec<String> = c.programas().iter().map(|p| normalizar(&p.nome)).collect();
     let mut pastas_de_programas = c.raizes.program_files.clone();
     pastas_de_programas.push(c.raizes.local_appdata.join("Programs"));
@@ -806,15 +881,26 @@ fn restos_programas(c: &mut Corpo) -> Result<(), Cancelado> {
         {
             continue;
         }
+        if envolve_o_path(&caminho, &path) {
+            continue;
+        }
         let Varrido::Medido(m) = varrer(&caminho, None, &mut c.ctx)? else {
             continue;
         };
+        // Parte ilegível: não se sabe a data mais nova. Na dúvida, não.
+        if m.estimado {
+            continue;
+        }
         // Mexida há pouco: provavelmente de um programa que ainda roda.
         let recente = m
             .ultimo
             .map(|u| !mais_velho_que(u, agora, 30 * DIA))
             .unwrap_or(true);
         if m.bytes < MIB || recente {
+            continue;
+        }
+        // Pasta com programa ou script dentro pode estar em uso.
+        if tem_executavel(&caminho, &mut c.ctx)? {
             continue;
         }
         lista.push(Candidato {
@@ -828,8 +914,8 @@ fn restos_programas(c: &mut Corpo) -> Result<(), Cancelado> {
     }
     let def = Def::nova(
         "restos_programas",
-        "Restos de programas já desinstalados",
-        "Pastas de configuração sem nenhum programa instalado com esse nome. Pode ser sobra de um programa removido, ou de um que guarda dados em outro lugar. Nunca vêm marcadas; vão para a Lixeira.",
+        "Possíveis restos de programas",
+        "Pastas de configuração sem nenhum programa instalado com esse nome. Podem ser sobra de um programa removido, ou de um que guarda dados em outro lugar. Pastas com programas ou scripts dentro, ou que o Windows usa para achar comandos, ficam de fora. Nunca vêm marcadas; vão para a Lixeira.",
         Some(MotivoListagem::ProgramaNaoEncontrado),
         Grupo::VoceDecide,
         Some(Destino::Lixeira),
@@ -1007,6 +1093,15 @@ fn programas_e_pastas_grandes(c: &mut Corpo) -> Result<(), Cancelado> {
 // Conferir o bloqueio de novo (verificar_item)
 // ---------------------------------------------------------------------------
 
+/// O local existe, não é atalho e dá para ler?
+fn local_medivel(l: &Path) -> bool {
+    match fs::symlink_metadata(caminho_longo(l)) {
+        Ok(m) if super::varredura::eh_atalho(&m) => false,
+        Ok(m) if m.is_dir() => !leitura_negada(l),
+        _ => false,
+    }
+}
+
 /// Bloqueio de agora para um item da análise. Só lê.
 pub fn bloqueio_agora(verif: &Verif, sistema: &dyn Sistema) -> Option<Bloqueio> {
     if let Some(exe) = verif.navegador {
@@ -1014,7 +1109,10 @@ pub fn bloqueio_agora(verif: &Verif, sistema: &dyn Sistema) -> Option<Bloqueio> 
             return bloqueio(CodigoBloqueio::NavegadorAberto);
         }
     }
-    if !verif.leitura.is_empty() && verif.leitura.iter().all(|l| leitura_negada(l)) {
+    // Mesma regra da análise (`varrer_varios`): bloqueia quando nenhum local
+    // pôde ser medido e algum foi negado. Local que não existe não conta.
+    let negado = verif.leitura.iter().any(|l| leitura_negada(l));
+    if negado && !verif.leitura.iter().any(|l| local_medivel(l)) {
         return bloqueio(CodigoBloqueio::SemPermissao);
     }
     None

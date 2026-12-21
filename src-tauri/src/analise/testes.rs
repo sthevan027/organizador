@@ -9,7 +9,7 @@ use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime};
 use varredura::{caminho_longo, eh_atalho, Contexto};
@@ -31,6 +31,10 @@ struct Falso {
     processos: Mutex<Vec<String>>,
     programas: Vec<Programa>,
     git: Git,
+    /// PATH que o sistema de mentira informa; `None` = não deu para ler.
+    path: Option<Vec<PathBuf>>,
+    /// Com `true`, perguntar pelos processos dá pânico (teste de falha).
+    panica: AtomicBool,
 }
 
 impl Falso {
@@ -39,6 +43,8 @@ impl Falso {
             processos: Mutex::new(Vec::new()),
             programas: Vec::new(),
             git: Git::Nunca,
+            path: Some(Vec::new()),
+            panica: AtomicBool::new(false),
         })
     }
 
@@ -47,6 +53,8 @@ impl Falso {
             processos: Mutex::new(Vec::new()),
             programas,
             git: Git::Nunca,
+            path: Some(Vec::new()),
+            panica: AtomicBool::new(false),
         })
     }
 
@@ -55,6 +63,18 @@ impl Falso {
             processos: Mutex::new(Vec::new()),
             programas: Vec::new(),
             git,
+            path: Some(Vec::new()),
+            panica: AtomicBool::new(false),
+        })
+    }
+
+    fn com_path(programas: Vec<Programa>, path: Option<Vec<PathBuf>>) -> Arc<Self> {
+        Arc::new(Self {
+            processos: Mutex::new(Vec::new()),
+            programas,
+            git: Git::Nunca,
+            path,
+            panica: AtomicBool::new(false),
         })
     }
 
@@ -69,6 +89,7 @@ impl Falso {
 
 impl Sistema for Falso {
     fn processos(&self) -> Vec<String> {
+        assert!(!self.panica.load(Ordering::Relaxed), "falha de teste");
         self.processos.lock().unwrap().clone()
     }
 
@@ -82,6 +103,10 @@ impl Sistema for Falso {
             Git::Lista(l) => l.iter().any(|x| x == alvo),
             Git::Real => git_ignora_real(projeto, alvo),
         }
+    }
+
+    fn pastas_do_path(&self) -> Option<Vec<PathBuf>> {
+        self.path.clone()
     }
 }
 
@@ -1166,6 +1191,223 @@ fn a_analise_serve_pasta_inexistente_e_pasta_vazia_sem_item() {
 // ---------------------------------------------------------------------------
 // Raiz de teste (E24): só no build de teste
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Revisão da Tarefa 3: possíveis restos de programas, ilegíveis, Lixeira, pânico
+// ---------------------------------------------------------------------------
+
+fn nomes_dos_restos(s: &Saida) -> Vec<String> {
+    achar(&s.itens, "restos_programas")
+        .map(|i| i.sub_itens.iter().map(|x| x.nome.clone()).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn resto_de_programa_no_path_ou_com_pasta_do_path_dentro_nao_e_listado() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Roaming/FerramentaNpm/dados.bin", 2 * MIB);
+    arv.arquivo("usuario/AppData/Roaming/Suite/dados.bin", 2 * MIB);
+    arv.pasta("usuario/AppData/Roaming/Suite/ferramentas");
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    let path = vec![
+        arv.caminho("usuario/AppData/Roaming/FerramentaNpm"),
+        // Outra grafia da mesma pasta (maiúsculas, barra no fim).
+        PathBuf::from(format!(
+            "{}\\",
+            arv.caminho("usuario/AppData/Roaming/Suite/ferramentas")
+                .to_string_lossy()
+                .to_uppercase()
+        )),
+    ];
+    let sistema = Falso::com_path(Vec::new(), Some(path));
+    let s = rodar(&arv, sistema.as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+    let item = achar(&s.itens, "restos_programas").unwrap();
+    assert_eq!(item.nome, "Possíveis restos de programas");
+}
+
+#[test]
+fn resto_de_programa_com_executavel_ou_script_nao_e_listado() {
+    let arv = Arvore::nova();
+    for (pasta, arquivo) in [
+        ("ComCmd", "ComCmd/atalho.cmd"),
+        ("ComExe", "ComExe/fundo/mais/app.EXE"),
+        ("ComBat", "ComBat/roda.bat"),
+        ("ComPs", "ComPs/roda.ps1"),
+        ("ComDll", "ComDll/lib.dll"),
+    ] {
+        arv.arquivo(
+            &format!("usuario/AppData/Roaming/{pasta}/dados.bin"),
+            2 * MIB,
+        );
+        arv.arquivo(&format!("usuario/AppData/Roaming/{arquivo}"), 10);
+    }
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+}
+
+#[test]
+fn sem_conseguir_ler_o_path_nao_lista_nenhum_resto() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    let sistema = Falso::com_path(Vec::new(), None);
+    let s = rodar(&arv, sistema.as_ref(), futuro());
+    assert!(achar(&s.itens, "restos_programas").is_none());
+    // Com o PATH legível, a mesma pasta aparece.
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+}
+
+#[cfg(windows)]
+#[test]
+fn resto_de_programa_e_download_com_parte_ilegivel_ficam_de_fora() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Roaming/Parcial/livre/dados.bin", 2 * MIB);
+    let negada = arv.pasta("usuario/AppData/Roaming/Parcial/negada");
+    arv.arquivo("usuario/AppData/Roaming/Parcial/negada/x.bin", 10);
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    arv.arquivo("usuario/Downloads/pasta_parcial/livre.bin", 100);
+    let negada_dl = arv.pasta("usuario/Downloads/pasta_parcial/negada");
+    arv.arquivo("usuario/Downloads/pasta_parcial/negada/y.bin", 10);
+    arv.arquivo("usuario/Downloads/velho.bin", 100);
+    let Some(_g1) = Negar::novo(&negada) else {
+        eprintln!("sem como negar leitura aqui; teste pulado");
+        return;
+    };
+    let Some(_g2) = Negar::novo(&negada_dl) else {
+        eprintln!("sem como negar leitura aqui; teste pulado");
+        return;
+    };
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+    let dl = achar(&s.itens, "downloads_antigos").expect("o arquivo solto continua");
+    let nomes: Vec<&str> = dl.sub_itens.iter().map(|x| x.nome.as_str()).collect();
+    assert_eq!(nomes, vec!["velho.bin"]);
+}
+
+fn projeto_js(arv: &Arvore, nome: &str) {
+    arv.arquivo(&format!("usuario/Documents/{nome}/package.json"), 20);
+    arv.arquivo(
+        &format!("usuario/Documents/{nome}/node_modules/m/i.js"),
+        2_000,
+    );
+}
+
+#[test]
+fn projeto_com_pasta_funda_demais_nao_conta_como_parado() {
+    let arv = Arvore::nova();
+    projeto_js(&arv, "js_fundo");
+    let recente = arv.arquivo("usuario/Documents/js_fundo/a/b/c/d/e/novo.js", 10);
+    let agora = futuro();
+    let f = fs::OpenOptions::new().write(true).open(&recente).unwrap();
+    f.set_modified(agora - Duration::from_secs(3_600)).unwrap();
+    drop(f);
+    projeto_js(&arv, "js_raso");
+    let sistema = Falso::com_git(Git::Lista(vec!["node_modules".into()]));
+    let s = rodar(&arv, sistema.as_ref(), agora);
+    let modulos = achar(&s.itens, "node_modules_parados").expect("o projeto raso é listado");
+    let nomes: Vec<&str> = modulos.sub_itens.iter().map(|x| x.nome.as_str()).collect();
+    assert_eq!(nomes.len(), 1);
+    assert!(nomes[0].contains("js_raso"), "{nomes:?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn projeto_com_pasta_ilegivel_nao_conta_como_parado() {
+    let arv = Arvore::nova();
+    projeto_js(&arv, "js_fechado");
+    let negada = arv.pasta("usuario/Documents/js_fechado/privado");
+    arv.arquivo("usuario/Documents/js_fechado/privado/x.js", 10);
+    let Some(_g) = Negar::novo(&negada) else {
+        eprintln!("sem como negar leitura aqui; teste pulado");
+        return;
+    };
+    let sistema = Falso::com_git(Git::Lista(vec!["node_modules".into()]));
+    let s = rodar(&arv, sistema.as_ref(), futuro());
+    assert!(achar(&s.itens, "node_modules_parados").is_none());
+}
+
+#[cfg(windows)]
+#[test]
+fn bloqueio_agora_usa_a_mesma_regra_da_analise() {
+    let arv = Arvore::nova();
+    let livre = arv.pasta("livre");
+    let negada = arv.pasta("negada");
+    arv.arquivo("negada/x.bin", 10);
+    let nao_existe = arv.caminho("nao_existe");
+    let Some(_g) = Negar::novo(&negada) else {
+        eprintln!("sem como negar leitura aqui; teste pulado");
+        return;
+    };
+    let sistema = Falso::novo();
+    let verif = |leitura: Vec<PathBuf>| itens::Verif {
+        navegador: None,
+        leitura,
+    };
+    // Um local que não existe e um negado: nada foi medido, então bloqueia.
+    let b = itens::bloqueio_agora(
+        &verif(vec![nao_existe.clone(), negada.clone()]),
+        sistema.as_ref(),
+    );
+    assert_eq!(b.unwrap().codigo, CodigoBloqueio::SemPermissao);
+    // Um legível e um negado: algo foi medido, não bloqueia.
+    let b = itens::bloqueio_agora(
+        &verif(vec![livre.clone(), negada.clone()]),
+        sistema.as_ref(),
+    );
+    assert!(b.is_none());
+    // Só um que não existe: não bloqueia.
+    let b = itens::bloqueio_agora(&verif(vec![nao_existe]), sistema.as_ref());
+    assert!(b.is_none());
+    // E a análise decide igual: um local ausente e um negado => bloqueado.
+    let cancelar = AtomicBool::new(false);
+    let mut ctx = Contexto::novo(&cancelar, futuro());
+    let r = varredura::varrer_varios(&[arv.caminho("nao_existe"), negada], None, &mut ctx);
+    assert!(matches!(r, Ok(varredura::Varrido::Negado)));
+}
+
+#[test]
+fn lixeira_vazia_so_com_desktop_ini_nao_aparece() {
+    let arv = Arvore::nova();
+    arv.arquivo("$Recycle.Bin/S-1-5-21-1/desktop.ini", 129);
+    arv.arquivo("$Recycle.Bin/S-1-5-21-2/DESKTOP.INI", 129);
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert!(achar(&s.itens, "lixeira").is_none());
+
+    // Com lixo de verdade, só o lixo entra na conta.
+    arv.arquivo("$Recycle.Bin/S-1-5-21-1/lixo.bin", 500);
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    let l = achar(&s.itens, "lixeira").unwrap();
+    assert_eq!(l.tamanho_bytes, 500);
+    assert_eq!(l.quantidade_arquivos, 1);
+}
+
+/// Em `cargo test --release` isto prova que o pânico de uma tarefa não derruba
+/// o programa (sem `panic = "abort"`): a operação vira `falhou` e a próxima roda.
+#[test]
+fn panico_numa_tarefa_vira_falhou_e_libera_a_proxima() {
+    let arv = arvore_completa();
+    let sistema = Falso::novo();
+    sistema.panica.store(true, Ordering::Relaxed);
+    let m = motor(&arv, sistema.clone());
+    let coletor = Arc::new(Coletor::default());
+    let id = m.iniciar_analise(coletor.clone()).unwrap().analise_id;
+    let eventos = coletor.esperar_final();
+    let ultimo = eventos.last().unwrap();
+    assert_eq!(ultimo.estado, EstadoOperacao::Falhou);
+    assert_eq!(ultimo.erro, Some(CodigoErro::Interno));
+    assert_eq!(esperar(&m, &id).unwrap_err().codigo, CodigoErro::Interno);
+    assert!(m.operacao_atual().is_none(), "a operação foi liberada");
+
+    sistema.panica.store(false, Ordering::Relaxed);
+    let coletor2 = Arc::new(Coletor::default());
+    let id2 = m.iniciar_analise(coletor2.clone()).unwrap().analise_id;
+    let analise = esperar(&m, &id2).unwrap();
+    coletor2.esperar_final();
+    assert!(analise.invariantes_ok());
+    assert!(!analise.itens.is_empty());
+}
 
 #[cfg(feature = "raiz-de-teste")]
 mod raiz_de_teste {

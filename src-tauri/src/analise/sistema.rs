@@ -2,7 +2,7 @@
 //! trocarem as respostas (processos abertos, programas instalados).
 
 use super::varredura::sem_prefixo;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +19,9 @@ pub trait Sistema: Sync {
     fn programas(&self) -> Vec<Programa>;
     /// O Git do projeto ignora `alvo` (pasta dentro de `projeto`)?
     fn git_ignora(&self, projeto: &Path, alvo: &str) -> bool;
+    /// Pastas do PATH (do usuário e da máquina). `None` se não deu para ler:
+    /// quem depende disso deve, na dúvida, não listar nada.
+    fn pastas_do_path(&self) -> Option<Vec<PathBuf>>;
 }
 
 pub struct SistemaReal;
@@ -50,7 +53,16 @@ pub fn git_ignora_real(projeto: &Path, alvo: &str) -> bool {
     comando(std::ffi::OsStr::new("git"))
         .arg("-C")
         .arg(&projeto)
-        .args(["check-ignore", "-q", "--", alvo])
+        // Sem `core.fsmonitor`: a configuração do projeto não pode rodar
+        // nenhum programa durante a análise.
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "check-ignore",
+            "-q",
+            "--",
+            alvo,
+        ])
         .env("GIT_OPTIONAL_LOCKS", "0")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -133,4 +145,83 @@ impl Sistema for SistemaReal {
     fn git_ignora(&self, projeto: &Path, alvo: &str) -> bool {
         git_ignora_real(projeto, alvo)
     }
+
+    #[cfg(windows)]
+    fn pastas_do_path(&self) -> Option<Vec<PathBuf>> {
+        use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
+        use winreg::RegKey;
+        let mut texto = String::new();
+        // A da máquina precisa existir; a do usuário pode não existir.
+        let maquina = RegKey::predef(HKEY_LOCAL_MACHINE)
+            .open_subkey_with_flags(
+                r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+                KEY_READ,
+            )
+            .ok()?
+            .get_value::<String, _>("Path")
+            .ok()?;
+        texto.push_str(&maquina);
+        match RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags("Environment", KEY_READ) {
+            Ok(k) => match k.get_value::<String, _>("Path") {
+                Ok(u) => {
+                    texto.push(';');
+                    texto.push_str(&u);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return None,
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+        // O PATH do próprio processo também vale (pode ter mais pastas).
+        if let Some(p) = std::env::var_os("PATH") {
+            texto.push(';');
+            texto.push_str(&p.to_string_lossy());
+        }
+        Some(
+            texto
+                .split(';')
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(|t| PathBuf::from(expandir_variaveis(t.trim_matches('"'))))
+                .collect(),
+        )
+    }
+
+    #[cfg(not(windows))]
+    fn pastas_do_path(&self) -> Option<Vec<PathBuf>> {
+        std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect())
+    }
+}
+
+/// Troca `%NOME%` pelo valor da variável de ambiente (as que não existem ficam
+/// como estão).
+#[cfg(windows)]
+fn expandir_variaveis(t: &str) -> String {
+    let mut saida = String::new();
+    let mut resto = t;
+    while let Some(i) = resto.find('%') {
+        saida.push_str(&resto[..i]);
+        let depois = &resto[i + 1..];
+        match depois.find('%') {
+            Some(j) => {
+                let nome = &depois[..j];
+                match std::env::var(nome) {
+                    Ok(v) if !nome.is_empty() => saida.push_str(&v),
+                    _ => {
+                        saida.push('%');
+                        saida.push_str(nome);
+                        saida.push('%');
+                    }
+                }
+                resto = &depois[j + 1..];
+            }
+            None => {
+                saida.push('%');
+                resto = depois;
+            }
+        }
+    }
+    saida.push_str(resto);
+    saida
 }

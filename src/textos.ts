@@ -132,7 +132,7 @@ const NOME_ETAPA: Record<string, string> = {
   lixeira: "Lixeira",
   hibernacao: "arquivo de hibernação",
   downloads_antigos: "downloads antigos",
-  restos_programas: "restos de programas",
+  restos_programas: "possíveis restos de programas",
   componentes_windows: "componentes do Windows",
   programas_grandes: "programas grandes",
 };

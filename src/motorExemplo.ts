@@ -158,7 +158,7 @@ export function itensDeExemplo(): Item[] {
       ],
     ),
     comSubs(
-      simples("restos_programas", "Restos de programas", "Pastas de programas que não achamos mais instalados.", {
+      simples("restos_programas", "Possíveis restos de programas", "Pastas de programas que não achamos mais instalados. Podem ser de um programa que guarda dados em outro lugar.", {
         motivo_listagem: "programa_nao_encontrado",
         destino: "lixeira",
       }),

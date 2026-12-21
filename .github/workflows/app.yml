@@ -44,6 +44,16 @@ jobs:
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked --features raiz-de-teste -- -D warnings
           cargo test --manifest-path src-tauri/Cargo.toml --locked --features raiz-de-teste
 
+      # O app final não pode abortar no pânico: o motor transforma o pânico de
+      # uma tarefa em "falhou" (catch_unwind), o que exige o modo de desenrolar.
+      - name: Rust - pânico numa tarefa vira falhou (build final)
+        shell: bash
+        run: |
+          if grep -E '^[[:space:]]*panic[[:space:]]*=[[:space:]]*"abort"' src-tauri/Cargo.toml; then
+            echo "o perfil release não pode ter panic = abort"; exit 1
+          fi
+          cargo test --manifest-path src-tauri/Cargo.toml --release --locked panico_numa_tarefa
+
       # E24: o build final não pode aceitar nem conter a raiz de teste.
       - name: Rust - build final recusa a raiz de teste (E24)
         shell: bash

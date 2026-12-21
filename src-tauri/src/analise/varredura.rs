@@ -205,6 +205,12 @@ pub fn varrer(
         return Ok(Varrido::Negado);
     }
 
+    // Na Lixeira, cada usuário tem um `desktop.ini` que o Windows mantém mesmo
+    // com ela vazia: não conta como lixo.
+    let eh_lixeira = raiz
+        .file_name()
+        .map(|n| n.eq_ignore_ascii_case("$Recycle.Bin"))
+        .unwrap_or(false);
     let mut medida = Medida::default();
     let mut pilha = vec![raiz];
     while let Some(dir) = pilha.pop() {
@@ -234,6 +240,9 @@ pub fn varrer(
             if meta.is_dir() {
                 pilha.push(entrada.path());
             } else if meta.is_file() {
+                if eh_lixeira_ini(eh_lixeira, &entrada) {
+                    continue;
+                }
                 if let Some(prazo) = idade_minima {
                     if !eh_antigo(&meta, ctx.agora, prazo) {
                         ctx.pulos.recentes += 1;
@@ -247,6 +256,10 @@ pub fn varrer(
         }
     }
     Ok(Varrido::Medido(medida))
+}
+
+fn eh_lixeira_ini(na_lixeira: bool, entrada: &fs::DirEntry) -> bool {
+    na_lixeira && entrada.file_name().eq_ignore_ascii_case("desktop.ini")
 }
 
 /// Soma vários locais do mesmo item. `Inexistente` só se nenhum existir.

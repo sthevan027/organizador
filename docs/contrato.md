@@ -19,7 +19,7 @@ Fonte em código: `src-tauri/src/contrato.rs` (Rust) e `src/contrato.ts` (TypeSc
 - um item **sem** sub-itens (`temporarios_usuario`), ou
 - um **sub-item** (`downloads_antigos_01`).
 
-Itens com `sub_itens` (downloads, restos de programas, pastas de compilação, `node_modules`) nunca vêm marcados e o código do item **não vale** (`item_tem_sub_itens`). `tamanho_bytes` e `quantidade_arquivos` do item são a soma dos sub-itens. Códigos são únicos na análise inteira.
+Itens com `sub_itens` (downloads, possíveis restos de programas, pastas de compilação, `node_modules`) nunca vêm marcados e o código do item **não vale** (`item_tem_sub_itens`). `tamanho_bytes` e `quantidade_arquivos` do item são a soma dos sub-itens. Códigos são únicos na análise inteira.
 
 ## Itens
 
@@ -66,7 +66,7 @@ Por fim vêm as duas conferências de estado do motor: `analise_ja_usada` e, por
 
 ### Ordem da Lixeira em `limpar`
 
-O item "Lixeira" (esvaziar a Lixeira, sem volta) pode vir junto com itens de destino `lixeira` (downloads, restos de programas), que têm volta. Para não perder de vez o que a tela prometeu que dá para recuperar:
+O item "Lixeira" (esvaziar a Lixeira, sem volta) pode vir junto com itens de destino `lixeira` (downloads, possíveis restos de programas), que têm volta. Para não perder de vez o que a tela prometeu que dá para recuperar:
 
 1. **A Lixeira é sempre esvaziada antes de qualquer item ser enviado para ela**, seja qual for a ordem dos `codigos` no pedido. O motor ordena; a tela não precisa cuidar disso.
 2. **Conferência logo antes de esvaziar:** se a Lixeira mudou depois da análise (entrou algo que a pessoa não viu), o motor **não a esvazia**. Pula o item "Lixeira" com o motivo `mudou_desde_analise` (o mesmo código já usado nos outros itens; não há código novo) e a tela pede para analisar de novo. O esvaziamento, quando acontece, continua vindo antes de qualquer envio para a Lixeira na mesma limpeza.

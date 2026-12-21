@@ -121,7 +121,9 @@ pub enum MotivoListagem {
     SemUsoHa90Dias,
     #[serde(rename = "projeto_parado_ha_60_dias")]
     ProjetoParadoHa60Dias,
-    /// Restos de programas: pasta de configuração sem programa instalado.
+    /// Possíveis restos de programas: pasta de configuração sem programa instalado.
+    /// Fica de fora a pasta que está no PATH, que contém uma do PATH ou que tem
+    /// executável ou script dentro.
     ProgramaNaoEncontrado,
     /// Pasta de compilação ao lado de um arquivo de projeto e ignorada pelo Git.
     PastaDeCompilacao,
