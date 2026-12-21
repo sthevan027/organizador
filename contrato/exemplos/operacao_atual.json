@@ -1,5 +1,6 @@
 {
   "operacao_id": "8a0d7f6e-0c1b-4c55-a0f7-6c2d1e9b3a21",
   "tipo": "limpeza",
-  "estado": "em_andamento"
+  "estado": "em_andamento",
+  "analise_id": "5f1c2b9e-3a47-4d0e-9b1a-7c8d2e4f6a10"
 }

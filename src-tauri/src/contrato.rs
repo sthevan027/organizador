@@ -371,6 +371,10 @@ pub struct OperacaoAtual {
     pub tipo: TipoOperacao,
     /// `em_andamento` ou `cancelando`.
     pub estado: EstadoOperacao,
+    /// Análise a que a operação se refere. Na análise é igual a `operacao_id`.
+    /// Na limpeza é a análise usada. Com ela a tela recupera os nomes dos
+    /// itens depois de recarregar.
+    pub analise_id: IdOperacao,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -434,6 +438,8 @@ pub struct ItemPrevia {
     pub nome: String,
     pub destino: Destino,
     pub tamanho_bytes: u64,
+    /// `true` quando `tamanho_bytes` é uma estimativa (igual ao da análise).
+    pub tamanho_estimado: bool,
     pub precisa_admin: bool,
     /// Preenchido quando o motor conferiu de novo agora e vai pular o item.
     pub sera_pulado: Option<MotivoPulo>,
@@ -443,15 +449,37 @@ pub struct ItemPrevia {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreviaLimpeza {
     pub analise_id: IdOperacao,
-    /// Soma de todos os itens pedidos. É o valor de `confirmacao.bytes_exibidos`.
+    /// Soma só do que NÃO será pulado. É o valor de `confirmacao.bytes_exibidos`.
+    /// A tela manda em `limpar` só os códigos sem `sera_pulado`.
     pub bytes_total: u64,
     /// Parte de `bytes_total` que vai para a Lixeira.
     pub bytes_para_lixeira: u64,
     /// Parte de `bytes_total` apagada de vez.
     pub bytes_definitivos: u64,
+    /// Soma dos itens com `sera_pulado`. Fica fora de `bytes_total`.
+    pub bytes_pulados: u64,
     pub itens: Vec<ItemPrevia>,
     /// Itens que o ajudante com administrador vai tentar.
     pub com_admin: Vec<CodigoItem>,
+}
+
+impl PreviaLimpeza {
+    /// Os totais batem com as linhas: o que será pulado fica fora de
+    /// `bytes_total` e só entra em `bytes_pulados`.
+    pub fn invariantes_ok(&self) -> bool {
+        let soma = |lixeira: Option<bool>, pulado: bool| -> u64 {
+            self.itens
+                .iter()
+                .filter(|i| i.sera_pulado.is_some() == pulado)
+                .filter(|i| lixeira.is_none_or(|l| (i.destino == Destino::Lixeira) == l))
+                .map(|i| i.tamanho_bytes)
+                .sum()
+        };
+        self.bytes_total == self.bytes_para_lixeira + self.bytes_definitivos
+            && self.bytes_para_lixeira == soma(Some(true), false)
+            && self.bytes_definitivos == soma(Some(false), false)
+            && self.bytes_pulados == soma(None, true)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -478,9 +506,17 @@ pub enum MotivoPulo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// O mesmo `codigo` pode aparecer aqui e em `pulados` (item limpo em parte).
+/// Esta lista conta o que saiu; `pulados` conta o que ficou, com o motivo.
+/// Arquivo que já não existia não é erro e não soma bytes.
 pub struct ItemApagado {
     pub codigo: CodigoItem,
     pub item_pai: Option<CodigoItem>,
+    /// Nome para mostrar. Na resposta de uma limpeza recém-feita (em memória)
+    /// é o nome real do arquivo ou da pasta. No histórico gravado em disco só
+    /// vão `codigo` e `item_pai`; ao ler de volta, `nome` traz o nome do item
+    /// pai (ex.: "Downloads antigos"). Nenhum nome real de arquivo fica em log
+    /// nem em histórico.
     pub nome: String,
     pub destino: Destino,
     pub arquivos_apagados: u64,
@@ -504,18 +540,32 @@ impl ItemApagado {
 pub struct ItemPulado {
     pub codigo: CodigoItem,
     pub item_pai: Option<CodigoItem>,
+    /// Nome para mostrar. Na resposta de uma limpeza recém-feita (em memória)
+    /// é o nome real do arquivo ou da pasta. No histórico gravado em disco só
+    /// vão `codigo` e `item_pai`; ao ler de volta, `nome` traz o nome do item
+    /// pai (ex.: "Downloads antigos"). Nenhum nome real de arquivo fica em log
+    /// nem em histórico.
     pub nome: String,
     pub motivo: MotivoPulo,
     pub arquivos_pulados: u64,
+    /// Tamanho do que ficou. Em item limpo em parte, só a parte que ficou.
+    pub bytes_nao_apagados: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErroItem {
     pub codigo: CodigoItem,
     pub item_pai: Option<CodigoItem>,
+    /// Nome para mostrar. Na resposta de uma limpeza recém-feita (em memória)
+    /// é o nome real do arquivo ou da pasta. No histórico gravado em disco só
+    /// vão `codigo` e `item_pai`; ao ler de volta, `nome` traz o nome do item
+    /// pai (ex.: "Downloads antigos"). Nenhum nome real de arquivo fica em log
+    /// nem em histórico.
     pub nome: String,
     /// Código do erro. Nunca há texto livre nem caminho de arquivo.
     pub erro: CodigoErro,
+    /// Tamanho do que ficou por causa do erro.
+    pub bytes_nao_apagados: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -526,12 +576,16 @@ pub struct ResultadoLimpeza {
     pub estado: EstadoOperacao,
     pub iniciada_em: DateTime<Utc>,
     pub terminada_em: DateTime<Utc>,
-    /// Soma dos tamanhos dos itens pedidos, segundo a análise.
+    /// Soma dos tamanhos dos itens pedidos (os que a prévia não pulava),
+    /// segundo a análise.
     pub bytes_anunciados: u64,
     /// Soma do que foi liberado de verdade.
     pub bytes_liberados: u64,
     /// Soma do que foi movido para a Lixeira (não liberou espaço).
     pub bytes_enviados_lixeira: u64,
+    /// Soma de `bytes_nao_apagados` de `pulados` e de `erros`. Arquivo que já
+    /// não existia não entra em nenhuma soma.
+    pub bytes_nao_apagados: u64,
     pub apagados: Vec<ItemApagado>,
     pub pulados: Vec<ItemPulado>,
     pub erros: Vec<ErroItem>,
@@ -549,6 +603,13 @@ impl ResultadoLimpeza {
                     .map(|a| a.bytes_enviados_lixeira)
                     .sum::<u64>()
             && self.apagados.iter().all(ItemApagado::invariantes_ok)
+            && self.bytes_nao_apagados
+                == self
+                    .pulados
+                    .iter()
+                    .map(|p| p.bytes_nao_apagados)
+                    .sum::<u64>()
+                    + self.erros.iter().map(|e| e.bytes_nao_apagados).sum::<u64>()
     }
 }
 
@@ -915,15 +976,27 @@ mod testes {
         assert_eq!(validar_pedido_limpeza(&a, &p, agora()), Ok(()));
 
         let previa: PreviaLimpeza = serde_json::from_str(PREVIA).unwrap();
+        assert!(previa.invariantes_ok());
         assert_eq!(previa.bytes_total, p.confirmacao.bytes_exibidos);
         assert_eq!(previa.bytes_total, total_selecionado(&a, &p.codigos));
         assert_eq!(
             previa.bytes_total,
             previa.bytes_para_lixeira + previa.bytes_definitivos
         );
+        // A prévia foi pedida com todos os itens marcados; o pedido de limpeza
+        // leva só os que não serão pulados.
+        let pedidos: Vec<CodigoItem> = previa.itens.iter().map(|i| i.codigo.clone()).collect();
+        let sem_pulo: Vec<CodigoItem> = previa
+            .itens
+            .iter()
+            .filter(|i| i.sera_pulado.is_none())
+            .map(|i| i.codigo.clone())
+            .collect();
+        assert_eq!(sem_pulo, p.codigos);
+        assert!(previa.bytes_pulados > 0 && sem_pulo.len() < pedidos.len());
         let pedido_previa = PedidoPrevia {
             analise_id: a.analise_id.clone(),
-            codigos: p.codigos.clone(),
+            codigos: pedidos,
         };
         assert_eq!(validar_pedido_previa(&a, &pedido_previa, agora()), Ok(()));
         // O destino de cada linha da prévia é o da análise.
@@ -936,7 +1009,7 @@ mod testes {
         let lixeira: u64 = previa
             .itens
             .iter()
-            .filter(|i| i.destino == Destino::Lixeira)
+            .filter(|i| i.destino == Destino::Lixeira && i.sera_pulado.is_none())
             .map(|i| i.tamanho_bytes)
             .sum();
         assert_eq!(lixeira, previa.bytes_para_lixeira);
@@ -994,7 +1067,7 @@ mod testes {
         let a = analise();
         let e = erro_de(validar_pedido_limpeza(
             &a,
-            &pedido(&["programas_grandes"], 0),
+            &pedido(&["programa_grande_01"], 0),
             agora(),
         ));
         assert_eq!(e.codigo, CodigoErro::ItemNaoLimpavel);
@@ -1066,7 +1139,7 @@ mod testes {
         let a = analise();
         let ok = PedidoAcaoItem {
             analise_id: a.analise_id.clone(),
-            codigo: cod("programas_grandes"),
+            codigo: cod("programa_grande_01"),
             acao: AcaoItem::AbrirDesinstalar,
         };
         assert_eq!(validar_acao_item(&a, &ok), Ok(()));
@@ -1134,6 +1207,52 @@ mod testes {
         let mut r: ResultadoLimpeza = serde_json::from_str(RESULTADO_LIMPEZA).unwrap();
         r.bytes_liberados += 1; // total que não bate com a lista
         assert!(!r.invariantes_ok());
+    }
+
+    #[test]
+    fn previa_deixa_o_pulado_fora_do_total() {
+        let mut previa: PreviaLimpeza = serde_json::from_str(PREVIA).unwrap();
+        assert!(previa.invariantes_ok());
+        let pulado = previa
+            .itens
+            .iter()
+            .find(|i| i.sera_pulado.is_some())
+            .unwrap();
+        assert_eq!(previa.bytes_pulados, pulado.tamanho_bytes);
+        // Somar o pulado em `bytes_total` é recusado.
+        previa.bytes_total += pulado.tamanho_bytes;
+        previa.bytes_definitivos += pulado.tamanho_bytes;
+        assert!(!previa.invariantes_ok());
+    }
+
+    #[test]
+    fn bytes_nao_apagados_somam_pulados_e_erros() {
+        let mut r: ResultadoLimpeza = serde_json::from_str(RESULTADO_LIMPEZA).unwrap();
+        assert!(r.invariantes_ok());
+        assert!(r.pulados.iter().all(|p| p.bytes_nao_apagados > 0));
+        assert!(r.erros.iter().all(|e| e.bytes_nao_apagados > 0));
+        // O que saiu, o que ficou e o anunciado fecham neste exemplo.
+        assert_eq!(
+            r.bytes_anunciados,
+            r.bytes_liberados + r.bytes_enviados_lixeira + r.bytes_nao_apagados
+        );
+        r.bytes_nao_apagados += 1;
+        assert!(!r.invariantes_ok());
+    }
+
+    #[test]
+    fn item_limpo_em_parte_aparece_em_apagados_e_em_pulados() {
+        let r: ResultadoLimpeza = serde_json::from_str(RESULTADO_LIMPEZA).unwrap();
+        let parcial = cod("temporarios_usuario");
+        let apagado = r.apagados.iter().find(|a| a.codigo == parcial).unwrap();
+        let pulado = r.pulados.iter().find(|p| p.codigo == parcial).unwrap();
+        // O que saiu mais o que ficou fecha com o que a análise mostrou.
+        assert_eq!(
+            apagado.arquivos_apagados + pulado.arquivos_pulados,
+            analise().item(&parcial).unwrap().quantidade_arquivos
+        );
+        assert_eq!(pulado.motivo, MotivoPulo::EmUso);
+        assert!(r.invariantes_ok());
     }
 
     #[test]

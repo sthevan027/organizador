@@ -73,7 +73,9 @@
       "quantidade_arquivos": 9000,
       "precisa_admin": false,
       "vem_marcado": false,
-      "bloqueio": { "codigo": "navegador_aberto" },
+      "bloqueio": {
+        "codigo": "navegador_aberto"
+      },
       "acao": null,
       "ultimo_uso": null,
       "ultimo_uso_confiavel": false,
@@ -99,14 +101,14 @@
       "sub_itens": []
     },
     {
-      "codigo": "programas_grandes",
-      "nome": "Programas que ocupam mais espaço",
-      "explicacao": "Só para você saber. Para remover um programa, use a tela de desinstalar do Windows.",
+      "codigo": "programa_grande_01",
+      "nome": "Editor de vídeo (exemplo)",
+      "explicacao": "Só para você saber. Para remover este programa, use a tela de desinstalar do Windows.",
       "motivo_listagem": "maior_programa_instalado",
       "grupo": "so_para_saber",
       "estado": "disponivel",
       "destino": null,
-      "tamanho_bytes": 12000000000,
+      "tamanho_bytes": 7000000000,
       "tamanho_estimado": true,
       "quantidade_arquivos": 0,
       "precisa_admin": false,
@@ -115,6 +117,25 @@
       "acao": "abrir_desinstalar",
       "ultimo_uso": "2026-09-01T10:00:00Z",
       "ultimo_uso_confiavel": true,
+      "sub_itens": []
+    },
+    {
+      "codigo": "programa_grande_02",
+      "nome": "Jogo grande (exemplo)",
+      "explicacao": "Só para você saber. Para remover este programa, use a tela de desinstalar do Windows.",
+      "motivo_listagem": "maior_programa_instalado",
+      "grupo": "so_para_saber",
+      "estado": "disponivel",
+      "destino": null,
+      "tamanho_bytes": 5000000000,
+      "tamanho_estimado": true,
+      "quantidade_arquivos": 0,
+      "precisa_admin": false,
+      "vem_marcado": false,
+      "bloqueio": null,
+      "acao": "abrir_desinstalar",
+      "ultimo_uso": null,
+      "ultimo_uso_confiavel": false,
       "sub_itens": []
     }
   ]

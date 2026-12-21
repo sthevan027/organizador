@@ -4,17 +4,47 @@
   "estado": "concluida",
   "iniciada_em": "2026-12-21T12:10:00Z",
   "terminada_em": "2026-12-21T12:10:42Z",
-  "bytes_anunciados": 8700000000,
+  "bytes_anunciados": 7500000000,
   "bytes_liberados": 1480000000,
   "bytes_enviados_lixeira": 2000000000,
+  "bytes_nao_apagados": 4020000000,
   "apagados": [
-    { "codigo": "temporarios_usuario", "item_pai": null, "nome": "Arquivos temporários", "destino": "definitivo", "arquivos_apagados": 4180, "bytes_liberados": 1480000000, "bytes_enviados_lixeira": 0 },
-    { "codigo": "downloads_antigos_01", "item_pai": "downloads_antigos", "nome": "instalador_antigo.exe", "destino": "lixeira", "arquivos_apagados": 60, "bytes_liberados": 0, "bytes_enviados_lixeira": 2000000000 }
+    {
+      "codigo": "temporarios_usuario",
+      "item_pai": null,
+      "nome": "Arquivos temporários",
+      "destino": "definitivo",
+      "arquivos_apagados": 4180,
+      "bytes_liberados": 1480000000,
+      "bytes_enviados_lixeira": 0
+    },
+    {
+      "codigo": "downloads_antigos_01",
+      "item_pai": "downloads_antigos",
+      "nome": "instalador_antigo.exe",
+      "destino": "lixeira",
+      "arquivos_apagados": 60,
+      "bytes_liberados": 0,
+      "bytes_enviados_lixeira": 2000000000
+    }
   ],
   "pulados": [
-    { "codigo": "hibernacao", "item_pai": null, "nome": "Arquivo de hibernação", "motivo": "admin_negado", "arquivos_pulados": 1 }
+    {
+      "codigo": "temporarios_usuario",
+      "item_pai": null,
+      "nome": "Arquivos temporários",
+      "motivo": "em_uso",
+      "arquivos_pulados": 20,
+      "bytes_nao_apagados": 20000000
+    }
   ],
   "erros": [
-    { "codigo": "downloads_antigos_02", "item_pai": "downloads_antigos", "nome": "videos_de_2023", "erro": "sem_permissao" }
+    {
+      "codigo": "hibernacao",
+      "item_pai": null,
+      "nome": "Arquivo de hibernação",
+      "erro": "sem_permissao",
+      "bytes_nao_apagados": 4000000000
+    }
   ]
 }

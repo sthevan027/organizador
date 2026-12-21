@@ -112,6 +112,8 @@ export interface OperacaoAtual {
   operacao_id: IdOperacao;
   tipo: TipoOperacao;
   estado: EstadoOperacao;
+  /** Na análise é igual a `operacao_id`; na limpeza é a análise usada. */
+  analise_id: IdOperacao;
 }
 
 export interface PedidoAcaoItem {
@@ -147,14 +149,18 @@ export interface ItemPrevia {
   nome: string;
   destino: Destino;
   tamanho_bytes: number;
+  tamanho_estimado: boolean;
   precisa_admin: boolean;
   sera_pulado: MotivoPulo | null;
 }
 export interface PreviaLimpeza {
   analise_id: IdOperacao;
+  /** Só o que NÃO será pulado. É o `bytes_exibidos` do pedido. */
   bytes_total: number;
   bytes_para_lixeira: number;
   bytes_definitivos: number;
+  /** Soma dos itens com `sera_pulado`. Fica fora de `bytes_total`. */
+  bytes_pulados: number;
   itens: ItemPrevia[];
   com_admin: CodigoItem[];
 }
@@ -173,9 +179,11 @@ export type MotivoPulo =
   | "cancelado"
   | "nao_eh_de_projeto";
 
+/** O mesmo código pode estar em `apagados` e em `pulados` (item limpo em parte). */
 export interface ItemApagado {
   codigo: CodigoItem;
   item_pai: CodigoItem | null;
+  /** Nome real só na limpeza recém-feita (em memória). No histórico lido de volta é o nome do item pai. */
   nome: string;
   destino: Destino;
   arquivos_apagados: number;
@@ -185,15 +193,21 @@ export interface ItemApagado {
 export interface ItemPulado {
   codigo: CodigoItem;
   item_pai: CodigoItem | null;
+  /** Nome real só na limpeza recém-feita (em memória). No histórico lido de volta é o nome do item pai. */
   nome: string;
   motivo: MotivoPulo;
   arquivos_pulados: number;
+  /** O que ficou. Em item limpo em parte, só a parte que ficou. */
+  bytes_nao_apagados: number;
 }
 export interface ErroItem {
   codigo: CodigoItem;
   item_pai: CodigoItem | null;
+  /** Nome real só na limpeza recém-feita (em memória). No histórico lido de volta é o nome do item pai. */
   nome: string;
   erro: CodigoErro;
+  /** Tamanho do que ficou por causa do erro. */
+  bytes_nao_apagados: number;
 }
 export interface ResultadoLimpeza {
   limpeza_id: IdOperacao;
@@ -204,6 +218,8 @@ export interface ResultadoLimpeza {
   bytes_anunciados: number;
   bytes_liberados: number;
   bytes_enviados_lixeira: number;
+  /** Soma de `bytes_nao_apagados` de `pulados` e `erros`. */
+  bytes_nao_apagados: number;
   apagados: ItemApagado[];
   pulados: ItemPulado[];
   erros: ErroItem[];
@@ -550,6 +566,7 @@ export function ehOperacaoAtual(v: unknown): v is OperacaoAtual {
     ehObj(v) &&
     ehTexto(v.operacao_id) &&
     emLista(TIPOS, v.tipo) &&
+    ehTexto(v.analise_id) &&
     (v.estado === "em_andamento" || v.estado === "cancelando")
   );
 }
@@ -565,6 +582,19 @@ export function ehPedidoLimpeza(v: unknown): v is PedidoLimpeza {
   );
 }
 
+function totaisDaPreviaFecham(p: PreviaLimpeza): boolean {
+  const soma = (pulado: boolean, destino: Destino | null) =>
+    p.itens
+      .filter((i) => (i.sera_pulado !== null) === pulado)
+      .filter((i) => destino === null || i.destino === destino)
+      .reduce((s, i) => s + i.tamanho_bytes, 0);
+  return (
+    p.bytes_para_lixeira === soma(false, "lixeira") &&
+    p.bytes_definitivos === soma(false, "definitivo") &&
+    p.bytes_pulados === soma(true, null)
+  );
+}
+
 export function ehPreviaLimpeza(v: unknown): v is PreviaLimpeza {
   return (
     ehObj(v) &&
@@ -572,6 +602,7 @@ export function ehPreviaLimpeza(v: unknown): v is PreviaLimpeza {
     ehNumero(v.bytes_total) &&
     ehNumero(v.bytes_para_lixeira) &&
     ehNumero(v.bytes_definitivos) &&
+    ehNumero(v.bytes_pulados) &&
     v.bytes_total === v.bytes_para_lixeira + v.bytes_definitivos &&
     listaDe(
       v.itens,
@@ -582,10 +613,12 @@ export function ehPreviaLimpeza(v: unknown): v is PreviaLimpeza {
         ehTexto(x.nome) &&
         emLista(DESTINOS, x.destino) &&
         ehNumero(x.tamanho_bytes) &&
+        ehBool(x.tamanho_estimado) &&
         ehBool(x.precisa_admin) &&
         (x.sera_pulado === null || emLista(MOTIVOS, x.sera_pulado)),
     ) &&
-    listaDe(v.com_admin, (c) => ehTexto(c) && codigoItemValido(c))
+    listaDe(v.com_admin, (c) => ehTexto(c) && codigoItemValido(c)) &&
+    totaisDaPreviaFecham(v as unknown as PreviaLimpeza)
   );
 }
 
@@ -602,6 +635,7 @@ export function ehResultadoLimpeza(v: unknown): v is ResultadoLimpeza {
       ehNumero(v.bytes_anunciados) &&
       ehNumero(v.bytes_liberados) &&
       ehNumero(v.bytes_enviados_lixeira) &&
+      ehNumero(v.bytes_nao_apagados) &&
       listaDe(
         v.apagados,
         (x) =>
@@ -623,7 +657,8 @@ export function ehResultadoLimpeza(v: unknown): v is ResultadoLimpeza {
           codigoOuNulo(x.item_pai) &&
           ehTexto(x.nome) &&
           emLista(MOTIVOS, x.motivo) &&
-          ehNumero(x.arquivos_pulados),
+          ehNumero(x.arquivos_pulados) &&
+          ehNumero(x.bytes_nao_apagados),
       ) &&
       listaDe(
         v.erros,
@@ -632,14 +667,19 @@ export function ehResultadoLimpeza(v: unknown): v is ResultadoLimpeza {
           ehTexto(x.codigo) &&
           codigoOuNulo(x.item_pai) &&
           ehTexto(x.nome) &&
-          emLista(CODIGOS_ERRO, x.erro),
+          emLista(CODIGOS_ERRO, x.erro) &&
+          ehNumero(x.bytes_nao_apagados),
       )
     )
   ) {
     return false;
   }
   const apagados = v.apagados as ItemApagado[];
+  const ficou =
+    (v.pulados as ItemPulado[]).reduce((s, p) => s + p.bytes_nao_apagados, 0) +
+    (v.erros as ErroItem[]).reduce((s, e) => s + e.bytes_nao_apagados, 0);
   return (
+    v.bytes_nao_apagados === ficou &&
     v.bytes_liberados === apagados.reduce((s, a) => s + a.bytes_liberados, 0) &&
     v.bytes_enviados_lixeira === apagados.reduce((s, a) => s + a.bytes_enviados_lixeira, 0)
   );

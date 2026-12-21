@@ -109,6 +109,55 @@ describe("guardas recusam dados fora do contrato", () => {
     const ruim = { ...r, apagados: [r.apagados[0], { ...r.apagados[1], bytes_liberados: 5 }] };
     expect(ehResultadoLimpeza(ruim)).toBe(false);
   });
+  it("item limpo em parte está em apagados e em pulados, e a soma fecha", () => {
+    const r = exemplo("resultado_limpeza") as {
+      apagados: { codigo: string; arquivos_apagados: number }[];
+      pulados: { codigo: string; arquivos_pulados: number; motivo: string }[];
+    };
+    const apagado = r.apagados.find((a) => a.codigo === "temporarios_usuario");
+    const pulado = r.pulados.find((p) => p.codigo === "temporarios_usuario");
+    expect(apagado && pulado).toBeTruthy();
+    expect(pulado?.motivo).toBe("em_uso");
+    expect((apagado?.arquivos_apagados ?? 0) + (pulado?.arquivos_pulados ?? 0)).toBe(
+      analise.itens[0].quantidade_arquivos,
+    );
+    expect(ehResultadoLimpeza(r)).toBe(true);
+  });
+  it("bytes_nao_apagados do resultado é a soma de pulados e erros", () => {
+    const r = exemplo("resultado_limpeza") as { bytes_nao_apagados: number };
+    expect(ehResultadoLimpeza(r)).toBe(true);
+    expect(ehResultadoLimpeza({ ...r, bytes_nao_apagados: r.bytes_nao_apagados + 1 })).toBe(false);
+  });
+  it("item que será pulado fica fora de bytes_total e entra em bytes_pulados", () => {
+    const p = exemplo("previa_limpeza") as {
+      bytes_total: number;
+      bytes_definitivos: number;
+      bytes_pulados: number;
+      itens: { sera_pulado: string | null; tamanho_bytes: number }[];
+    };
+    const pulados = p.itens.filter((i) => i.sera_pulado !== null);
+    expect(pulados.length).toBeGreaterThan(0);
+    expect(p.bytes_pulados).toBe(pulados.reduce((s, i) => s + i.tamanho_bytes, 0));
+    expect(ehPreviaLimpeza(p)).toBe(true);
+    const somado = {
+      ...p,
+      bytes_total: p.bytes_total + p.bytes_pulados,
+      bytes_definitivos: p.bytes_definitivos + p.bytes_pulados,
+    };
+    expect(ehPreviaLimpeza(somado)).toBe(false);
+  });
+  it("o pedido de limpeza leva só os códigos que a prévia não pula", () => {
+    const p = exemplo("previa_limpeza") as {
+      bytes_total: number;
+      itens: { codigo: string; sera_pulado: string | null }[];
+    };
+    const pedido = exemplo("pedido_limpeza") as {
+      codigos: string[];
+      confirmacao: { bytes_exibidos: number };
+    };
+    expect(pedido.codigos).toEqual(p.itens.filter((i) => i.sera_pulado === null).map((i) => i.codigo));
+    expect(pedido.confirmacao.bytes_exibidos).toBe(p.bytes_total);
+  });
   it("prévia cuja soma não fecha é recusada", () => {
     const p = exemplo("previa_limpeza") as object;
     expect(ehPreviaLimpeza({ ...p, bytes_total: 1 })).toBe(false);
@@ -130,7 +179,7 @@ describe("ajudantes", () => {
     expect(analiseExpirou(analise, new Date(criada + VALIDADE_ANALISE_MINUTOS * 60_000))).toBe(true);
   });
   it("só itens sem bloqueio e que não são 'só para saber' podem ser marcados", () => {
-    expect(analise.itens.map(itemPodeSerMarcado)).toEqual([true, true, false, true, false]);
+    expect(analise.itens.map(itemPodeSerMarcado)).toEqual([true, true, false, true, false, false]);
   });
   it("só o grupo seguro e sem bloqueio vem marcado", () => {
     expect(codigosMarcadosDeInicio(analise)).toEqual(["temporarios_usuario"]);

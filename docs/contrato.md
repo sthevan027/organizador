@@ -42,12 +42,12 @@ Itens com `sub_itens` (downloads, restos de programas, pastas de compilação, `
 |---|---|---|---|
 | `iniciar_analise` | , | `{ analise_id }` | só lê |
 | `resultado_analise` | `analise_id` | `Analise` | só lê |
-| `verificar_item` | `analise_id`, `codigo` | `Item` atualizado | só lê; confere o bloqueio de novo |
+| `verificar_item` | `analise_id`, `codigo` | `Item` atualizado | só lê; confere o bloqueio de novo. Se `codigo` é de um sub-item, devolve o **item pai** atualizado (com todos os sub-itens) |
 | `previa_limpeza` | `{ analise_id, codigos }` | `PreviaLimpeza` | só calcula; totais vêm do motor |
 | `limpar` | `{ analise_id, codigos, confirmacao }` | `{ limpeza_id }` | apaga (etapa 5) |
 | `resultado_limpeza` | `limpeza_id` | `ResultadoLimpeza` | só lê; também detalha o histórico |
 | `cancelar` | `operacao_id` | `{ operacao_id, estado }` | |
-| `operacao_atual` | , | `OperacaoAtual` ou `null` | retomar depois de recarregar |
+| `operacao_atual` | , | `OperacaoAtual` ou `null` | retomar depois de recarregar. Traz `analise_id` (na análise é igual a `operacao_id`; na limpeza é a análise usada) para a tela recuperar os nomes dos itens |
 | `historico` | `{ pagina, por_pagina }` | `PaginaHistorico` | só lê |
 | `aviso_semanal` | `ConfigAvisoSemanal` | `EstadoAvisoSemanal` | agenda |
 | `ler_aviso_semanal` | , | `EstadoAvisoSemanal` | só lê |
@@ -55,7 +55,11 @@ Itens com `sub_itens` (downloads, restos de programas, pastas de compilação, `
 
 ### `limpar`: o que é recusado, em ordem
 
-`nenhum_item_selecionado`, `confirmacao_ausente`, `analise_nao_encontrada`, `analise_expirada`, depois por código: `item_desconhecido`, `item_nao_limpavel` (grupo `so_para_saber`), `item_tem_sub_itens`, `item_bloqueado`; por fim `confirmacao_divergente` se `bytes_exibidos` não for a soma das unidades (cada código conta uma vez).
+`nenhum_item_selecionado`, `confirmacao_ausente`, `analise_nao_encontrada`, `analise_expirada`, depois por código: `item_desconhecido`, `item_nao_limpavel` (grupo `so_para_saber`), `item_tem_sub_itens`, `item_bloqueado`; depois `confirmacao_divergente` se `bytes_exibidos` não for a soma das unidades (cada código conta uma vez). Essa parte é validação pura (`validar_pedido_limpeza`).
+
+Por fim vêm as duas conferências de estado do motor: `analise_ja_usada` e, por último, `ja_existe_operacao_em_andamento`.
+
+**Quando a análise passa a contar como usada:** no instante em que `limpar` é **aceito** e devolve um `limpeza_id`. Pedido recusado, em qualquer ponto da lista acima, **não gasta** a análise: a pessoa corrige e manda de novo com a mesma análise, enquanto valer. Limpeza que falha ou é cancelada depois de aceita **já gastou** a análise; é preciso analisar de novo.
 
 ### Ordem da Lixeira em `limpar`
 
@@ -65,6 +69,15 @@ O item "Lixeira" (esvaziar a Lixeira, sem volta) pode vir junto com itens de des
 2. **Conferência logo antes de esvaziar:** se a Lixeira mudou depois da análise (entrou algo que a pessoa não viu), o motor **não a esvazia**. Pula o item "Lixeira" com o motivo `mudou_desde_analise` (o mesmo código já usado nos outros itens; não há código novo) e a tela pede para analisar de novo. O esvaziamento, quando acontece, continua vindo antes de qualquer envio para a Lixeira na mesma limpeza.
 3. Se esvaziar falhar ou for cancelado, o motor **não tenta de novo** no fim da mesma limpeza. O item "Lixeira" vai para `erros` (ou `pulados` com `cancelado`) e os itens de destino `lixeira` seguem normalmente.
 4. Vale também com a Lixeira só no pedido ou sem ela: sem o item "Lixeira", nada é esvaziado.
+
+### O que a tela manda em `limpar` e o que é "pulado"
+
+A prévia (`previa_limpeza`) já confere de novo e marca em `sera_pulado` os itens que o motor sabe que vai pular. Para que um item mostrado como "será pulado" **nunca** seja apagado se o bloqueio sumir no meio do caminho:
+
+1. A tela manda em `limpar` **só os códigos sem `sera_pulado`**, com `bytes_exibidos = bytes_total` da prévia.
+2. `bytes_total`, `bytes_para_lixeira` e `bytes_definitivos` contam **só o que não será pulado**. `bytes_pulados` é a soma dos itens com `sera_pulado` e fica **fora** de `bytes_total`. A regra `bytes_total = bytes_para_lixeira + bytes_definitivos` continua.
+3. A validação do motor não muda: `bytes_exibidos` tem de ser a soma das unidades enviadas.
+4. Se **todos** forem pulados, não há o que limpar: `bytes_total` é 0 e a tela não deixa confirmar.
 
 ### Regra do instantâneo
 
@@ -81,7 +94,21 @@ Cada item tem `destino`. A Lixeira não libera espaço até ser esvaziada, por i
 - `bytes_liberados`: espaço liberado de verdade (destino `definitivo`);
 - `bytes_enviados_lixeira`: movido para a Lixeira (destino `lixeira`).
 
-Em cada `ItemApagado`, `lixeira` implica `bytes_liberados == 0` e `definitivo` implica `bytes_enviados_lixeira == 0`. Os totais do resultado são a soma da lista. A prévia traz `bytes_total = bytes_para_lixeira + bytes_definitivos`, e `bytes_total` é o `bytes_exibidos` do pedido.
+Em cada `ItemApagado`, `lixeira` implica `bytes_liberados == 0` e `definitivo` implica `bytes_enviados_lixeira == 0`. Os totais do resultado são a soma da lista. A prévia traz `bytes_total = bytes_para_lixeira + bytes_definitivos` (sem o que será pulado), e `bytes_total` é o `bytes_exibidos` do pedido.
+
+`bytes_liberados` é a **soma do tamanho do que foi apagado**, não a diferença medida no disco antes e depois (outros programas mexem no disco ao mesmo tempo).
+
+### O que ficou: `apagados`, `pulados` e `erros`
+
+- O **mesmo `codigo`** pode estar em `apagados` e em `pulados` (item limpo em parte, por exemplo um arquivo em uso no meio de uma pasta). `apagados` conta o que saiu; `pulados` conta o que ficou, com o motivo.
+- `ItemPulado` e `ErroItem` trazem `bytes_nao_apagados` (em item limpo em parte, só a parte que ficou). `ResultadoLimpeza.bytes_nao_apagados` é a soma das duas listas.
+- Arquivo que **já não existia** na hora de apagar não é erro e não entra em nenhuma soma (nem bytes, nem arquivos).
+- No exemplo (`resultado_limpeza.json`): `temporarios_usuario` tem 4180 arquivos em `apagados` e 20 em `pulados` (`em_uso`), 4200 no total da análise. O anunciado fecha: `bytes_anunciados = bytes_liberados + bytes_enviados_lixeira + bytes_nao_apagados`. O código não impõe essa igualdade (arquivos que sumiram sozinhos a quebram).
+- **Contagens do histórico:** `itens_apagados`, `itens_pulados` e `itens_com_erro` contam **entradas de cada lista**. Um item limpo em parte conta em duas. Ninguém soma esses três números.
+
+### Nomes no histórico
+
+`nome` em `ItemApagado`, `ItemPulado` e `ErroItem` é o nome real do arquivo ou da pasta **só** na resposta de uma limpeza recém-terminada, em memória. O arquivo do histórico guarda apenas `codigo` e `item_pai`, nunca o nome de um arquivo real. Ao ler de volta (`resultado_limpeza` ou `historico`), `nome` traz o nome do **item pai** (ex.: "Downloads antigos"); em item sem `item_pai`, é o nome fixo do item. Log e histórico não têm nome real de arquivo (caso E18 do plano de testes).
 
 ## Eventos
 
@@ -121,4 +148,5 @@ Cobertos: todos os P1 e os P2 da seção 6 de `organizador-telas.md`, com `valid
 
 - **Aviso semanal:** fica só no Agendador de Tarefas do Windows, criado pelo app quando a pessoa liga o aviso e removido quando desliga. O app **não** usa a chave `Run` do Registro nem pasta Inicializar (o Defender trata isso como persistência). `agendamento_ativo` e o erro `agendamento_falhou` refletem esse agendamento.
 - **Testes da Etapa 3:** o motor, no build de teste, exige uma raiz de teste e aborta se ela faltar. Esse desvio existe só no build de teste (`cfg(test)` ou recurso de teste) e nunca no app final. Não faz parte do contrato com a tela.
+- **Pendente da tarefa 8:** religar a hibernação (seção 5, regra 8 do plano de testes) ainda **não tem comando** neste contrato. O comando entra na tarefa 8.
 - **CI:** o job `sondagem-windows` só informa admin, UAC, unidades C: e D: e `LongPathsEnabled` do runner, sem variáveis de ambiente.
