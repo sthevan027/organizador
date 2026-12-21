@@ -41,3 +41,8 @@ test_files/
 organizer.log
 organizer.spec
 logs/
+# App novo (Tauri + React)
+node_modules/
+dist-ssr/
+src-tauri/target/
+src-tauri/gen/
