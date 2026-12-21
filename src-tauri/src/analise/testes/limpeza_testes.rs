@@ -534,7 +534,7 @@ fn caso7_lixeira_que_recusa_nunca_vira_apagar_de_vez() {
     assert!(existe(
         &amb.arv.caminho("usuario/Downloads/instalador_velho.exe")
     ));
-    assert!(pulado(&r, &dl, MotivoPulo::SemPermissao));
+    assert!(pulado(&r, &dl, MotivoPulo::LixeiraRecusou));
     assert_eq!(r.bytes_enviados_lixeira, 0);
     assert_eq!(r.bytes_liberados, 0);
     assert_eq!(r.bytes_nao_apagados, 7_000);
@@ -720,6 +720,11 @@ fn caso11_segunda_limpeza_junto_com_a_primeira_e_recusada() {
     let atual = amb.motor.operacao_atual().expect("há uma limpeza rodando");
     assert_eq!(atual.tipo, TipoOperacao::Limpeza);
     assert_eq!(atual.operacao_id, id1);
+    // O resultado de uma limpeza que ainda roda tem código próprio.
+    assert_eq!(
+        amb.motor.resultado_limpeza(&id1).unwrap_err().codigo,
+        CodigoErro::LimpezaEmAndamento
+    );
     assert!(existe(&amb.arv.caminho("usuario/AppData/Local/Temp/a.tmp")));
 
     solta_tx.send(()).unwrap();
@@ -821,6 +826,30 @@ fn caso12_arquivo_versionado_dentro_da_pasta_com_git_de_verdade() {
     let r = amb.limpar(&a, &[&codigo]);
     assert!(pulado(&r, &codigo, MotivoPulo::NaoEhDeProjeto));
     assert!(existe(&alvo));
+}
+
+#[test]
+fn caso12_node_modules_de_projeto_mexido_depois_da_analise_fica() {
+    let amb = Amb::novo(
+        Arvore::nova(),
+        Falso::com_git(Git::Lista(vec!["node_modules".into()])),
+    );
+    amb.arv.arquivo("usuario/Documents/js/package.json", 20);
+    let fonte = amb.arv.arquivo("usuario/Documents/js/index.js", 20);
+    let modulo = amb
+        .arv
+        .arquivo("usuario/Documents/js/node_modules/m/i.js", 5_000);
+    let a = amb.analisar();
+    let codigo = sub(&a, "node_modules_parados", "js");
+    // Depois da análise, a pessoa volta a mexer no projeto.
+    let f = fs::OpenOptions::new().write(true).open(&fonte).unwrap();
+    f.set_modified(relogio_futuro() - Duration::from_secs(3_600))
+        .unwrap();
+    drop(f);
+    let r = amb.limpar(&a, &[&codigo]);
+    assert!(pulado(&r, &codigo, MotivoPulo::Recente));
+    assert!(existe(&modulo));
+    assert_eq!(r.bytes_liberados, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -1035,6 +1064,7 @@ fn e9_arquivo_que_sumiu_entre_a_analise_e_a_limpeza_nao_e_erro() {
     assert!(r.erros.is_empty(), "{r:?}");
     let p = r.pulados.iter().find(|p| p.codigo.0 == dl).unwrap();
     assert_eq!((p.arquivos_pulados, p.bytes_nao_apagados), (0, 0));
+    assert_eq!(p.motivo, MotivoPulo::JaNaoExiste);
     // O que sumiu não entra em soma nenhuma; o resto do item sai.
     assert_eq!(r.bytes_enviados_lixeira, 0);
     assert_eq!(r.bytes_nao_apagados, 0);

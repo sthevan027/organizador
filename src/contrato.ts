@@ -177,7 +177,9 @@ export type MotivoPulo =
   | "admin_negado"
   | "navegador_aberto"
   | "cancelado"
-  | "nao_eh_de_projeto";
+  | "nao_eh_de_projeto"
+  | "ja_nao_existe"
+  | "lixeira_recusou";
 
 /** O mesmo código pode estar em `apagados` e em `pulados` (item limpo em parte). */
 export interface ItemApagado {
@@ -284,6 +286,7 @@ export type CodigoErro =
   | "operacao_nao_encontrada"
   | "operacao_cancelada"
   | "ja_existe_operacao_em_andamento"
+  | "limpeza_em_andamento"
   | "nenhum_item_selecionado"
   | "confirmacao_ausente"
   | "confirmacao_divergente"
@@ -418,6 +421,8 @@ const MOTIVOS: readonly MotivoPulo[] = [
   "navegador_aberto",
   "cancelado",
   "nao_eh_de_projeto",
+  "ja_nao_existe",
+  "lixeira_recusou",
 ];
 const DIAS: readonly DiaSemana[] = [
   "segunda",
@@ -436,6 +441,7 @@ export const CODIGOS_ERRO: readonly CodigoErro[] = [
   "operacao_nao_encontrada",
   "operacao_cancelada",
   "ja_existe_operacao_em_andamento",
+  "limpeza_em_andamento",
   "nenhum_item_selecionado",
   "confirmacao_ausente",
   "confirmacao_divergente",

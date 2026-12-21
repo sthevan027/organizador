@@ -39,6 +39,12 @@ jobs:
       - name: Rust - testes
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
 
+      # B1: a Lixeira de verdade do Windows, só com arquivos criados pelos
+      # testes numa pasta temporária (recuperáveis). O caso "o Windows
+      # apagaria de vez" mexe numa preferência do usuário da CI e a devolve.
+      - name: Rust - Lixeira real (só arquivos do teste)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked real_lixeira -- --include-ignored --nocapture
+
       - name: Rust - clippy e testes com a raiz de teste
         run: |
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked --features raiz-de-teste -- -D warnings

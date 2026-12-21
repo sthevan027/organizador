@@ -9,8 +9,8 @@
 //! - Downloads e restos de programas vão para a Lixeira, nunca são apagados de vez.
 
 use super::itens::{
-    abertos_agora, chave_de_pasta, envolve_o_path, tem_arquivo, tem_arquivo_com_extensao,
-    tem_executavel, Alvo, ProgramasAbertos, TipoAlvo, Verif,
+    abertos_agora, chave_de_pasta, envolve_o_path, projeto_parado, tem_arquivo,
+    tem_arquivo_com_extensao, tem_executavel, Alvo, ProgramasAbertos, TipoAlvo, Verif,
 };
 use super::lixeira::Lixeira;
 use super::raizes::Raizes;
@@ -334,9 +334,21 @@ impl<'a> Conferidor<'a> {
             return nao;
         }
         match self.sistema.git_versionados(projeto, &nome) {
-            Some(false) => Veredito::Segue,
-            _ => nao,
+            Some(false) => {}
+            _ => return nao,
         }
+        // `node_modules` só vai se o projeto continua parado há 60 dias: se
+        // alguém mexeu nele depois da análise, fica. Na dúvida, fica.
+        if alvo.tipo == TipoAlvo::NodeModules {
+            let mut ctx = Contexto::novo(self.cancelar, self.agora);
+            let (mut visitados, mut mais_novo) = (0, None);
+            return match projeto_parado(projeto, &mut ctx, 0, &mut visitados, &mut mais_novo) {
+                Ok(true) => Veredito::Segue,
+                Ok(false) => Veredito::Pula(MotivoPulo::Recente),
+                Err(_) => Veredito::Pula(MotivoPulo::Cancelado),
+            };
+        }
+        Veredito::Segue
     }
 }
 
@@ -493,14 +505,27 @@ impl Apagador<'_> {
                 return;
             }
         };
+        // Lista tudo primeiro e confere a pasta DE NOVO antes de apagar: se
+        // ela virou atalho entre a primeira conferência e a listagem, a
+        // lista seria a do destino e nada dela é tocado. Sobra só a fresta
+        // entre esta segunda conferência e cada `remove_file` (o Windows não
+        // oferece, na biblioteca padrão, listar e apagar pelo mesmo handle);
+        // por isso cada arquivo ainda passa por `arquivo_permitido` na hora de apagar.
+        let entradas: Vec<_> = lista.flatten().collect();
+        match fs::symlink_metadata(&longo) {
+            Ok(m) if m.is_dir() && !eh_atalho(&m) => {}
+            _ => {
+                ac.pular(MotivoPulo::MudouDesdeAnalise, 0, 0);
+                return;
+            }
+        }
         let antes = ac.apagados;
         let mut subpastas = Vec::new();
-        for e in lista {
+        for e in entradas {
             if self.cancelar.load(Ordering::Relaxed) {
                 ac.cancelado = true;
                 return;
             }
-            let Ok(e) = e else { continue };
             let Ok(m) = e.metadata() else { continue };
             if eh_atalho(&m) {
                 continue;
@@ -522,6 +547,9 @@ impl Apagador<'_> {
         }
         // Pasta que ficou vazia depois da limpeza. Com prazo, só sai a que
         // também é antiga (vista antes de apagar o que tinha dentro).
+        // `ac.apagados > antes` conta tudo o que saiu desde que esta pasta
+        // começou, inclusive de subpastas: basta que algo dentro dela tenha
+        // sido apagado, não que ela estivesse vazia por si.
         let pode = match idade {
             None => true,
             Some(i) => {
@@ -670,7 +698,7 @@ pub fn previa(entrada: &Entrada, dep: &Dependencias) -> PreviaLimpeza {
                 Some((verif, alvo)) => match conf.conferir(verif, alvo) {
                     Veredito::Segue => None,
                     Veredito::Pula(m) => Some(m),
-                    Veredito::Sumiu => Some(MotivoPulo::MudouDesdeAnalise),
+                    Veredito::Sumiu => Some(MotivoPulo::JaNaoExiste),
                 },
             }
         };
@@ -859,7 +887,7 @@ pub fn rodar(
                 }
                 Veredito::Sumiu => {
                     // Já não existe: não é erro e não entra em nenhuma soma.
-                    ac.pular(MotivoPulo::MudouDesdeAnalise, 0, 0);
+                    ac.pular(MotivoPulo::JaNaoExiste, 0, 0);
                     sem_apagado = true;
                 }
                 Veredito::Segue => match alvo.tipo {
@@ -980,7 +1008,7 @@ fn enviar(alvo: &Alvo, dep: &Dependencias, apagador: &Apagador, ac: &mut Acum) {
     let existe = fs::symlink_metadata(caminho_longo(caminho)).is_ok();
     let motivo = if !existe {
         // Já não existe: sem erro e sem soma.
-        ac.pular(MotivoPulo::MudouDesdeAnalise, 0, 0);
+        ac.pular(MotivoPulo::JaNaoExiste, 0, 0);
         return;
     } else if m.atalho {
         MotivoPulo::AtalhoParaFora
@@ -1000,6 +1028,9 @@ fn enviar(alvo: &Alvo, dep: &Dependencias, apagador: &Apagador, ac: &mut Acum) {
     } else if !apagador.limites.raiz_permitida(caminho) {
         MotivoPulo::AtalhoParaFora
     } else {
+        // `Ok` só vem quando o Windows confirmou que o item foi parar na
+        // Lixeira; sumir do lugar não basta para contar como enviado. O
+        // sumiço continua conferido como segunda trava.
         let enviado = dep.lixeira.enviar(caminho).is_ok()
             && matches!(
                 fs::symlink_metadata(caminho_longo(caminho)),
@@ -1011,7 +1042,7 @@ fn enviar(alvo: &Alvo, dep: &Dependencias, apagador: &Apagador, ac: &mut Acum) {
             return;
         }
         // A Lixeira recusou: nunca se apaga de vez no lugar.
-        MotivoPulo::SemPermissao
+        MotivoPulo::LixeiraRecusou
     };
     ac.pular(motivo, alvo.arquivos, alvo.bytes);
 }

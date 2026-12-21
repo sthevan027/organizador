@@ -2019,7 +2019,8 @@ dependencies = [
  "tauri-build",
  "tempfile",
  "uuid",
- "windows-sys 0.59.0",
+ "windows",
+ "windows-core",
  "winreg 0.55.0",
 ]
 

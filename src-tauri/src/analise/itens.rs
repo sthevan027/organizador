@@ -649,19 +649,19 @@ fn procurar_projetos(
 }
 
 /// Projeto sem nenhum arquivo mexido nos últimos 60 dias? Na dúvida, não.
-fn projeto_parado(
+pub(super) fn projeto_parado(
     dir: &Path,
-    c: &mut Corpo,
+    ctx: &mut Contexto,
     nivel: u32,
     visitados: &mut u32,
     mais_novo: &mut Option<SystemTime>,
 ) -> Result<bool, Cancelado> {
-    let agora = c.agora();
+    let agora = ctx.agora;
     // Pasta que não dá para ler: não se sabe o que tem. Na dúvida, não.
     if fs::read_dir(caminho_longo(dir)).is_err() {
         return Ok(false);
     }
-    for (caminho, meta) in filhos(dir, &mut c.ctx)? {
+    for (caminho, meta) in filhos(dir, ctx)? {
         *visitados += 1;
         if *visitados > 20_000 {
             return Ok(false);
@@ -675,7 +675,7 @@ fn projeto_parado(
             if nivel >= 4 {
                 return Ok(false);
             }
-            if !projeto_parado(&caminho, c, nivel + 1, visitados, mais_novo)? {
+            if !projeto_parado(&caminho, ctx, nivel + 1, visitados, mais_novo)? {
                 return Ok(false);
             }
         } else if !eh_antigo(&meta, agora, 60 * DIA) {
@@ -711,7 +711,7 @@ fn projetos(c: &mut Corpo) -> Result<(), Cancelado> {
         let mut parado_desde = None;
         if a.tipo == TipoPasta::NodeModules {
             let mut visitados = 0;
-            if !projeto_parado(&a.projeto, c, 0, &mut visitados, &mut parado_desde)? {
+            if !projeto_parado(&a.projeto, &mut c.ctx, 0, &mut visitados, &mut parado_desde)? {
                 c.ctx.pulos.recentes += 1;
                 continue;
             }

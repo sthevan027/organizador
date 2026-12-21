@@ -580,6 +580,14 @@ impl Motor {
         {
             return Ok(r.clone());
         }
+        // Limpeza que ainda roda: não há resultado, mas também não é "não achei".
+        if travar(&self.interno.estado)
+            .atual
+            .as_ref()
+            .is_some_and(|a| &a.id == id && a.tipo == TipoOperacao::Limpeza)
+        {
+            return Err(ErroContrato::novo(CodigoErro::LimpezaEmAndamento));
+        }
         match self.interno.servicos.historico.buscar(id) {
             Ok(Some(r)) => Ok(r),
             Ok(None) => Err(ErroContrato::novo(CodigoErro::OperacaoNaoEncontrada)),

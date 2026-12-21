@@ -42,6 +42,8 @@ export const TEXTO_PULO: Record<MotivoPulo, string> = {
   navegador_aberto: "Navegador aberto. Feche e tente de novo.",
   cancelado: "Você parou a limpeza antes de chegar aqui.",
   nao_eh_de_projeto: "Não parece ser de um projeto: pulamos por segurança.",
+  ja_nao_existe: "Já não estava mais lá: nada a fazer.",
+  lixeira_recusou: "O Windows não aceitou mandar para a Lixeira. O item ficou onde estava.",
 };
 
 export const TEXTO_MOTIVO_LISTAGEM: Record<MotivoListagem, string> = {
@@ -66,6 +68,7 @@ export const TEXTO_ERRO: Record<CodigoErro, string> = {
   operacao_nao_encontrada: "Não achamos essa operação.",
   operacao_cancelada: "A operação foi cancelada.",
   ja_existe_operacao_em_andamento: "Já tem uma análise ou limpeza em andamento.",
+  limpeza_em_andamento: "A limpeza ainda está em andamento. Espere terminar para ver o resultado.",
   nenhum_item_selecionado: "Marque pelo menos um item.",
   confirmacao_ausente: RECUSADO,
   confirmacao_divergente: "O total mudou. Volte e confira a lista de novo.",

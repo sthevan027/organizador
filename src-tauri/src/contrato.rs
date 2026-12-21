@@ -509,6 +509,11 @@ pub enum MotivoPulo {
     Cancelado,
     /// Pasta de compilação sem arquivo de projeto ao lado, ou não ignorada pelo Git.
     NaoEhDeProjeto,
+    /// O item sumiu entre a análise e a limpeza (alguém já apagou). Não é erro.
+    JaNaoExiste,
+    /// O Windows não aceitou mandar para a Lixeira (ex.: caminho longo demais
+    /// ou item grande demais). O item ficou onde estava; nada foi apagado.
+    LixeiraRecusou,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -733,6 +738,8 @@ pub enum CodigoErro {
     OperacaoCancelada,
     /// Só uma operação por vez (inclui duas limpezas juntas).
     JaExisteOperacaoEmAndamento,
+    /// Pediu o resultado de uma limpeza que ainda não terminou.
+    LimpezaEmAndamento,
     NenhumItemSelecionado,
     ConfirmacaoAusente,
     ConfirmacaoDivergente,
