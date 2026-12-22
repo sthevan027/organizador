@@ -1,7 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Organizador",
-  "version": "0.1.0",
+  "mainBinaryName": "organizador",
+  "version": "0.9.0-beta.1",
   "identifier": "com.sthevandev.organizador",
   "build": {
     "beforeDevCommand": "bun run dev",
@@ -34,6 +35,14 @@
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "./windows/hooks.nsh",
+        "displayLanguageSelector": false,
+        "languages": ["PortugueseBR"]
+      }
+    }
   }
 }

@@ -683,6 +683,72 @@ mod reais {
             .unwrap();
     }
 
+    /// Passo do teste de instalação da CI: o app instalado (pasta dada em
+    /// `ORGANIZADOR_EXE_INSTALADO`) confia no ajudante que está ao lado, em
+    /// Program Files. Uma cópia dos dois fora de Program Files é recusada.
+    #[test]
+    #[ignore = "usa o app instalado pelo instalador e só roda na CI"]
+    fn real_instalacao_ajudante_e_aceito_so_em_program_files() {
+        if !so_na_ci() {
+            return;
+        }
+        let exe = PathBuf::from(
+            std::env::var_os("ORGANIZADOR_EXE_INSTALADO").expect("ORGANIZADOR_EXE_INSTALADO"),
+        );
+        let raizes = crate::analise::raizes::Raizes::reais().expect("raizes reais");
+        let lanc = LancadorDub::novo(Ok(0));
+        let admin = AdminDoAjudante::novo(&exe, raizes.program_files.clone(), lanc.clone());
+        assert!(admin.disponivel(), "o ajudante instalado devia ser aceito");
+        assert!(lanc.chamadas().is_empty(), "nada devia ter sido aberto");
+
+        // Controle negativo: os mesmos dois programas numa pasta qualquer.
+        let t = pasta();
+        let pasta_exe = exe.parent().unwrap();
+        let copia = t.path().join("organizador.exe");
+        fs::copy(&exe, &copia).unwrap();
+        fs::copy(
+            pasta_exe.join(NOME_DO_PROGRAMA),
+            t.path().join(NOME_DO_PROGRAMA),
+        )
+        .unwrap();
+        let fora = AdminDoAjudante::novo(&copia, raizes.program_files.clone(), lanc);
+        assert!(
+            !fora.disponivel(),
+            "fora de Program Files não pode ser aceito"
+        );
+    }
+
+    /// Passo do teste de instalação da CI: liga o aviso pelo mesmo caminho do
+    /// app (agendador de verdade apontando para o app instalado).
+    #[test]
+    #[ignore = "cria a tarefa do aviso de verdade e só roda na CI"]
+    fn real_instalacao_liga_o_aviso() {
+        use crate::aviso::windows::AgendadorWindows;
+        use crate::aviso::{pasta_do_aviso, Armazem, Servico};
+        use crate::contrato::{ConfigAvisoSemanal, DiaSemana};
+        if !so_na_ci() {
+            return;
+        }
+        let exe = PathBuf::from(
+            std::env::var_os("ORGANIZADOR_EXE_INSTALADO").expect("ORGANIZADOR_EXE_INSTALADO"),
+        );
+        let raizes = crate::analise::raizes::Raizes::reais().expect("raizes reais");
+        let ag = Arc::new(AgendadorWindows::novo(exe));
+        let servico = Servico::novo(Armazem::novo(pasta_do_aviso(&raizes)), ag.clone());
+        let config = ConfigAvisoSemanal {
+            ligado: true,
+            dia: DiaSemana::Sexta,
+            hora: 18,
+            minuto: 5,
+        };
+        let estado = servico.aplicar(config).expect("ligar o aviso");
+        assert!(estado.agendamento_ativo);
+        assert!(
+            crate::aviso::Agendador::existe(&*ag),
+            "a tarefa devia existir"
+        );
+    }
+
     #[test]
     #[ignore = "mexe no Windows de verdade e só roda na CI"]
     fn real_ajudante_temporarios_apaga_so_o_antigo_de_windows_temp() {

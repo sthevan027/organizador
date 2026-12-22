@@ -1,18 +1,3 @@
-# Python
-__pycache__/
-*.py[cod]
-*.pyd
-.venv/
-venv/
-ENV/
-env/
-
-# Pytest / coverage
-.coverage
-.coverage.*
-htmlcov/
-.pytest_cache/
-
 # Environment (never commit secrets)
 .env
 .env.local
@@ -35,14 +20,10 @@ dist/
 *.tar
 *.zip
 
-# Test files
-test_files/
-
-organizer.log
-organizer.spec
-logs/
 # App novo (Tauri + React)
 node_modules/
 dist-ssr/
 src-tauri/target/
 src-tauri/gen/
+# Ajudante copiado para o instalador (gerado na CI)
+src-tauri/binaries/

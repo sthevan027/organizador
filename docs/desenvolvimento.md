@@ -11,8 +11,36 @@ bunx tsc --noEmit                        # checagem de tipos
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml --locked
-python -m pytest                         # testes do código Python antigo
 ```
+
+## Instalador (NSIS)
+
+O instalador é por máquina (`installMode: perMachine`): vai para `C:\Program Files\Organizador`,
+onde o app aceita o ajudante com administrador. O ajudante entra como "sidecar" (`externalBin`)
+e é instalado ao lado do app como `organizador-ajudante.exe` (sem o sufixo do alvo).
+O ajudante só entra num arquivo de configuração à parte (`src-tauri/tauri.instalador.conf.json`),
+para `cargo test` e `tauri dev` não precisarem dele.
+
+```sh
+cargo build --manifest-path src-tauri/Cargo.toml --release --bin organizador-ajudante
+mkdir -p src-tauri/binaries
+cp src-tauri/target/release/organizador-ajudante.exe src-tauri/binaries/organizador-ajudante-x86_64-pc-windows-msvc.exe
+bun run tauri build --config src-tauri/tauri.instalador.conf.json --bundles nsis
+```
+
+O instalador sai em `src-tauri/target/release/bundle/nsis/`. **Não instale nem desinstale no
+seu computador para testar**: o teste de instalar e desinstalar roda só no CI (job `instalador`
+de `.github/workflows/app.yml`, com `scripts/testar-instalador.ps1`, que se recusa a rodar fora
+do GitHub Actions). O CI também guarda o instalador como artefato (`organizador-instalador-teste`);
+nada é publicado.
+
+Ganchos do desinstalador em `src-tauri/windows/hooks.nsh`: antes de apagar os arquivos chama
+`organizador.exe --remover-aviso` (tira a tarefa "Organizador - Aviso semanal" e as chaves do
+usuário); com "apagar dados do aplicativo" marcado, apaga também `%LOCALAPPDATA%\Organizador`
+(histórico e `aviso.json`), pois o Tauri só apaga as pastas com o identificador do app.
+O aviso é do usuário atual (HKCU e o Agendador): se outro administrador rodar o desinstalador,
+a tarefa do usuário original fica (inofensiva); remova com
+`schtasks /Delete /TN "Organizador - Aviso semanal" /F` como esse usuário.
 
 A pasta `src-tauri/target` fica grande (vários GB). Apague com
 `cargo clean --manifest-path src-tauri/Cargo.toml` quando não precisar.
