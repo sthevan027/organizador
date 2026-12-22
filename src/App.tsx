@@ -12,7 +12,7 @@ import {
 import { nomeDaUnidade } from "./selecao";
 import { AnaliseVazia, Analisando, ErroTela } from "./telas/Analisando";
 import { AvisoSemanal } from "./telas/Aviso";
-import type { EstadoReligar } from "./telas/Hibernacao";
+import { religarAoEntrarNaTela, type EstadoReligar } from "./telas/Hibernacao";
 import { Caixa } from "./telas/comum";
 import { Confirmacao } from "./telas/Confirmacao";
 import { Historico } from "./telas/Historico";
@@ -51,6 +51,11 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
   // Cada abertura de tela de histórico ou de aviso ganha um número; resposta de abertura antiga é ignorada.
   const pedidoHist = useRef(0);
   const pedidoAviso = useRef(0);
+
+  // O resultado de um "Religar hibernação" antigo não vale numa nova limpeza nem ao reabrir Ajustes.
+  useEffect(() => {
+    setReligar((r) => religarAoEntrarNaTela(r, tela.t));
+  }, [tela.t]);
 
   // Relógio para a validade da análise.
   useEffect(() => {

@@ -7,7 +7,7 @@ import { Analisando, AnaliseVazia, ErroTela } from "./telas/Analisando";
 import { Confirmacao } from "./telas/Confirmacao";
 import { Lista } from "./telas/Lista";
 import { Historico } from "./telas/Historico";
-import { ReligarHibernacao } from "./telas/Hibernacao";
+import { ReligarHibernacao, religarAoEntrarNaTela } from "./telas/Hibernacao";
 import { AvisoSemanal } from "./telas/Aviso";
 import { AVISO_POR_CODIGO } from "./textos";
 import { Limpando, ResultadoTela } from "./telas/Limpeza";
@@ -328,6 +328,15 @@ describe("tarefa 8: hibernação e passos com administrador", () => {
       <AvisoSemanal estado={null} erro={null} salvando={false} onSalvar={nada} onVoltar={nada} religar={religar} />,
     );
     expect(ajustes).toContain("Religar hibernação");
+  });
+
+  it("o resultado de um religar antigo some ao começar nova limpeza ou abrir Ajustes", () => {
+    expect(religarAoEntrarNaTela({ t: "ok" }, "limpando")).toEqual({ t: "parado" });
+    expect(religarAoEntrarNaTela({ t: "ok" }, "aviso")).toEqual({ t: "parado" });
+    expect(religarAoEntrarNaTela({ t: "erro", codigo: "admin_negado" }, "aviso")).toEqual({ t: "parado" });
+    // Esperando a permissão: não zera. Outras telas: não mexem.
+    expect(religarAoEntrarNaTela({ t: "esperando" }, "aviso")).toEqual({ t: "esperando" });
+    expect(religarAoEntrarNaTela({ t: "ok" }, "resultado")).toEqual({ t: "ok" });
   });
 
   it("textos de hibernação e componentes do Windows", () => {
