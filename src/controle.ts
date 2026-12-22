@@ -206,14 +206,26 @@ export class Controle {
     const e = this.epoca;
     await this.prontos;
     if (!this.mesmaEpoca(e) || this.atual.tela.t !== "inicio") return;
+    // Ler consome: o motor só devolve true uma vez por abertura. Se der erro, abre normal.
+    let peloAviso = false;
+    try {
+      peloAviso = (await this.motor.abertoPeloAviso()) === true;
+    } catch {
+      peloAviso = false;
+    }
+    if (!this.mesmaEpoca(e) || this.atual.tela.t !== "inicio") return;
     let op;
     try {
       op = await this.motor.operacaoAtual();
     } catch {
-      return;
+      op = null;
     }
     if (!this.mesmaEpoca(e) || this.atual.tela.t !== "inicio") return;
-    if (!ehOperacaoAtual(op) || (op.estado !== "em_andamento" && op.estado !== "cancelando")) return;
+    if (!ehOperacaoAtual(op) || (op.estado !== "em_andamento" && op.estado !== "cancelando")) {
+      // Nada rodando: aberto pelo aviso, vai direto para a análise (nunca para a confirmação, nada pré-marcado).
+      if (peloAviso) void this.analisar();
+      return;
+    }
     this.op = { id: op.operacao_id, cancelarPedido: false };
     const cancelando = op.estado === "cancelando";
     if (op.tipo === "analise") {
@@ -228,6 +240,15 @@ export class Controle {
         { progLimpeza: null },
       );
     }
+  }
+
+  /**
+   * O app já aberto foi chamado pelo aviso. Só leva à análise, e só de telas em que isso não atrapalha:
+   * limpeza rodando, confirmação, lista com marcações e resultado ficam como estão.
+   */
+  abertoPeloAviso() {
+    const t = this.atual.tela.t;
+    if (t === "inicio" || t === "historico" || t === "aviso" || t === "vazio") void this.analisar();
   }
 
   // ---- Navegação simples ----
