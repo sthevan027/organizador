@@ -7,9 +7,12 @@
     testar-instalador.ps1 -Passo instalar -Instalador <setup.exe>
     testar-instalador.ps1 -Passo desinstalar [-ApagarDados]
     testar-instalador.ps1 -Passo restos [-ApagarDados]
+    testar-instalador.ps1 -Passo recusa -Instalador <setup.exe>
+    testar-instalador.ps1 -Passo redirecionar
+    testar-instalador.ps1 -Passo conferir-redirecionada
 #>
 param(
-  [Parameter(Mandatory)][ValidateSet('instalar', 'desinstalar', 'restos')][string]$Passo,
+  [Parameter(Mandatory)][ValidateSet('instalar', 'desinstalar', 'restos', 'recusa', 'redirecionar', 'conferir-redirecionada')][string]$Passo,
   [string]$Instalador,
   [switch]$ApagarDados
 )
@@ -73,7 +76,34 @@ function ChaveDoInstalador {
   }
 }
 
+Add-Type -Namespace Teste -Name Janela -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetShellWindow();'
+$temAreaDeTrabalho = [Teste.Janela]::GetShellWindow() -ne [IntPtr]::Zero
+Write-Host "area de trabalho aberta: $temAreaDeTrabalho"
+
+$outra = Join-Path $env:RUNNER_TEMP 'pasta-redirecionada'
+$guardados = @('aviso.json', 'historico.json', 'outro.txt')
+
 switch ($Passo) {
+  'recusa' {
+    $fora = 'C:\organizador-fora'
+    $p = Start-Process -FilePath $Instalador -ArgumentList '/S', "/D=$fora" -Wait -PassThru
+    Write-Host "instalador saiu com codigo $($p.ExitCode)"
+    if ($p.ExitCode -eq 0) { Erro 'o instalador aceitou uma pasta fora de Program Files' }
+    if (Test-Path (Join-Path $fora 'organizador.exe')) { Erro 'arquivos foram copiados para fora de Program Files' }
+    if (@(ChavesDeProgramas).Count -gt 0) { Erro 'ficou entrada em Programas instalados' }
+  }
+  'redirecionar' {
+    if (Test-Path $dados) { Erro "a pasta de dados ja existia: $dados"; break }
+    New-Item -ItemType Directory -Force $outra | Out-Null
+    foreach ($n in $guardados) { Set-Content (Join-Path $outra $n) '{}' }
+    New-Item -ItemType Junction -Path $dados -Target $outra | Out-Null
+  }
+  'conferir-redirecionada' {
+    foreach ($n in $guardados) {
+      if (-not (Test-Path (Join-Path $outra $n))) { Erro "sumiu da outra pasta: $n" }
+    }
+    if (Test-Path $dados) { [System.IO.Directory]::Delete($dados) }
+  }
   'instalar' {
     if (-not (Test-Path $Instalador)) { Erro "instalador nao encontrado: $Instalador" }
     elseif ((Test-Path $pasta) -or @(ChavesDeProgramas).Count -gt 0) { Erro 'ja havia uma instalacao antes do teste' }
@@ -129,7 +159,12 @@ switch ($Passo) {
         Write-Host "  $dados : $((Get-ChildItem $dados -Force | ForEach-Object Name) -join ', ')"
         $aviso = Join-Path $dados 'aviso.json'
         if (Test-Path $aviso) {
-          if ((Get-Content $aviso -Raw) -notmatch '"ligado"\s*:\s*false') { Erro 'aviso.json ainda diz que o aviso esta ligado' }
+          if ((Get-Content $aviso -Raw) -notmatch '"ligado"\s*:\s*false') {
+            # Sem area de trabalho o app nao pode rodar como usuario comum: a tarefa
+            # e as chaves saem mesmo assim (conferido acima), o arquivo fica como estava.
+            if ($temAreaDeTrabalho) { Erro 'aviso.json ainda diz que o aviso esta ligado' }
+            else { Write-Host '  aviso.json continua "ligado" (sem area de trabalho)' }
+          }
         } else { Erro 'aviso.json devia existir (o aviso foi ligado pelo teste)' }
       } else { Erro "esperava a pasta de dados em $dados (historico e aviso.json)" }
       foreach ($k in $chaveInst) { Write-Host "  chave do instalador: $k" }

@@ -15,10 +15,12 @@ use super::{
     ARG_SO_ANALISAR, NOME_TAREFA,
 };
 use crate::contrato::{ConfigAvisoSemanal, DiaSemana};
-use std::os::windows::ffi::OsStrExt;
+use std::ffi::OsString;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
@@ -27,10 +29,19 @@ const SEM_JANELA: u32 = 0x0800_0000;
 pub const AUMID: &str = "com.sthevandev.organizador";
 const PROTOCOLO: &str = "organizador-aviso";
 
+/// A pasta System32 informada pelo Windows, sem depender de variável de ambiente.
+fn pasta_do_sistema() -> PathBuf {
+    let mut texto = [0u16; 260];
+    // SAFETY: o tamanho vai junto com o buffer.
+    let n = unsafe { GetSystemDirectoryW(Some(&mut texto)) } as usize;
+    if n == 0 || n >= texto.len() {
+        return PathBuf::from("C:\\Windows\\System32");
+    }
+    PathBuf::from(OsString::from_wide(&texto[..n]))
+}
+
 fn do_sistema(subpasta: &[&str], nome: &str) -> PathBuf {
-    let base = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    let mut p = PathBuf::from(base);
-    p.push("System32");
+    let mut p = pasta_do_sistema();
     for s in subpasta {
         p.push(s);
     }

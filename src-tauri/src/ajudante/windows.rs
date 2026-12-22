@@ -218,14 +218,14 @@ impl Lancador for LancadorUac {
             }
             let processo = info.hProcess;
             if processo.is_invalid() {
-                return Err(Lancamento::Falhou);
+                return Err(Lancamento::SemResposta);
             }
             let espera = WaitForSingleObject(processo, INFINITE);
             let mut codigo = 0u32;
             let lido = GetExitCodeProcess(processo, &mut codigo).is_ok();
             let _ = CloseHandle(processo);
             if espera != WAIT_OBJECT_0 || !lido {
-                return Err(Lancamento::Falhou);
+                return Err(Lancamento::SemResposta);
             }
             Ok(codigo)
         }

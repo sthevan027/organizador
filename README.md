@@ -69,6 +69,8 @@ Configurações do Windows > Aplicativos > Aplicativos instalados > Organizador 
 Desinstalar. Isso remove o programa, os atalhos, a entrada em "Aplicativos
 instalados" e o **aviso semanal** (tarefa do Agendador e chaves do seu usuário).
 
+O instalador só aceita pastas dentro de `Program Files`.
+
 **O que fica:** o histórico de limpezas e a configuração do aviso, em
 `%LOCALAPPDATA%\Organizador`, além dos dados do navegador embutido
 (`%APPDATA%\com.sthevandev.organizador` e `%LOCALAPPDATA%\com.sthevandev.organizador`)
@@ -82,9 +84,9 @@ instalado, mas o aviso fica desligado: **ligue de novo na tela "Aviso semanal" d
 Isso não acontece quando o instalador é chamado com `/UPDATE`.
 
 Se o desinstalador for aberto por **outro** usuário administrador (você digita a
-senha de outra conta na janela de permissão), o aviso semanal do usuário original
-não é visto por ele: a tarefa e as chaves ficam. Ela só tenta abrir um programa que
-não existe mais e é inofensiva. Para tirar, entre com o usuário original e rode
+senha de outra conta na janela de permissão), o aviso é removido na conta que está
+com a área de trabalho aberta. Se ele sobrar, só tenta abrir um programa que não
+existe mais e é inofensivo: entre com o usuário original e rode
 `schtasks /Delete /TN "Organizador - Aviso semanal" /F`. O melhor caminho é
 **desligar o aviso no app antes de desinstalar**.
 

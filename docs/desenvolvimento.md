@@ -34,13 +34,15 @@ de `.github/workflows/app.yml`, com `scripts/testar-instalador.ps1`, que se recu
 do GitHub Actions). O CI também guarda o instalador como artefato (`organizador-instalador-teste`);
 nada é publicado.
 
-Ganchos do desinstalador em `src-tauri/windows/hooks.nsh`: antes de apagar os arquivos chama
-`organizador.exe --remover-aviso` (tira a tarefa "Organizador - Aviso semanal" e as chaves do
-usuário); com "apagar dados do aplicativo" marcado, apaga também `%LOCALAPPDATA%\Organizador`
-(histórico e `aviso.json`), pois o Tauri só apaga as pastas com o identificador do app.
-O aviso é do usuário atual (HKCU e o Agendador): se outro administrador rodar o desinstalador,
-a tarefa do usuário original fica (inofensiva); remova com
-`schtasks /Delete /TN "Organizador - Aviso semanal" /F` como esse usuário.
+Ganchos em `src-tauri/windows/hooks.nsh`:
+
+- instalar: só aceita pasta dentro de Program Files (vale também para `/D=`);
+- antes de apagar os arquivos: roda `organizador.exe --remover-aviso` como usuário comum (tira a
+  tarefa "Organizador - Aviso semanal" e as chaves do usuário). Se não houver área de trabalho
+  aberta, a tarefa e as chaves saem pelas ferramentas do Windows e o `aviso.json` fica como estava;
+- com "apagar dados do aplicativo" marcado: apaga em `%LOCALAPPDATA%\Organizador` só os arquivos
+  que o app cria (histórico e aviso), sem `/r`, e não mexe se a pasta for um atalho ou junção.
+  O Tauri só apaga as pastas com o identificador do app.
 
 A pasta `src-tauri/target` fica grande (vários GB). Apague com
 `cargo clean --manifest-path src-tauri/Cargo.toml` quando não precisar.

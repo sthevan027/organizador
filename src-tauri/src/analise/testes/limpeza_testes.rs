@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::analise::historico::Armazenamento;
-use crate::analise::limpeza::{Acum, Admin, AdminIndisponivel, Apagador, Limites, Negado};
+use crate::analise::limpeza::{Acum, Admin, AdminIndisponivel, Apagador, FalhaAdmin, Limites};
 use crate::analise::lixeira::LixeiraDeTeste;
 use crate::contrato::{
     total_selecionado, Confirmacao, ItemApagado, LocalHistorico, PedidoHistorico, PedidoLimpeza,
@@ -45,7 +45,7 @@ impl ColetorL {
 /// Ajudante com administrador de mentira.
 struct AdminDeTeste {
     disponivel: bool,
-    resposta: Result<u64, Negado>,
+    resposta: Result<u64, FalhaAdmin>,
     chamadas: Mutex<Vec<String>>,
 }
 
@@ -54,7 +54,7 @@ impl Admin for AdminDeTeste {
         self.disponivel
     }
 
-    fn executar(&self, codigo: &str) -> Result<u64, Negado> {
+    fn executar(&self, codigo: &str) -> Result<u64, FalhaAdmin> {
         self.chamadas.lock().unwrap().push(codigo.to_string());
         self.resposta
     }
@@ -508,7 +508,7 @@ fn caso7_item_de_admin_sem_ajudante_e_recusado_e_com_uac_negado_e_pulado() {
     // Com ajudante, mas o Windows nega o administrador (UAC recusado).
     let admin = Arc::new(AdminDeTeste {
         disponivel: true,
-        resposta: Err(Negado),
+        resposta: Err(FalhaAdmin::Negado),
         chamadas: Mutex::new(Vec::new()),
     });
     let amb = Amb::completo(tudo(), Falso::novo(), admin.clone(), relogio_futuro);
@@ -538,7 +538,7 @@ impl Admin for AdminQueCancela {
         true
     }
 
-    fn executar(&self, codigo: &str) -> Result<u64, Negado> {
+    fn executar(&self, codigo: &str) -> Result<u64, FalhaAdmin> {
         self.chamadas.lock().unwrap().push(codigo.to_string());
         let limite = Instant::now() + Duration::from_secs(10);
         let id = loop {
@@ -637,7 +637,7 @@ fn caso7_religar_hibernacao_so_pede_o_codigo_da_lista_e_negado_vira_admin_negado
     // Permissão negada: admin_negado, e dá para tentar de novo.
     let admin = Arc::new(AdminDeTeste {
         disponivel: true,
-        resposta: Err(Negado),
+        resposta: Err(FalhaAdmin::Negado),
         chamadas: Mutex::new(Vec::new()),
     });
     let amb = Amb::completo(
@@ -651,13 +651,22 @@ fn caso7_religar_hibernacao_so_pede_o_codigo_da_lista_e_negado_vira_admin_negado
         assert_eq!(e.codigo, CodigoErro::AdminNegado);
     }
     assert_eq!(admin.chamadas.lock().unwrap().len(), 2);
+    // Começou e não dá para confirmar: resultado_incerto.
+    let admin = Arc::new(AdminDeTeste {
+        disponivel: true,
+        resposta: Err(FalhaAdmin::Incerto),
+        chamadas: Mutex::new(Vec::new()),
+    });
+    let amb = Amb::completo(arvore_completa(), Falso::novo(), admin, relogio_futuro);
+    let e = amb.motor.religar_hibernacao().unwrap_err();
+    assert_eq!(e.codigo, CodigoErro::ResultadoIncerto);
 }
 
 /// Dublê do ajudante que, durante o religar, tenta começar outras operações.
 struct AdminReentrante {
     motor: Mutex<Option<Motor>>,
     pedido: Mutex<Option<PedidoLimpeza>>,
-    resposta: Result<u64, Negado>,
+    resposta: Result<u64, FalhaAdmin>,
     vistos: Mutex<Vec<CodigoErro>>,
 }
 
@@ -666,7 +675,7 @@ impl Admin for AdminReentrante {
         true
     }
 
-    fn executar(&self, _codigo: &str) -> Result<u64, Negado> {
+    fn executar(&self, _codigo: &str) -> Result<u64, FalhaAdmin> {
         let motor = self.motor.lock().unwrap().clone().unwrap();
         let mut v = self.vistos.lock().unwrap();
         // Um segundo religar e uma análise nova, no meio do primeiro.
@@ -687,7 +696,7 @@ impl Admin for AdminReentrante {
 
 #[test]
 fn caso7_religar_hibernacao_reserva_a_vaga_e_solta_no_fim_mesmo_com_erro() {
-    for resposta in [Ok(0), Err(Negado)] {
+    for resposta in [Ok(0), Err(FalhaAdmin::Negado)] {
         let admin = Arc::new(AdminReentrante {
             motor: Mutex::new(None),
             pedido: Mutex::new(None),

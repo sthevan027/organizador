@@ -769,6 +769,8 @@ pub enum CodigoErro {
     /// A ação não existe nesse item.
     AcaoNaoPermitida,
     AdminNegado,
+    /// A ação com administrador começou e não dá para confirmar o resultado.
+    ResultadoIncerto,
     SemPermissao,
     /// O disco ou a pasta pedida não está disponível (ex.: D: ausente).
     DiscoAusente,

@@ -38,16 +38,20 @@ const VALIDADE_PROGRAMAS: Duration = Duration::from_secs(3);
 // Ajudante com administrador (Tarefa 8). Aqui só o contrato.
 // ---------------------------------------------------------------------------
 
-/// O Windows negou o administrador, ou a limpeza com ele falhou.
-#[derive(Debug, Clone, Copy)]
-pub struct Negado;
+/// Por que a ação com administrador não deu certo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FalhaAdmin {
+    /// A ação não começou: nada mudou.
+    Negado,
+    /// A ação começou e falhou ou demorou demais: não dá para confirmar.
+    Incerto,
+}
 
 pub trait Admin: Send + Sync {
     /// O ajudante com administrador existe e pode ser chamado?
     fn disponivel(&self) -> bool;
-    /// Limpa o item (por código) e devolve os bytes liberados. `Err` = o
-    /// Windows negou o administrador ou a limpeza falhou.
-    fn executar(&self, codigo: &str) -> Result<u64, Negado>;
+    /// Limpa o item (por código) e devolve os bytes liberados.
+    fn executar(&self, codigo: &str) -> Result<u64, FalhaAdmin>;
 }
 
 /// Ainda não existe: itens que pedem administrador são recusados.
@@ -57,8 +61,8 @@ impl Admin for AdminIndisponivel {
     fn disponivel(&self) -> bool {
         false
     }
-    fn executar(&self, _codigo: &str) -> Result<u64, Negado> {
-        Err(Negado)
+    fn executar(&self, _codigo: &str) -> Result<u64, FalhaAdmin> {
+        Err(FalhaAdmin::Negado)
     }
 }
 
@@ -896,7 +900,7 @@ pub fn rodar(
                     ac.bytes = bytes;
                     ac.apagados = 1;
                 }
-                Err(Negado) => {
+                Err(_) => {
                     ac.pular(MotivoPulo::AdminNegado, arquivos_u, bytes_u);
                     sem_apagado = true;
                 }

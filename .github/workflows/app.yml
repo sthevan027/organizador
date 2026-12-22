@@ -186,6 +186,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Pasta fora de Program Files é recusada
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo recusa -Instalador "${{ steps.setup.outputs.caminho }}"
+
       # Ciclo 1: instala, confere, liga o aviso, desinstala (sem apagar dados).
       - name: Instalar em silêncio (/S)
         shell: pwsh
@@ -223,3 +227,20 @@ jobs:
       - name: Nada sobra, nem os dados
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo restos -ApagarDados
+
+      # Ciclo 3: a pasta de dados aponta para outro lugar.
+      - name: Instalar para o terceiro ciclo
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo instalar -Instalador "${{ steps.setup.outputs.caminho }}"
+
+      - name: Pasta de dados redirecionada
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo redirecionar
+
+      - name: Desinstalar apagando os dados
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo desinstalar -ApagarDados
+
+      - name: A outra pasta continua inteira
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo conferir-redirecionada
