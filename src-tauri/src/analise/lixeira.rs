@@ -412,10 +412,11 @@ mod windows_impl {
                      sink_recusou={recusou} reciclado={}",
                     onde.is_some()
                 );
+                eprintln!("OBS {cenario:?}: arquivo_ficou={} ", arquivo.exists());
                 if recusou {
                     // Provado: o Windows chamou PreDeleteItem sem o aviso de
-                    // Lixeira, o sink abortou e o arquivo ficou.
-                    assert!(abortou && onde.is_none(), "{cenario:?}");
+                    // Lixeira, o sink recusou e o arquivo ficou.
+                    assert!(!feito && onde.is_none(), "{cenario:?}");
                     assert_eq!(std::fs::read(&arquivo).unwrap(), dados, "{cenario:?}");
                     eprintln!("PROVADO {cenario:?}: sink recusou e o arquivo ficou");
                 } else if arquivo.exists() {
@@ -601,7 +602,13 @@ mod reg_teste {
     }
 
     /// Valor antigo de uma chave, devolvido ao largar.
-    pub(super) struct Guarda(Vec<(String, &'static str, Option<u32>)>);
+    pub(super) struct Guarda(
+        Vec<(String, &'static str, Option<u32>)>,
+        #[allow(dead_code)] std::sync::MutexGuard<'static, ()>,
+    );
+
+    /// Os testes que mexem no registro rodam um de cada vez.
+    static TRAVA: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     impl Drop for Guarda {
         fn drop(&mut self) {
@@ -645,7 +652,7 @@ mod reg_teste {
     }
 
     pub(super) fn ligar(c: Cenario, onde_fica_o_arquivo: &Path) -> Guarda {
-        let mut g = Guarda(Vec::new());
+        let mut g = Guarda(Vec::new(), TRAVA.lock().unwrap_or_else(|e| e.into_inner()));
         match c {
             Cenario::NukeGlobal => pôr(&mut g, BASE, "NukeOnDelete", 1),
             Cenario::NukeNoVolume | Cenario::MaiorQueALixeira => {
