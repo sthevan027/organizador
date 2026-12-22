@@ -80,7 +80,7 @@ pub struct Limites {
 
 /// Caminho como lista de partes comparáveis (minúsculas, sem `\\?\`).
 /// `None` para caminho relativo ou com `..`.
-fn partes(p: &Path) -> Option<Vec<String>> {
+pub(crate) fn partes(p: &Path) -> Option<Vec<String>> {
     let p = sem_prefixo(p);
     if !p.is_absolute() {
         return None;
@@ -98,7 +98,7 @@ fn partes(p: &Path) -> Option<Vec<String>> {
     Some(v)
 }
 
-fn dentro(p: &[String], base: &[String], estrito: bool) -> bool {
+pub(crate) fn dentro(p: &[String], base: &[String], estrito: bool) -> bool {
     p.starts_with(base) && (!estrito || p.len() > base.len())
 }
 
@@ -120,6 +120,19 @@ impl Limites {
                 r.disco.clone(),
             ],
             disco: r.disco.clone(),
+        }
+    }
+
+    /// Limites do ajudante com administrador: só `Windows\Temp` (dentro dela,
+    /// nunca ela mesma). Nada do usuário, nem a Lixeira.
+    pub fn para_admin(windows: &Path, disco: &Path) -> Self {
+        Self {
+            apagaveis: vec![windows.join("Temp")],
+            // Sem Lixeira aqui: o campo repete a única pasta permitida.
+            lixeira: windows.join("Temp"),
+            // Parte só da raiz do disco: a pasta Windows também é conferida.
+            confiaveis: vec![disco.to_path_buf()],
+            disco: disco.to_path_buf(),
         }
     }
 
@@ -178,7 +191,7 @@ pub struct Conferidor<'a> {
 
 /// Anda do ponto confiável até o alvo olhando cada pedaço: atalho no meio do
 /// caminho nunca é seguido.
-fn andar(limites: &Limites, caminho: &Path) -> Veredito {
+pub(crate) fn andar(limites: &Limites, caminho: &Path) -> Veredito {
     let Some(base) = limites.base_de(caminho) else {
         return Veredito::Pula(MotivoPulo::AtalhoParaFora);
     };

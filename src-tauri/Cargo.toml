@@ -5,10 +5,16 @@ description = "Limpeza profunda do Windows: analisa, mostra o que está parado e
 authors = ["Sthevan Santos"]
 edition = "2021"
 rust-version = "1.100"
+default-run = "organizador"
 
 [lib]
 name = "organizador_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+# O ajudante com administrador (tarefa 8): programa separado, aberto só quando preciso.
+[[bin]]
+name = "organizador-ajudante"
+path = "src/bin/organizador-ajudante.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -29,7 +35,7 @@ tauri-plugin-single-instance = "2"
 # Leitura (só leitura) da lista de programas instalados.
 winreg = "0.55"
 # Lixeira do Windows (enviar para a Lixeira e esvaziá-la). Só estas chamadas.
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_System_Threading", "Win32_Security", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging"] }
 # O macro `implement` do `windows` procura este crate pelo nome.
 windows-core = "0.62"
 

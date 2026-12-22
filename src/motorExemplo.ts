@@ -545,6 +545,10 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
     async executarAcaoItem() {
       // No exemplo, não abre nada.
     },
+    async religarHibernacao() {
+      // No exemplo, não liga nada. Com a permissão negada, o motor real responde assim.
+      if (cenario === "admin_negado") throw erro("admin_negado");
+    },
     async ouvirProgressoAnalise(cb) {
       ouvintesAnalise.add(cb);
       return () => void ouvintesAnalise.delete(cb);

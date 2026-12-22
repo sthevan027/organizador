@@ -2,8 +2,9 @@
 //!
 //! Etapa 5: motor de análise (só lê o disco) e motor de limpeza sem
 //! administrador, com histórico. Itens que pedem administrador seguem
-//! recusados até a etapa 8. As telas ainda não chamam a limpeza (etapa 6).
+//! recusados sem o ajudante com administrador (etapa 8). As telas ainda não chamam a limpeza (etapa 6).
 
+pub mod ajudante;
 pub mod analise;
 pub mod aviso;
 pub mod contrato;
@@ -180,6 +181,16 @@ fn executar_acao_item(pedido: PedidoAcaoItem) -> Result<(), ErroContrato> {
     nao_implementado()
 }
 
+/// Liga a hibernação de novo. Espera a permissão do Windows, por isso roda
+/// fora da thread principal (a janela não congela).
+#[tauri::command]
+async fn religar_hibernacao(motor: State<'_, Motor>) -> Result<(), ErroContrato> {
+    let motor = motor.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || motor.religar_hibernacao())
+        .await
+        .unwrap_or_else(|_| Err(ErroContrato::novo(CodigoErro::Interno)))
+}
+
 pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let modo = aviso::modo_dos_argumentos(&args);
@@ -232,6 +243,7 @@ pub fn run() {
             ler_aviso_semanal,
             aberto_pelo_aviso,
             executar_acao_item,
+            religar_hibernacao,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Organizador");

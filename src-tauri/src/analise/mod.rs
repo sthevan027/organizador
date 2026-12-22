@@ -595,6 +595,23 @@ impl Motor {
         }
     }
 
+    /// Liga a hibernação de novo, pelo ajudante com administrador. Espera a
+    /// resposta da permissão do Windows: chame fora da thread principal.
+    /// Sem ajudante, com a permissão negada ou com falha: `admin_negado`.
+    pub fn religar_hibernacao(&self) -> Result<(), ErroContrato> {
+        if travar(&self.interno.estado).atual.is_some() {
+            return Err(ErroContrato::novo(CodigoErro::JaExisteOperacaoEmAndamento));
+        }
+        let admin = &self.interno.servicos.admin;
+        if !admin.disponivel() {
+            return Err(ErroContrato::novo(CodigoErro::AdminNegado));
+        }
+        admin
+            .executar(crate::ajudante::Acao::LigarHibernacao.codigo())
+            .map(|_| ())
+            .map_err(|_| ErroContrato::novo(CodigoErro::AdminNegado))
+    }
+
     pub fn historico(&self, pedido: &PedidoHistorico) -> Result<PaginaHistorico, ErroContrato> {
         let (pagina, por_pagina) = validar_pedido_historico(pedido)?;
         self.interno.servicos.historico.pagina(pagina, por_pagina)
@@ -892,12 +909,32 @@ fn executar_limpeza(interno: &Interno, t: &Tarefa, cancelar: &AtomicBool, emisso
 fn servicos_padrao(raizes: &Raizes) -> Servicos {
     Servicos {
         lixeira: Arc::new(lixeira::LixeiraReal),
-        admin: Arc::new(limpeza::AdminIndisponivel),
+        admin: admin_do_app(raizes),
         historico: Arc::new(Armazenamento::novo(
             std::path::PathBuf::from("D:\\"),
             raizes.local_appdata.join("Organizador"),
         )),
     }
+}
+
+/// O ajudante com administrador, só se ele estiver instalado em Program Files
+/// ao lado do app. Em qualquer outro caso (build de desenvolvimento, pasta
+/// copiada), itens que pedem administrador seguem recusados.
+#[cfg(all(windows, not(feature = "raiz-de-teste")))]
+fn admin_do_app(raizes: &Raizes) -> Arc<dyn Admin> {
+    match std::env::current_exe() {
+        Ok(exe) => Arc::new(crate::ajudante::cliente::AdminDoAjudante::novo(
+            &exe,
+            raizes.program_files.clone(),
+            Arc::new(crate::ajudante::windows::LancadorUac),
+        )),
+        Err(_) => Arc::new(limpeza::AdminIndisponivel),
+    }
+}
+
+#[cfg(all(not(windows), not(feature = "raiz-de-teste")))]
+fn admin_do_app(_raizes: &Raizes) -> Arc<dyn Admin> {
+    Arc::new(limpeza::AdminIndisponivel)
 }
 
 #[cfg(feature = "raiz-de-teste")]

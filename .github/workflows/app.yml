@@ -93,3 +93,41 @@ jobs:
 
       - name: Tela - testes
         run: bun run test
+
+  # Tarefa 8: o ajudante com administrador, de verdade, na máquina descartável
+  # do GitHub (já é administrador). Nunca roda no computador de quem desenvolve:
+  # os testes só agem com GITHUB_ACTIONS. O pedido de permissão (UAC) não existe
+  # aqui; ele é coberto com um dublê nos testes comuns.
+  ajudante-admin:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+
+      - name: Windows\Temp e hibernação reais (desliga e religa)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked -- real_ajudante_t real_ajudante_h --include-ignored --nocapture
+
+  # Separado: a limpeza de componentes do Windows (DISM) é lenta.
+  ajudante-dism:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+
+      - name: DISM real (StartComponentCleanup, sem ResetBase)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked real_ajudante_componentes -- --include-ignored --nocapture

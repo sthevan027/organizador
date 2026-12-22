@@ -525,6 +525,48 @@ fn caso7_item_de_admin_sem_ajudante_e_recusado_e_com_uac_negado_e_pulado() {
 }
 
 #[test]
+fn caso7_religar_hibernacao_so_pede_o_codigo_da_lista_e_negado_vira_admin_negado() {
+    // Sem ajudante: admin_negado, o app segue.
+    let amb = Amb::novo(arvore_completa(), Falso::novo());
+    let e = amb.motor.religar_hibernacao().unwrap_err();
+    assert_eq!(e.codigo, CodigoErro::AdminNegado);
+    // Com ajudante: só o código `religar_hibernacao` é pedido.
+    let admin = Arc::new(AdminDeTeste {
+        disponivel: true,
+        resposta: Ok(0),
+        chamadas: Mutex::new(Vec::new()),
+    });
+    let amb = Amb::completo(
+        arvore_completa(),
+        Falso::novo(),
+        admin.clone(),
+        relogio_futuro,
+    );
+    amb.motor.religar_hibernacao().unwrap();
+    assert_eq!(
+        admin.chamadas.lock().unwrap().clone(),
+        ["religar_hibernacao"]
+    );
+    // Permissão negada: admin_negado, e dá para tentar de novo.
+    let admin = Arc::new(AdminDeTeste {
+        disponivel: true,
+        resposta: Err(Negado),
+        chamadas: Mutex::new(Vec::new()),
+    });
+    let amb = Amb::completo(
+        arvore_completa(),
+        Falso::novo(),
+        admin.clone(),
+        relogio_futuro,
+    );
+    for _ in 0..2 {
+        let e = amb.motor.religar_hibernacao().unwrap_err();
+        assert_eq!(e.codigo, CodigoErro::AdminNegado);
+    }
+    assert_eq!(admin.chamadas.lock().unwrap().len(), 2);
+}
+
+#[test]
 fn caso7_lixeira_que_recusa_nunca_vira_apagar_de_vez() {
     let amb = amb_completo();
     let a = amb.analisar();

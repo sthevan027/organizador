@@ -64,6 +64,8 @@ export const lerAvisoSemanal = () => chamar<EstadoAvisoSemanal>("ler_aviso_seman
 export const abertoPeloAviso = () => chamar<boolean>("aberto_pelo_aviso");
 export const executarAcaoItem = (pedido: PedidoAcaoItem) =>
   chamar<void>("executar_acao_item", { pedido });
+/** Liga a hibernação de novo (depois de desligada na limpeza). Pede a permissão do Windows e espera a resposta. */
+export const religarHibernacao = () => chamar<void>("religar_hibernacao");
 
 export function ouvirProgressoAnalise(aoReceber: (p: ProgressoAnalise) => void): Promise<UnlistenFn> {
   return listen<ProgressoAnalise>(EVENTO_PROGRESSO_ANALISE, (e) => aoReceber(e.payload));
@@ -99,6 +101,7 @@ export interface Motor {
   lerAvisoSemanal(): Promise<EstadoAvisoSemanal>;
   abertoPeloAviso(): Promise<boolean>;
   executarAcaoItem(pedido: PedidoAcaoItem): Promise<void>;
+  religarHibernacao(): Promise<void>;
   ouvirProgressoAnalise(aoReceber: (p: ProgressoAnalise) => void): Promise<() => void>;
   ouvirProgressoLimpeza(aoReceber: (p: ProgressoLimpeza) => void): Promise<() => void>;
   ouvirAbertoPeloAviso(aoReceber: () => void): Promise<() => void>;
@@ -119,6 +122,7 @@ export const motorReal: Motor = {
   lerAvisoSemanal,
   abertoPeloAviso,
   executarAcaoItem,
+  religarHibernacao,
   ouvirProgressoAnalise,
   ouvirProgressoLimpeza,
   ouvirAbertoPeloAviso,
