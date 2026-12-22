@@ -78,7 +78,10 @@ export interface Etapa {
 export function Etapas({ etapas, atual, comMascote }: { etapas: Etapa[]; atual: number; comMascote: boolean }) {
   const lista = useRef<HTMLOListElement>(null);
   // A lista rola junto, para a parte da vez não sair da vista.
+  // Só quando a coluna da direita rola sozinha: no zoom a tela inteira rola, e isso tiraria o Cancelar da vista.
   useEffect(() => {
+    const coluna = lista.current?.closest(".conteudo");
+    if (!coluna || getComputedStyle(coluna).overflowY === "visible") return;
     lista.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
   }, [atual]);
   return (
@@ -101,6 +104,8 @@ export function Etapas({ etapas, atual, comMascote }: { etapas: Etapa[]; atual: 
               {comMascote && i === atual ? (
                 <span className="b-masc">
                   <Mascote t={2} />
+                  <i className="b-po" />
+                  <i className="b-po" />
                 </span>
               ) : null}
             </span>

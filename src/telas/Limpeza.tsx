@@ -38,7 +38,7 @@ export function Limpando(p: LimpandoProps) {
   const comLista = itens.length > 0 && posicao !== -1 && (total === null || total === itens.length);
   return (
     <Colunas
-      className={parando ? "parando" : ""}
+      className={parando ? "em-limpando parando" : "em-limpando"}
       rotuladoPor="titulo-limpando"
       lado={
         <>
@@ -173,99 +173,96 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
       <Fita liberado={r.bytes_liberados} lixeira={r.bytes_enviados_lixeira} />
 
       <div className="colunas">
-      <section>
-      <h2>Apagados ({apagadosNormais.length})</h2>
-      {apagadosNormais.length === 0 ? (
-        <p>Nada foi apagado.</p>
-      ) : (
-        <ul className="lista-previa">
-          {apagadosNormais.map((a, n) => (
-            <li key={`${a.codigo}-${n}`}>
-              <span className="nome">{a.nome}</span>
-              <span className="tamanho">
-                {formatarBytes(a.destino === "lixeira" ? a.bytes_enviados_lixeira : a.bytes_liberados)}
-              </span>
-              <Selo tipo={a.destino === "definitivo" ? "sem-volta" : "tem-volta"}>
-                {a.destino === "definitivo" ? "apagado de vez" : "foi para a Lixeira"}
-              </Selo>
-              {codigosPulados.has(a.codigo) ? <Selo tipo="neutro">limpo em parte</Selo> : null}
-            </li>
-          ))}
-        </ul>
-      )}
+        <section>
+          <h2>Apagados ({apagadosNormais.length})</h2>
+          {apagadosNormais.length === 0 ? (
+            <p>Nada foi apagado.</p>
+          ) : (
+            <ul className="lista-previa">
+              {apagadosNormais.map((a, n) => (
+                <li key={`${a.codigo}-${n}`}>
+                  <span className="nome">{a.nome}</span>
+                  <span className="tamanho">
+                    {formatarBytes(a.destino === "lixeira" ? a.bytes_enviados_lixeira : a.bytes_liberados)}
+                  </span>
+                  <Selo tipo={a.destino === "definitivo" ? "sem-volta" : "tem-volta"}>
+                    {a.destino === "definitivo" ? "apagado de vez" : "foi para a Lixeira"}
+                  </Selo>
+                  {codigosPulados.has(a.codigo) ? <Selo tipo="neutro">limpo em parte</Selo> : null}
+                </li>
+              ))}
+            </ul>
+          )}
+          {semLixeira.length > 0 ? (
+            <>
+              <h2>Apagados sem passar pela Lixeira ({semLixeira.length})</h2>
+              <Caixa tipo="atencao">{TEXTO_APAGADO_SEM_LIXEIRA}</Caixa>
+              <ul className="lista-previa">
+                {semLixeira.map((a, n) => (
+                  <li key={`${a.codigo}-sl-${n}`}>
+                    <span className="nome">{a.nome}</span>
+                    <span className="tamanho">{formatarBytes(a.bytes_liberados)}</span>
+                    <Selo tipo="sem-volta">sem volta pela Lixeira</Selo>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
 
-      {semLixeira.length > 0 ? (
-        <>
-          <h2>Apagados sem passar pela Lixeira ({semLixeira.length})</h2>
-          <Caixa tipo="atencao">{TEXTO_APAGADO_SEM_LIXEIRA}</Caixa>
-          <ul className="lista-previa">
-            {semLixeira.map((a, n) => (
-              <li key={`${a.codigo}-sl-${n}`}>
-                <span className="nome">{a.nome}</span>
-                <span className="tamanho">{formatarBytes(a.bytes_liberados)}</span>
-                <Selo tipo="sem-volta">sem volta pela Lixeira</Selo>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
+          {religar && r.apagados.some((a) => a.codigo === "hibernacao") ? (
+            <>
+              <h2>Hibernação</h2>
+              <p>A hibernação e a inicialização rápida ficaram desligadas.</p>
+              <ReligarHibernacao estado={religar.estado} onReligar={religar.onReligar} />
+            </>
+          ) : null}
+        </section>
+        <section>
+          {r.pulados.length > 0 ? (
+            <>
+              <h2>Pulados ({r.pulados.length})</h2>
+              <ul className="lista-previa">
+                {r.pulados.map((x, n) => (
+                  <li key={`${x.codigo}-${n}`}>
+                    <span className="nome">{x.nome}</span>
+                    <span className="suave">{TEXTO_PULO[x.motivo]}</span>
+                    <span className="tamanho">ficou {formatarBytes(x.bytes_nao_apagados)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
 
-      {religar && r.apagados.some((a) => a.codigo === "hibernacao") ? (
-        <>
-          <h2>Hibernação</h2>
-          <p>A hibernação e a inicialização rápida ficaram desligadas.</p>
-          <ReligarHibernacao estado={religar.estado} onReligar={religar.onReligar} />
-        </>
-      ) : null}
+          {foraDaLimpeza.length > 0 ? (
+            <>
+              <h2>Ficaram de fora ({foraDaLimpeza.length})</h2>
+              <p className="suave">Já tinham sido avisados antes de limpar. Não entram em nenhum total acima.</p>
+              <ul className="lista-previa">
+                {foraDaLimpeza.map((x) => (
+                  <li key={x.codigo}>
+                    <span className="nome">{x.nome}</span>
+                    <span className="suave">{TEXTO_PULO[x.motivo]}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
 
-      </section>
-      <section>
-      {r.pulados.length > 0 ? (
-        <>
-          <h2>Pulados ({r.pulados.length})</h2>
-          <ul className="lista-previa">
-            {r.pulados.map((x, n) => (
-              <li key={`${x.codigo}-${n}`}>
-                <span className="nome">{x.nome}</span>
-                <span className="suave">{TEXTO_PULO[x.motivo]}</span>
-                <span className="tamanho">ficou {formatarBytes(x.bytes_nao_apagados)}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-
-      {foraDaLimpeza.length > 0 ? (
-        <>
-          <h2>Ficaram de fora ({foraDaLimpeza.length})</h2>
-          <p className="suave">Já tinham sido avisados antes de limpar. Não entram em nenhum total acima.</p>
-          <ul className="lista-previa">
-            {foraDaLimpeza.map((x) => (
-              <li key={x.codigo}>
-                <span className="nome">{x.nome}</span>
-                <span className="suave">{TEXTO_PULO[x.motivo]}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-
-      {r.erros.length > 0 ? (
-        <>
-          <h2>Com erro ({r.erros.length})</h2>
-          <ul className="lista-previa">
-            {r.erros.map((x, n) => (
-              <li key={`${x.codigo}-${n}`}>
-                <span className="nome">{x.nome}</span>
-                <span>{textoErro(x.erro)}</span>
-                <span className="tamanho">ficou {formatarBytes(x.bytes_nao_apagados)}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-
-      </section>
+          {r.erros.length > 0 ? (
+            <>
+              <h2>Com erro ({r.erros.length})</h2>
+              <ul className="lista-previa">
+                {r.erros.map((x, n) => (
+                  <li key={`${x.codigo}-${n}`}>
+                    <span className="nome">{x.nome}</span>
+                    <span>{textoErro(x.erro)}</span>
+                    <span className="tamanho">ficou {formatarBytes(x.bytes_nao_apagados)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </section>
       </div>
     </Colunas>
   );

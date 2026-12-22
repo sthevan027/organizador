@@ -26,7 +26,7 @@ export function Analisando({ progresso, cancelando, erroCancelar = null, onCance
   const comLista = atualAgora !== -1 && (total === null || total === PARTES.length);
   return (
     <Colunas
-      className={parando ? "parando" : ""}
+      className={parando ? "em-analisando parando" : "em-analisando"}
       rotuladoPor="titulo-analisando"
       lado={
         <>

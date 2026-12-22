@@ -49,8 +49,8 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     salvando: boolean;
     versao: number;
   }>({ estado: null, erro: null, salvando: false, versao: 0 });
-  // Cada abertura de tela de histórico ou de aviso ganha um número; resposta de abertura antiga é ignorada.
   const previaConfirmada = useRef<PreviaLimpeza | null>(null);
+  // Cada abertura de tela de histórico ou de aviso ganha um número; resposta de abertura antiga é ignorada.
   const pedidoHist = useRef(0);
   const pedidoAviso = useRef(0);
 
@@ -354,21 +354,21 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
   }
 
   const nav = SEM_NAV.includes(tela.t) ? null : (
-        <nav aria-label="Principal" className="b-nav">
-          <button type="button" onClick={irInicio} aria-current={tela.t === "inicio" ? "page" : undefined}>
-            Início
-          </button>
-          <button
-            type="button"
-            onClick={() => void abrirHistorico()}
-            aria-current={tela.t === "historico" ? "page" : undefined}
-          >
-            Histórico
-          </button>
-          <button type="button" onClick={() => void abrirAviso()} aria-current={tela.t === "aviso" ? "page" : undefined}>
-            Aviso semanal
-          </button>
-        </nav>
+    <nav aria-label="Principal" className="b-nav">
+      <button type="button" onClick={irInicio} aria-current={tela.t === "inicio" ? "page" : undefined}>
+        Início
+      </button>
+      <button
+        type="button"
+        onClick={() => void abrirHistorico()}
+        aria-current={tela.t === "historico" ? "page" : undefined}
+      >
+        Histórico
+      </button>
+      <button type="button" onClick={() => void abrirAviso()} aria-current={tela.t === "aviso" ? "page" : undefined}>
+        Aviso semanal
+      </button>
+    </nav>
   );
 
   return (
