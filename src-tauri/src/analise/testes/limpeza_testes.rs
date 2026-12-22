@@ -650,7 +650,7 @@ fn sem_lixeira_exige_destino_definitivo() {
 #[cfg(windows)]
 #[test]
 #[ignore = "mexe numa preferência da Lixeira e só roda na CI"]
-fn real_item_maior_que_a_lixeira_do_volume_nao_e_enviado() {
+fn real_lixeira_item_maior_que_a_lixeira_do_volume_nao_e_enviado() {
     use crate::analise::lixeira::reg_teste::{ligar, Cenario};
     use crate::analise::lixeira::{Lixeira, LixeiraReal, Recusou};
     if std::env::var_os("GITHUB_ACTIONS").is_none() {
