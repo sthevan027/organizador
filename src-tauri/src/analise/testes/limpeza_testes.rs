@@ -656,6 +656,7 @@ fn caso7_religar_hibernacao_so_pede_o_codigo_da_lista_e_negado_vira_admin_negado
 /// Dublê do ajudante que, durante o religar, tenta começar outras operações.
 struct AdminReentrante {
     motor: Mutex<Option<Motor>>,
+    pedido: Mutex<Option<PedidoLimpeza>>,
     resposta: Result<u64, Negado>,
     vistos: Mutex<Vec<CodigoErro>>,
 }
@@ -672,6 +673,14 @@ impl Admin for AdminReentrante {
         v.push(motor.religar_hibernacao().unwrap_err().codigo);
         let c = Arc::new(Coletor::default());
         v.push(motor.iniciar_analise(c).unwrap_err().codigo);
+        // E uma limpeza (de uma análise que já existe).
+        let pedido = self.pedido.lock().unwrap().clone().unwrap();
+        v.push(
+            motor
+                .limpar(&pedido, Arc::new(ColetorL::default()))
+                .unwrap_err()
+                .codigo,
+        );
         self.resposta
     }
 }
@@ -681,6 +690,7 @@ fn caso7_religar_hibernacao_reserva_a_vaga_e_solta_no_fim_mesmo_com_erro() {
     for resposta in [Ok(0), Err(Negado)] {
         let admin = Arc::new(AdminReentrante {
             motor: Mutex::new(None),
+            pedido: Mutex::new(None),
             resposta,
             vistos: Mutex::new(Vec::new()),
         });
@@ -691,16 +701,16 @@ fn caso7_religar_hibernacao_reserva_a_vaga_e_solta_no_fim_mesmo_com_erro() {
             relogio_futuro,
         );
         *admin.motor.lock().unwrap() = Some(amb.motor.clone());
+        let a = amb.analisar();
+        *admin.pedido.lock().unwrap() = Some(pedido(&a, &["temporarios_usuario"]));
         let r = amb.motor.religar_hibernacao();
         assert_eq!(r.is_ok(), resposta.is_ok());
         assert_eq!(
             admin.vistos.lock().unwrap().clone(),
-            [
-                CodigoErro::JaExisteOperacaoEmAndamento,
-                CodigoErro::JaExisteOperacaoEmAndamento
-            ]
+            [CodigoErro::JaExisteOperacaoEmAndamento; 3]
         );
-        // A vaga foi solta: uma análise nova já pode começar.
+        // A vaga foi solta: a limpeza e uma análise nova já podem começar.
+        amb.limpar(&a, &["temporarios_usuario"]);
         let c = Arc::new(Coletor::default());
         amb.motor.iniciar_analise(c.clone()).unwrap();
         c.esperar_final();
