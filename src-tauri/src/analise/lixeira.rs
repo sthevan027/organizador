@@ -413,6 +413,27 @@ mod windows_impl {
                     onde.is_some()
                 );
                 eprintln!("OBS {cenario:?}: arquivo_ficou={} ", arquivo.exists());
+                if !arquivo.exists() && onde.is_none() {
+                    // Diagnóstico: procura na Lixeira do runner arquivos com
+                    // o mesmo tamanho (só olha tamanhos).
+                    let mut achados = 0;
+                    if let Ok(pastas) = std::fs::read_dir(r"C:\$Recycle.Bin") {
+                        for pasta in pastas.flatten() {
+                            if let Ok(itens) = std::fs::read_dir(pasta.path()) {
+                                for i in itens.flatten() {
+                                    let mesmo =
+                                        i.metadata().map(|m| m.len()) == Ok(dados.len() as u64);
+                                    if mesmo {
+                                        achados += 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    eprintln!(
+                        "DIAG {cenario:?}: arquivos do mesmo tamanho na Lixeira de C: = {achados}"
+                    );
+                }
                 if recusou {
                     // Provado: o Windows chamou PreDeleteItem sem o aviso de
                     // Lixeira, o sink recusou e o arquivo ficou.
