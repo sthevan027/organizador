@@ -7,6 +7,8 @@ export const POR_PAGINA_PADRAO = 20;
 export const POR_PAGINA_MAXIMO = 100;
 export const EVENTO_PROGRESSO_ANALISE = "analise:progresso";
 export const EVENTO_PROGRESSO_LIMPEZA = "limpeza:progresso";
+/** Sem payload: o app já estava aberto e a pessoa clicou no aviso semanal. */
+export const EVENTO_ABERTO_PELO_AVISO = "aberto_pelo_aviso";
 
 export type IdOperacao = string;
 export type CodigoItem = string;

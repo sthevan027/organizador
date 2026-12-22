@@ -55,6 +55,8 @@ Itens com `sub_itens` (downloads, possíveis restos de programas, pastas de comp
 | `aviso_semanal` | `ConfigAvisoSemanal` | `EstadoAvisoSemanal` | agenda |
 | `ler_aviso_semanal` | , | `EstadoAvisoSemanal` | só lê |
 | `aberto_pelo_aviso` | , | `boolean` | `true` uma única vez: o app foi aberto ao clicar no aviso; a tela vai direto para a análise |
+
+Evento `aberto_pelo_aviso` (sem payload): o app **já estava aberto** e a pessoa clicou no aviso. O app tem instância única; a segunda abertura repassa os argumentos à primeira (sem criar outro motor), que traz a janela para frente e emite o evento. A tela só vai para a análise (nunca para a confirmação, nada pré-marcado); se houver limpeza em andamento, não a interrompe e fica na tela atual. Só o argumento exato `--abrir-analise` conta; qualquer outro valor é ignorado. Os arquivos `aviso.json` e `historico.json` são gravados de forma atômica (arquivo temporário único por processo + renomear), então o modo `--aviso-semanal` pode rodar com a janela aberta.
 | `executar_acao_item` | `{ analise_id, codigo, acao }` | , | só `abrir_desinstalar`, lista fixa |
 
 ### `limpar`: o que é recusado, em ordem

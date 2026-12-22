@@ -26,6 +26,10 @@ pub const POR_PAGINA_PADRAO: u32 = 20;
 pub const POR_PAGINA_MAXIMO: u32 = 100;
 /// Evento de progresso da análise (payload: [`ProgressoAnalise`]).
 pub const EVENTO_PROGRESSO_ANALISE: &str = "analise:progresso";
+/// Evento sem payload: o app já estava aberto e a pessoa clicou no aviso semanal.
+/// A tela só vai para a análise (nunca para a confirmação, nada pré-marcado) e,
+/// se houver limpeza rodando, não a interrompe.
+pub const EVENTO_ABERTO_PELO_AVISO: &str = "aberto_pelo_aviso";
 /// Evento de progresso da limpeza (payload: [`ProgressoLimpeza`]).
 pub const EVENTO_PROGRESSO_LIMPEZA: &str = "limpeza:progresso";
 

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   EVENTO_PROGRESSO_ANALISE,
+  EVENTO_ABERTO_PELO_AVISO,
   EVENTO_PROGRESSO_LIMPEZA,
   ehErroContrato,
   type Analise,
@@ -68,6 +69,11 @@ export function ouvirProgressoAnalise(aoReceber: (p: ProgressoAnalise) => void):
   return listen<ProgressoAnalise>(EVENTO_PROGRESSO_ANALISE, (e) => aoReceber(e.payload));
 }
 
+/** O app já estava aberto e a pessoa clicou no aviso: ir para a análise (sem interromper limpeza). */
+export function ouvirAbertoPeloAviso(aoReceber: () => void): Promise<UnlistenFn> {
+  return listen(EVENTO_ABERTO_PELO_AVISO, () => aoReceber());
+}
+
 export function ouvirProgressoLimpeza(aoReceber: (p: ProgressoLimpeza) => void): Promise<UnlistenFn> {
   return listen<ProgressoLimpeza>(EVENTO_PROGRESSO_LIMPEZA, (e) => aoReceber(e.payload));
 }
@@ -95,6 +101,7 @@ export interface Motor {
   executarAcaoItem(pedido: PedidoAcaoItem): Promise<void>;
   ouvirProgressoAnalise(aoReceber: (p: ProgressoAnalise) => void): Promise<() => void>;
   ouvirProgressoLimpeza(aoReceber: (p: ProgressoLimpeza) => void): Promise<() => void>;
+  ouvirAbertoPeloAviso(aoReceber: () => void): Promise<() => void>;
 }
 
 export const motorReal: Motor = {
@@ -114,4 +121,5 @@ export const motorReal: Motor = {
   executarAcaoItem,
   ouvirProgressoAnalise,
   ouvirProgressoLimpeza,
+  ouvirAbertoPeloAviso,
 };

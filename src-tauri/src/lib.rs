@@ -13,7 +13,7 @@ use analise::{Emissor, Motor};
 use contrato::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Manda o progresso da análise para a tela (evento `analise:progresso`).
 struct EmissorTauri(AppHandle);
@@ -136,6 +136,16 @@ fn aberto_pelo_aviso(aberto: State<'_, AbertoPeloAviso>) -> bool {
 /// Guarda se o app foi aberto pela notificação, até a tela perguntar.
 struct AbertoPeloAviso(AtomicBool);
 
+/// Mostra a janela principal que já estava aberta (inclusive se estava minimizada).
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn trazer_janela_para_frente(app: &AppHandle) {
+    if let Some(janela) = app.get_webview_window("main") {
+        let _ = janela.unminimize();
+        let _ = janela.show();
+        let _ = janela.set_focus();
+    }
+}
+
 /// Modos sem janela, chamados pelo Agendador e pelo desinstalador. Devolve o
 /// código de saída do processo.
 fn rodar_sem_janela(modo: aviso::Modo) -> i32 {
@@ -188,13 +198,26 @@ pub fn run() {
         aviso::Armazem::novo(aviso::pasta_do_aviso(&raizes)),
         aviso::agendador_do_app(),
     );
-    let motor = Motor::novo(raizes, Arc::new(SistemaReal));
-    tauri::Builder::default()
-        .manage(motor)
+    let abriu = aviso::abriu_pelo_aviso(&args);
+    // Instância única: o plugin vai primeiro e uma segunda abertura sai dentro
+    // dele, antes do `setup`. Por isso o Motor só nasce no `setup`: a segunda
+    // instância nunca cria um (nem escreve no histórico).
+    let builder = tauri::Builder::default();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        trazer_janela_para_frente(app);
+        if aviso::abriu_pelo_aviso(&args) {
+            // Só avisa a tela; ela decide (se há limpeza rodando, não interrompe).
+            let _ = app.emit(EVENTO_ABERTO_PELO_AVISO, ());
+        }
+    }));
+    builder
+        .setup(move |app| {
+            app.manage(Motor::novo(raizes, Arc::new(SistemaReal)));
+            Ok(())
+        })
         .manage(servico_aviso)
-        .manage(AbertoPeloAviso(AtomicBool::new(aviso::abriu_pelo_aviso(
-            &args,
-        ))))
+        .manage(AbertoPeloAviso(AtomicBool::new(abriu)))
         .invoke_handler(tauri::generate_handler![
             iniciar_analise,
             resultado_analise,

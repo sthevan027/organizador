@@ -256,7 +256,7 @@ impl Armazenamento {
             lista.drain(..sobra);
         }
         let texto = serde_json::to_vec(&lista).map_err(|_| CodigoErro::HistoricoIndisponivel)?;
-        let provisorio = pasta.join("historico.json.tmp");
+        let provisorio = pasta.join(format!("historico.json.{}.tmp", std::process::id()));
         fs::write(&provisorio, texto).map_err(|_| CodigoErro::HistoricoIndisponivel)?;
         fs::rename(&provisorio, &arquivo).map_err(|_| CodigoErro::HistoricoIndisponivel)?;
         Ok(local)

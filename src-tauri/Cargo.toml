@@ -20,6 +20,11 @@ serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# Uma instância só: abrir de novo (ex.: clique no aviso) repassa os argumentos à
+# janela que já está aberta, em vez de criar outro motor.
+tauri-plugin-single-instance = "2"
+
 [target.'cfg(windows)'.dependencies]
 # Leitura (só leitura) da lista de programas instalados.
 winreg = "0.55"

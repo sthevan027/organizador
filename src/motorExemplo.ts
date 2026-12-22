@@ -202,6 +202,8 @@ export interface OpcoesExemplo {
 export interface MotorExemplo extends Motor {
   cenario: Cenario;
   definirCenario(c: Cenario): void;
+  /** Só no exemplo/testes: simula o clique no aviso com o app já aberto. */
+  simularAbertoPeloAviso(): void;
 }
 
 const ETAPAS = [
@@ -231,6 +233,7 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
   let cancelaPedido = false;
   const ouvintesAnalise = new Set<(p: ProgressoAnalise) => void>();
   const ouvintesLimpeza = new Set<(p: ProgressoLimpeza) => void>();
+  const ouvintesAviso = new Set<() => void>();
   let aviso: EstadoAvisoSemanal = {
     config: { ligado: false, dia: "domingo", hora: 18, minuto: 0 },
     agendamento_ativo: false,
@@ -549,6 +552,13 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
     async ouvirProgressoLimpeza(cb) {
       ouvintesLimpeza.add(cb);
       return () => void ouvintesLimpeza.delete(cb);
+    },
+    async ouvirAbertoPeloAviso(cb) {
+      ouvintesAviso.add(cb);
+      return () => void ouvintesAviso.delete(cb);
+    },
+    simularAbertoPeloAviso() {
+      for (const o of [...ouvintesAviso]) o();
     },
   };
   return motor;

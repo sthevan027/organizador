@@ -148,7 +148,9 @@ impl Armazem {
         let _g = self.escrita.lock().unwrap_or_else(|e| e.into_inner());
         fs::create_dir_all(&self.pasta).map_err(|_| Falhou)?;
         let texto = serde_json::to_vec(g).map_err(|_| Falhou)?;
-        let provisorio = self.pasta.join("aviso.json.tmp");
+        let provisorio = self
+            .pasta
+            .join(format!("aviso.json.{}.tmp", std::process::id()));
         fs::write(&provisorio, texto).map_err(|_| Falhou)?;
         fs::rename(&provisorio, self.pasta.join(NOME_ARQUIVO)).map_err(|_| Falhou)
     }

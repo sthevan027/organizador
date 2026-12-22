@@ -396,3 +396,90 @@ fn o_codigo_do_aviso_nao_chega_a_nenhum_caminho_de_limpeza() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Instância única e gravação atômica
+// ---------------------------------------------------------------------------
+
+#[test]
+fn so_o_argumento_exato_abre_a_analise_e_o_resto_e_ignorado() {
+    assert!(abriu_pelo_aviso(&["--abrir-analise"]));
+    for outro in [
+        "--abrir-analise=tudo",
+        "--abrir-confirmacao",
+        "--limpar",
+        "--ABRIR-ANALISE",
+        "abrir-analise",
+        "",
+    ] {
+        assert!(!abriu_pelo_aviso(&[outro]), "{outro:?} não deveria contar");
+    }
+    assert!(!abriu_pelo_aviso::<&str>(&[]));
+}
+
+#[test]
+fn a_segunda_abertura_sai_do_plugin_antes_de_criar_o_motor() {
+    // A segunda instância repassa os argumentos e sai dentro do plugin, que roda
+    // antes do `setup`. O Motor só pode nascer dentro do `setup`, e o plugin tem
+    // de ser o primeiro da lista.
+    let lib = include_str!("../lib.rs").replace("\r\n", "\n");
+    let plugin = lib
+        .find("tauri_plugin_single_instance::init")
+        .expect("falta o plugin de instância única");
+    let setup = lib.find(".setup(").expect("falta o setup");
+    let motor = lib.find("Motor::novo(raizes").expect("falta o Motor");
+    assert!(
+        plugin < setup && setup < motor,
+        "o Motor precisa nascer no setup"
+    );
+    assert_eq!(lib.matches("Motor::novo(").count(), 1);
+    assert!(
+        lib.find(".plugin(").unwrap() < lib.find(".setup(").unwrap(),
+        "o plugin vem primeiro"
+    );
+}
+
+#[test]
+fn os_arquivos_gravados_usam_provisorio_unico_e_renomeiam() {
+    let aviso = include_str!("mod.rs").replace("\r\n", "\n");
+    let historico = include_str!("../analise/historico.rs").replace("\r\n", "\n");
+    for (nome, texto) in [("aviso", aviso), ("historico", historico)] {
+        assert!(
+            texto.contains("std::process::id()"),
+            "{nome}: o arquivo provisório precisa ser único por processo"
+        );
+        assert!(
+            texto.contains("fs::rename(&provisorio"),
+            "{nome}: sem rename"
+        );
+    }
+}
+
+#[test]
+fn duas_gravacoes_ao_mesmo_tempo_nao_corrompem_nem_deixam_provisorio() {
+    let pasta = tempfile::tempdir().unwrap();
+    let a = Armazem::novo(pasta.path().to_path_buf());
+    let b = Armazem::novo(pasta.path().to_path_buf());
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            for h in 0..40u8 {
+                let _ = a.mudar(|g| g.config.hora = h % 24);
+            }
+        });
+        s.spawn(|| {
+            for m in 0..40u8 {
+                let _ = b.mudar(|g| g.config.minuto = m % 60);
+            }
+        });
+    });
+    // O arquivo continua legível e é um JSON inteiro.
+    let texto = std::fs::read_to_string(pasta.path().join("aviso.json")).unwrap();
+    serde_json::from_str::<serde_json::Value>(&texto).expect("aviso.json corrompido");
+    let sobras: Vec<_> = std::fs::read_dir(pasta.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".tmp"))
+        .collect();
+    assert!(sobras.is_empty(), "sobrou provisório: {sobras:?}");
+}
