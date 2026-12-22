@@ -59,9 +59,26 @@ impl AmbienteReal {
     }
 }
 
+/// O que fazer quando o prazo acaba e o programa ainda roda.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NoPrazo {
+    /// Encerra o programa (seguro para o `powercfg`, que é instantâneo).
+    Encerrar,
+    /// Só para de esperar e deixa o programa terminar sozinho. É o caso do
+    /// DISM: matar o `Dism.exe` no meio do `StartComponentCleanup` pode
+    /// deixar o serviço de componentes do Windows pela metade.
+    DeixarTerminar,
+}
+
 /// Roda o programa, sem janela e sem shell, com prazo. `Ok` só com saída 0
-/// (ou 3010, "feito, falta reiniciar").
-fn rodar_com_prazo(programa: &Path, args: &[&str], prazo: Duration) -> Result<(), Falha> {
+/// (ou 3010, "feito, falta reiniciar"). Passado o prazo devolve `Falha`; o que
+/// acontece com o programa depende de `no_prazo`.
+fn rodar_com_prazo(
+    programa: &Path,
+    args: &[&str],
+    prazo: Duration,
+    no_prazo: NoPrazo,
+) -> Result<(), Falha> {
     let mut filho = Command::new(programa)
         .args(args)
         .stdin(Stdio::null())
@@ -83,8 +100,10 @@ fn rodar_com_prazo(programa: &Path, args: &[&str], prazo: Duration) -> Result<()
             Err(_) => return Err(Falha),
         }
         if inicio.elapsed() > prazo {
-            let _ = filho.kill();
-            let _ = filho.wait();
+            if no_prazo == NoPrazo::Encerrar {
+                let _ = filho.kill();
+                let _ = filho.wait();
+            }
             return Err(Falha);
         }
         std::thread::sleep(Duration::from_millis(500));
@@ -150,6 +169,7 @@ impl Ambiente for AmbienteReal {
             &dism,
             &["/Online", "/Cleanup-Image", "/StartComponentCleanup"],
             PRAZO_DISM,
+            NoPrazo::DeixarTerminar,
         )
     }
 
@@ -159,6 +179,7 @@ impl Ambiente for AmbienteReal {
             &powercfg,
             &["/hibernate", if ligar { "on" } else { "off" }],
             PRAZO_POWERCFG,
+            NoPrazo::Encerrar,
         )
     }
 }

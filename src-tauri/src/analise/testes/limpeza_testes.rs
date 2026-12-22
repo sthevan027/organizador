@@ -524,6 +524,93 @@ fn caso7_item_de_admin_sem_ajudante_e_recusado_e_com_uac_negado_e_pulado() {
     assert_eq!(r.bytes_liberados, 3_000, "o negado entrou na conta");
 }
 
+/// Dublê do ajudante que o usuário cancela enquanto o passo com administrador
+/// roda: o passo termina (não se interrompe o ajudante), e só depois o pedido
+/// de cancelar é visto.
+struct AdminQueCancela {
+    motor: Mutex<Option<Motor>>,
+    id: Mutex<Option<IdOperacao>>,
+    chamadas: Mutex<Vec<String>>,
+}
+
+impl Admin for AdminQueCancela {
+    fn disponivel(&self) -> bool {
+        true
+    }
+
+    fn executar(&self, codigo: &str) -> Result<u64, Negado> {
+        self.chamadas.lock().unwrap().push(codigo.to_string());
+        let limite = Instant::now() + Duration::from_secs(10);
+        let id = loop {
+            if let Some(i) = self.id.lock().unwrap().clone() {
+                break i;
+            }
+            assert!(Instant::now() < limite, "o id da limpeza não chegou");
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        let motor = self.motor.lock().unwrap().clone().unwrap();
+        let _ = motor.cancelar(&id, &ColetorL::default());
+        Ok(5_000)
+    }
+}
+
+#[test]
+fn caso9_cancelar_durante_o_passo_com_admin_termina_o_passo_e_nao_comeca_o_proximo() {
+    let admin = Arc::new(AdminQueCancela {
+        motor: Mutex::new(None),
+        id: Mutex::new(None),
+        chamadas: Mutex::new(Vec::new()),
+    });
+    let amb = Amb::completo(
+        arvore_completa(),
+        Falso::novo(),
+        admin.clone(),
+        relogio_futuro,
+    );
+    *admin.motor.lock().unwrap() = Some(amb.motor.clone());
+    let a = amb.analisar();
+    let cache = amb
+        .arv
+        .caminho("usuario/AppData/Local/Google/Chrome/User Data/Default/Cache");
+    let antes_cache = hash_arvore(&cache);
+    let temp_usuario = hash_arvore(&amb.arv.caminho("usuario/AppData/Local/Temp"));
+
+    let c = Arc::new(ColetorL::default());
+    let id = amb
+        .motor
+        .limpar(
+            &pedido(
+                &a,
+                &["temporarios_windows", "cache_chrome", "temporarios_usuario"],
+            ),
+            c.clone(),
+        )
+        .unwrap()
+        .limpeza_id;
+    *admin.id.lock().unwrap() = Some(id.clone());
+    c.esperar_final();
+
+    let r = amb.motor.resultado_limpeza(&id).unwrap();
+    assert!(r.invariantes_ok(), "{r:?}");
+    assert_eq!(r.estado, EstadoOperacao::Cancelada);
+    // O passo com administrador foi até o fim e está na conta.
+    assert_eq!(
+        admin.chamadas.lock().unwrap().clone(),
+        ["temporarios_windows"]
+    );
+    assert!(apagado(&r, "temporarios_windows").is_some());
+    assert_eq!(r.bytes_liberados, 5_000);
+    // Nada começou depois dele.
+    assert!(pulado(&r, "cache_chrome", MotivoPulo::Cancelado));
+    assert!(pulado(&r, "temporarios_usuario", MotivoPulo::Cancelado));
+    assert_eq!(hash_arvore(&cache), antes_cache);
+    assert_eq!(
+        hash_arvore(&amb.arv.caminho("usuario/AppData/Local/Temp")),
+        temp_usuario
+    );
+    assert!(amb.motor.operacao_atual().is_none());
+}
+
 #[test]
 fn caso7_religar_hibernacao_so_pede_o_codigo_da_lista_e_negado_vira_admin_negado() {
     // Sem ajudante: admin_negado, o app segue.
