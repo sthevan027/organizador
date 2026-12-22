@@ -1238,10 +1238,7 @@ fn caso12_compilacao_com_projeto_e_git_ignorando_e_apagada() {
 
 #[test]
 fn caso12_arquivo_versionado_dentro_da_pasta_com_git_de_verdade() {
-    if !git_disponivel() {
-        eprintln!("git não encontrado; teste pulado");
-        return;
-    }
+    precisa_de_git!();
     let amb = Amb::novo(Arvore::nova(), Falso::com_git(Git::Real));
     amb.arv.arquivo("usuario/Documents/pg_um/Cargo.toml", 30);
     amb.arv.arquivo("usuario/Documents/pg_um/.gitignore", 8);

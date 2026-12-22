@@ -1,6 +1,17 @@
 //! Testes do motor de análise. Só nomes inventados; tudo dentro de pastas
 //! temporárias criadas pelo próprio teste.
 
+// Antes dos submódulos, que também usam.
+macro_rules! precisa_de_git {
+    () => {
+        if !git_disponivel() {
+            assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "CI sem git");
+            eprintln!("git não encontrado; teste pulado");
+            return;
+        }
+    };
+}
+
 use super::*;
 use crate::contrato::{AcaoItem, CodigoBloqueio, Destino, EstadoItem, MotivoListagem, MotivoPulo};
 use sistema::{git_ignora_real, Programa};
@@ -721,10 +732,7 @@ fn git_init(pasta: &Path) {
 
 #[test]
 fn caso12_pasta_de_compilacao_so_com_projeto_e_git_ignorando() {
-    if !git_disponivel() {
-        eprintln!("git não encontrado; teste pulado");
-        return;
-    }
+    precisa_de_git!();
     let arv = Arvore::nova();
     // Entra: Cargo.toml ao lado e o Git ignora.
     arv.arquivo("usuario/Documents/proj_ok/Cargo.toml", 20);
@@ -1809,16 +1817,6 @@ fn respostas(projeto: &Path, alvo: &str) -> (bool, Option<bool>) {
     )
 }
 
-macro_rules! precisa_de_git {
-    () => {
-        if !git_disponivel() {
-            assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "CI sem git");
-            eprintln!("git não encontrado; teste pulado");
-            return;
-        }
-    };
-}
-
 #[test]
 fn caso12_git_responde_ignorada_e_versionada() {
     precisa_de_git!();
@@ -1954,5 +1952,94 @@ fn caso12_git_nao_usa_a_configuracao_do_projeto() {
         git_no(&projeto, &["check-ignore", "-q", "--", "node_modules"]);
         assert!(!git_ignora_real(&projeto, "node_modules"), "{chave}");
         git_no(&projeto, &["config", "--unset", chave]);
+    }
+}
+
+/// Renomeia a pasta mudando só as maiúsculas.
+#[cfg(windows)]
+fn renomear(de: &Path, para: &Path) {
+    let meio = de.with_file_name("renomeando");
+    fs::rename(de, &meio).unwrap();
+    fs::rename(&meio, para).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn caso12_git_com_pasta_acima_em_outras_maiusculas() {
+    precisa_de_git!();
+    for (no_indice, no_disco) in [("Apps", "apps"), ("Área [1] do Zé", "área [1] do zé")] {
+        let temp = tempfile::tempdir().unwrap();
+        let raiz = temp.path().join("repo");
+        let antes = raiz.join(no_indice);
+        projeto_com_modulos(&antes.join("site"));
+        git_init(&raiz);
+        let projeto = antes.join("site");
+        // Controle: sem nada versionado, o Git ignora.
+        assert_eq!(respostas(&projeto, "node_modules"), (true, Some(false)));
+        git_no(&projeto, &["add", "-f", "node_modules/a.js"]);
+        renomear(&antes, &raiz.join(no_disco));
+        let projeto = raiz.join(no_disco).join("site");
+        assert_eq!(
+            respostas(&projeto, "node_modules"),
+            (false, Some(true)),
+            "{no_disco}"
+        );
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn caso12_git_com_juncao_entre_o_projeto_e_a_raiz_nao_sabe() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let raiz = temp.path().join("repo");
+    let fora = temp.path().join("fora");
+    projeto_com_modulos(&fora.join("site"));
+    fs::create_dir(&raiz).unwrap();
+    git_init(&raiz);
+    let st = Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(raiz.join("apps"))
+        .arg(&fora)
+        .output()
+        .unwrap();
+    assert!(st.status.success(), "{st:?}");
+    assert_eq!(
+        respostas(&raiz.join("apps/site"), "node_modules"),
+        (false, None)
+    );
+    fs::remove_dir(raiz.join("apps")).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn caso12_git_com_indice_dividido_em_atalho_nao_sabe() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let projeto = temp.path().join("projeto");
+    projeto_com_modulos(&projeto);
+    git_init(&projeto);
+    git_no(&projeto, &["add", "-f", "node_modules/a.js"]);
+    git_no(&projeto, &["update-index", "--split-index"]);
+    let dividido = fs::read_dir(projeto.join(".git"))
+        .unwrap()
+        .map(|i| i.unwrap().path())
+        .find(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("sharedindex.")
+        })
+        .expect("índice dividido");
+    assert!(sistema::raiz_do_repositorio(&projeto, "node_modules").is_some());
+    let fora = temp.path().join("sharedindex");
+    fs::rename(&dividido, &fora).unwrap();
+    // Criar atalho de arquivo exige permissão, que a CI tem.
+    match std::os::windows::fs::symlink_file(&fora, &dividido) {
+        Ok(()) => {
+            assert!(sistema::raiz_do_repositorio(&projeto, "node_modules").is_none());
+            assert_eq!(respostas(&projeto, "node_modules"), (false, None));
+        }
+        Err(e) => assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "{e}"),
     }
 }

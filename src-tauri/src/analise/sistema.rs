@@ -161,9 +161,10 @@ fn esperar(mut comando: Command, prazo: Duration) -> Option<(Option<i32>, bool)>
 
 /// Raiz do repositório de `projeto`, se der para perguntar sobre `alvo`: o
 /// primeiro `.git` subindo as pastas tem que ser uma pasta comum, com o índice
-/// num arquivo comum, e nenhum `.gitignore` do caminho pode ser atalho. Nada
-/// aqui segue atalho. `None` é "não sei".
-fn raiz_do_repositorio(projeto: &Path, alvo: &str) -> Option<PathBuf> {
+/// num arquivo comum. Não podem ser atalho: `sharedindex.*`, os `.gitignore` do
+/// caminho e as pastas do projeto até a raiz. Nada aqui segue atalho. `None` é
+/// "não sei".
+pub(super) fn raiz_do_repositorio(projeto: &Path, alvo: &str) -> Option<PathBuf> {
     // `Some(None)`: não existe. `None`: não deu para saber.
     let olhar = |caminho: PathBuf| match std::fs::symlink_metadata(caminho_longo(&caminho)) {
         Ok(meta) => Some(Some(meta)),
@@ -180,6 +181,18 @@ fn raiz_do_repositorio(projeto: &Path, alvo: &str) -> Option<PathBuf> {
     let comum = |meta: &std::fs::Metadata| meta.is_file() && !eh_atalho(meta);
     if !git.is_dir() || eh_atalho(&git) || !comum(&olhar(raiz.join(".git").join("index"))??) {
         return None;
+    }
+    for item in std::fs::read_dir(caminho_longo(&raiz.join(".git"))).ok()? {
+        let item = item.ok()?;
+        let nome = item.file_name().to_string_lossy().to_lowercase();
+        if nome.starts_with("sharedindex.") && eh_atalho(&item.metadata().ok()?) {
+            return None;
+        }
+    }
+    for pasta in projeto.ancestors().take_while(|p| *p != raiz) {
+        if eh_atalho(&olhar(pasta.to_path_buf())??) {
+            return None;
+        }
     }
     let pasta_do_alvo = projeto.join(alvo);
     for pasta in pasta_do_alvo.ancestors() {
@@ -231,25 +244,38 @@ impl Drop for RepositorioVazio {
 /// app, e do projeto entram só os arquivos e o índice. Ficam também desligados
 /// o monitor de arquivos, os ganchos, a busca de objetos que faltam e todo
 /// transporte de rede.
-fn perguntar_ao_git(projeto: &Path, alvo: &str, pergunta: &[&str]) -> Option<(Option<i32>, bool)> {
+///
+/// O Git roda a partir da raiz, e `pergunta` recebe o caminho inteiro (da raiz
+/// ao alvo, com barras normais).
+fn perguntar_ao_git(
+    projeto: &Path,
+    alvo: &str,
+    pergunta: impl Fn(&str) -> Vec<String>,
+) -> Option<(Option<i32>, bool)> {
     let git = git_confiavel()?;
     let raiz = raiz_do_repositorio(projeto, alvo)?;
     let vazio = RepositorioVazio::novo()?;
+    let mut caminho = projeto
+        .strip_prefix(&raiz)
+        .ok()?
+        .join(alvo)
+        .to_str()?
+        .to_string();
+    if cfg!(windows) {
+        caminho = caminho.replace('\\', "/");
+    }
     let mut c = comando(git.as_os_str());
-    c.arg("--no-pager")
-        .arg("-C")
-        .arg(sem_prefixo(projeto))
-        .args([
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "core.hooksPath=/dev/null",
-        ]);
+    c.arg("--no-pager").arg("-C").arg(sem_prefixo(&raiz)).args([
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+    ]);
     // O `git init` grava isto em cada repositório no Windows.
     if cfg!(windows) {
         c.args(["-c", "core.ignorecase=true"]);
     }
-    c.args(pergunta);
+    c.args(pergunta(&caminho));
     // Herdadas, mudariam o que o Git lê.
     for (nome, _) in std::env::vars_os() {
         if nome.to_string_lossy().to_uppercase().starts_with("GIT_") {
@@ -269,25 +295,56 @@ fn perguntar_ao_git(projeto: &Path, alvo: &str, pergunta: &[&str]) -> Option<(Op
     esperar(c, PRAZO_DO_GIT)
 }
 
+/// Pathspecs que acham `caminho` no índice. No Windows, sem diferenciar
+/// maiúsculas. O Git só iguala as letras ASCII: cada trecho com outras letras
+/// vira `*`, que pode achar a mais, nunca a menos.
+fn no_indice(caminho: &str) -> Vec<String> {
+    if !cfg!(windows) {
+        return vec![format!(":(literal){caminho}")];
+    }
+    if caminho.is_ascii() {
+        return vec![format!(":(icase,literal){caminho}")];
+    }
+    let mut padrao = String::new();
+    for c in caminho.chars() {
+        match c {
+            // A barra invertida não serve de escape aqui: no Windows vira `/`.
+            '[' => padrao.push_str("[[]"),
+            c if c.is_ascii() => padrao.push(c),
+            _ if padrao.ends_with('*') => {}
+            _ => padrao.push('*'),
+        }
+    }
+    vec![
+        format!(":(icase,glob){padrao}"),
+        format!(":(icase,glob){padrao}/**"),
+    ]
+}
+
 /// Ignora o Git do projeto? Usa o `git check-ignore`, que só lê. Sem resposta,
-/// não.
+/// não. Com algo versionado dentro, também não: o `check-ignore` compara o índice
+/// letra por letra, então quem decide isso é [`git_versionados_real`].
 pub fn git_ignora_real(projeto: &Path, alvo: &str) -> bool {
+    let pergunta = |caminho: &str| {
+        ["check-ignore", "-q", "--", caminho]
+            .map(String::from)
+            .to_vec()
+    };
     matches!(
-        perguntar_ao_git(projeto, alvo, &["check-ignore", "-q", "--", alvo]),
+        perguntar_ao_git(projeto, alvo, pergunta),
         Some((Some(0), _))
-    )
+    ) && git_versionados_real(projeto, alvo) == Some(false)
 }
 
 /// Algum arquivo de `alvo` está no índice do Git? Usa `git ls-files`, que só
 /// lê. `None` quando o Git não rodou, deu erro ou demorou demais.
 pub fn git_versionados_real(projeto: &Path, alvo: &str) -> Option<bool> {
-    // No Windows, o nome no índice pode diferir do disco só nas maiúsculas.
-    let caminho = if cfg!(windows) {
-        format!(":(icase,literal){alvo}")
-    } else {
-        alvo.to_string()
+    let pergunta = |caminho: &str| {
+        let mut args = ["ls-files", "-z", "--"].map(String::from).to_vec();
+        args.extend(no_indice(caminho));
+        args
     };
-    match perguntar_ao_git(projeto, alvo, &["ls-files", "-z", "--", &caminho])? {
+    match perguntar_ao_git(projeto, alvo, pergunta)? {
         (Some(0), saiu) => Some(saiu),
         _ => None,
     }
