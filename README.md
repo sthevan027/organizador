@@ -77,6 +77,12 @@ O instalador só aceita pastas dentro de `Program Files`.
 e uma chave de instalação do Windows. Para apagar tudo, marque a caixa de **apagar os dados do
 aplicativo** no desinstalador (ou use `/S /DELETEAPPDATA` na linha de comando).
 
+Os dados são apagados pelo próprio app, como usuário comum, na conta que está com a
+área de trabalho aberta. **Sem área de trabalho aberta (por exemplo, numa instalação
+remota como serviço), os dados ficam**; apague as três pastas acima à mão. Se uma
+delas for um atalho ou junção, ela e o destino ficam como estão. Se o app estiver
+aberto, o desinstalador o fecha antes (na tela, pergunta antes de fechar).
+
 **Reinstalar ou atualizar à mão desliga o aviso semanal.** Ao rodar o instalador de
 novo e escolher "desinstalar antes de instalar" (a opção padrão), o Windows executa o
 desinstalador sem avisar que é uma atualização, e ele remove o aviso. O app continua

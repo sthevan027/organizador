@@ -6,6 +6,7 @@
 
 pub mod ajudante;
 pub mod analise;
+pub mod apagar_dados;
 pub mod aviso;
 pub mod contrato;
 
@@ -158,6 +159,11 @@ fn rodar_sem_janela(modo: aviso::Modo) -> i32 {
     match modo {
         aviso::Modo::RemoverAviso => {
             aviso::remover_aviso(&armazem, aviso::agendador_do_app().as_ref())
+        }
+        aviso::Modo::RemoverAvisoEDados => {
+            // O aviso primeiro: removê-lo grava o `aviso.json`.
+            let aviso = aviso::remover_aviso(&armazem, aviso::agendador_do_app().as_ref());
+            aviso.max(apagar_dados::apagar_dados(&raizes))
         }
         aviso::Modo::SoAnalisar => {
             let estado = aviso::rodar_so_analisar(

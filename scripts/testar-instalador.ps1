@@ -5,16 +5,18 @@
 
   Uso (pela CI):
     testar-instalador.ps1 -Passo instalar -Instalador <setup.exe>
-    testar-instalador.ps1 -Passo desinstalar [-ApagarDados]
+    testar-instalador.ps1 -Passo semear
+    testar-instalador.ps1 -Passo desinstalar [-ApagarDados] [-ComAppAberto]
     testar-instalador.ps1 -Passo restos [-ApagarDados]
     testar-instalador.ps1 -Passo recusa -Instalador <setup.exe>
     testar-instalador.ps1 -Passo redirecionar
     testar-instalador.ps1 -Passo conferir-redirecionada
 #>
 param(
-  [Parameter(Mandatory)][ValidateSet('instalar', 'desinstalar', 'restos', 'recusa', 'redirecionar', 'conferir-redirecionada')][string]$Passo,
+  [Parameter(Mandatory)][ValidateSet('instalar', 'desinstalar', 'restos', 'recusa', 'redirecionar', 'conferir-redirecionada', 'semear')][string]$Passo,
   [string]$Instalador,
-  [switch]$ApagarDados
+  [switch]$ApagarDados,
+  [switch]$ComAppAberto
 )
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) {
@@ -80,8 +82,14 @@ Add-Type -Namespace Teste -Name Janela -MemberDefinition '[DllImport("user32.dll
 $temAreaDeTrabalho = [Teste.Janela]::GetShellWindow() -ne [IntPtr]::Zero
 Write-Host "area de trabalho aberta: $temAreaDeTrabalho"
 
-$outra = Join-Path $env:RUNNER_TEMP 'pasta-redirecionada'
-$guardados = @('aviso.json', 'historico.json', 'outro.txt')
+$doNavegador = @("$env:APPDATA\com.sthevandev.organizador", "$env:LOCALAPPDATA\com.sthevandev.organizador")
+# Pasta redirecionada -> para onde ela aponta.
+$n = 0
+$redirecionadas = foreach ($link in @($dados) + $doNavegador) {
+  $n++
+  @{ Link = $link; Destino = Join-Path $env:RUNNER_TEMP "destino-$n" }
+}
+$guardados = @('aviso.json', 'historico.json', 'outro.txt', 'sub\outro.txt')
 
 switch ($Passo) {
   'recusa' {
@@ -92,17 +100,32 @@ switch ($Passo) {
     if (Test-Path (Join-Path $fora 'organizador.exe')) { Erro 'arquivos foram copiados para fora de Program Files' }
     if (@(ChavesDeProgramas).Count -gt 0) { Erro 'ficou entrada em Programas instalados' }
   }
+  'semear' {
+    foreach ($d in @($dados) + $doNavegador) {
+      New-Item -ItemType Directory -Force (Join-Path $d 'sub') | Out-Null
+    }
+    Set-Content (Join-Path $dados 'historico.json') '{}'
+    Remove-Item (Join-Path $dados 'sub')
+    foreach ($d in $doNavegador) { Set-Content (Join-Path $d 'sub\arquivo.txt') 'x' }
+  }
   'redirecionar' {
-    if (Test-Path $dados) { Erro "a pasta de dados ja existia: $dados"; break }
-    New-Item -ItemType Directory -Force $outra | Out-Null
-    foreach ($n in $guardados) { Set-Content (Join-Path $outra $n) '{}' }
-    New-Item -ItemType Junction -Path $dados -Target $outra | Out-Null
+    foreach ($r in $redirecionadas) {
+      if (Test-Path $r.Link) { Erro "a pasta ja existia: $($r.Link)"; continue }
+      New-Item -ItemType Directory -Force (Join-Path $r.Destino 'sub') | Out-Null
+      foreach ($f in $guardados) { Set-Content (Join-Path $r.Destino $f) '{}' }
+      New-Item -ItemType Junction -Path $r.Link -Target $r.Destino | Out-Null
+    }
   }
   'conferir-redirecionada' {
-    foreach ($n in $guardados) {
-      if (-not (Test-Path (Join-Path $outra $n))) { Erro "sumiu da outra pasta: $n" }
+    foreach ($r in $redirecionadas) {
+      foreach ($f in $guardados) {
+        if (-not (Test-Path (Join-Path $r.Destino $f))) { Erro "sumiu do destino de $($r.Link): $f" }
+      }
+      $item = Get-Item $r.Link -Force -ErrorAction SilentlyContinue
+      if (-not $item -or -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Erro "a juncao devia ter ficado: $($r.Link)"
+      } else { [System.IO.Directory]::Delete($r.Link) }
     }
-    if (Test-Path $dados) { [System.IO.Directory]::Delete($dados) }
   }
   'instalar' {
     if (-not (Test-Path $Instalador)) { Erro "instalador nao encontrado: $Instalador" }
@@ -131,6 +154,13 @@ switch ($Passo) {
     if (-not (Test-Path $un)) { Erro "desinstalador nao existe: $un"; break }
     $parametros = @('/S')
     if ($ApagarDados) { $parametros += '/DELETEAPPDATA' }
+    if ($ComAppAberto) {
+      $app = Start-Process -FilePath $exe -PassThru
+      Start-Sleep -Seconds 20
+      if ($app.HasExited) { Erro "o app nao ficou aberto (codigo $($app.ExitCode))"; break }
+      $webview = Join-Path $env:LOCALAPPDATA 'com.sthevandev.organizador\EBWebView'
+      if (-not (Test-Path $webview)) { Erro 'o navegador embutido nao abriu' ; break }
+    }
     $p = Start-Process -FilePath $un -ArgumentList $parametros -Wait -PassThru
     Write-Host "desinstalador saiu com codigo $($p.ExitCode)"
     # O desinstalador do NSIS passa o trabalho a uma copia temporaria e volta antes
@@ -150,7 +180,7 @@ switch ($Passo) {
     if ($ApagarDados) {
       if (Test-Path $dados) { Erro "pasta de dados ficou mesmo com /DELETEAPPDATA: $dados" }
       foreach ($k in $chaveInst) { Erro "chave do instalador ficou mesmo com /DELETEAPPDATA: $k" }
-      foreach ($d in @("$env:APPDATA\com.sthevandev.organizador", "$env:LOCALAPPDATA\com.sthevandev.organizador")) {
+      foreach ($d in $doNavegador) {
         if (Test-Path $d) { Erro "pasta do identificador ficou mesmo com /DELETEAPPDATA: $d" }
       }
     } else {
@@ -168,7 +198,7 @@ switch ($Passo) {
         } else { Erro 'aviso.json devia existir (o aviso foi ligado pelo teste)' }
       } else { Erro "esperava a pasta de dados em $dados (historico e aviso.json)" }
       foreach ($k in $chaveInst) { Write-Host "  chave do instalador: $k" }
-      foreach ($d in @("$env:APPDATA\com.sthevandev.organizador", "$env:LOCALAPPDATA\com.sthevandev.organizador")) {
+      foreach ($d in $doNavegador) {
         if (Test-Path $d) { Write-Host "  $d" }
       }
     }

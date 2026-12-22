@@ -220,6 +220,10 @@ jobs:
           ORGANIZADOR_EXE_INSTALADO: C:\Program Files\Organizador\organizador.exe
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked real_instalacao_liga_o_aviso -- --include-ignored --nocapture
 
+      - name: Criar arquivos nas pastas de dados
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo semear
+
       - name: Desinstalar apagando os dados (/S /DELETEAPPDATA)
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo desinstalar -ApagarDados
@@ -228,12 +232,12 @@ jobs:
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo restos -ApagarDados
 
-      # Ciclo 3: a pasta de dados aponta para outro lugar.
+      # Ciclo 3: as pastas de dados apontam para outro lugar.
       - name: Instalar para o terceiro ciclo
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo instalar -Instalador "${{ steps.setup.outputs.caminho }}"
 
-      - name: Pasta de dados redirecionada
+      - name: Pastas de dados redirecionadas
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo redirecionar
 
@@ -241,6 +245,23 @@ jobs:
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo desinstalar -ApagarDados
 
-      - name: A outra pasta continua inteira
+      - name: Os destinos continuam inteiros
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo conferir-redirecionada
+
+      # Ciclo 4: desinstalar com o app aberto.
+      - name: Instalar para o quarto ciclo
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo instalar -Instalador "${{ steps.setup.outputs.caminho }}"
+
+      - name: Criar arquivos nas pastas de dados (quarto ciclo)
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo semear
+
+      - name: Desinstalar com o app aberto, apagando os dados
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo desinstalar -ApagarDados -ComAppAberto
+
+      - name: Nada sobra depois do app aberto
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo restos -ApagarDados

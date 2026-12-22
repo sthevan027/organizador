@@ -12,17 +12,35 @@
   ${EndIf}
 !macroend
 
+; 1 quando a pessoa pediu para apagar os dados (caixa marcada ou /DELETEAPPDATA).
+Var ApagarDadosPedido
+
 ; Antes de apagar os arquivos: o app tira o aviso semanal (tarefa do Agendador
-; e chaves do usuário) e sai. Roda como usuário comum, nunca como administrador.
-; Em atualização ($UpdateMode = 1) o aviso fica como está.
+; e chaves do usuário) e, se pedido, apaga os dados. Roda como usuário comum,
+; nunca como administrador. Em atualização ($UpdateMode = 1) tudo fica como está.
+;
+; $DeleteAppDataCheckboxState fica em 0 de propósito: o desinstalador não apaga
+; nada nas pastas do usuário (só o app faz isso, como usuário comum).
 !macro NSIS_HOOK_PREUNINSTALL
+  ; Fecha o app antes: aberto, ele seguraria os dados e a chamada abaixo.
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  StrCpy $ApagarDadosPedido 0
+  ${If} $DeleteAppDataCheckboxState = 1
+  ${AndIf} $UpdateMode <> 1
+    StrCpy $ApagarDadosPedido 1
+  ${EndIf}
+  StrCpy $DeleteAppDataCheckboxState 0
   ${If} $UpdateMode <> 1
-    nsis_tauri_utils::RunAsUser "$INSTDIR\organizador.exe" "--remover-aviso"
+    StrCpy $3 "--remover-aviso"
+    ${If} $ApagarDadosPedido = 1
+      StrCpy $3 "--remover-aviso --apagar-dados"
+    ${EndIf}
+    nsis_tauri_utils::RunAsUser "$INSTDIR\organizador.exe" "$3"
     Pop $0
     ${If} $0 = 0
-      ; RunAsUser não espera: aguarda o processo sair (até 20 s).
+      ; RunAsUser não espera: aguarda o processo sair (até 30 s).
       StrCpy $2 0
-      ${DoWhile} $2 < 40
+      ${DoWhile} $2 < 60
         Sleep 500
         nsis_tauri_utils::FindProcess "organizador.exe"
         Pop $1
@@ -41,28 +59,13 @@
   ${EndIf}
 !macroend
 
-; Só se a pessoa marcou "apagar os dados do aplicativo" (ou /DELETEAPPDATA): o
-; Tauri apaga as pastas com o identificador do app; a pasta do histórico e do
-; aviso se chama "Organizador" e é tratada aqui. Sem isso, ela fica.
-; Só os arquivos que o app cria, sem /r, e só se a pasta for uma pasta comum
-; (0x400 = FILE_ATTRIBUTE_REPARSE_POINT).
+; As chaves do próprio instalador, que o Tauri só tira junto com os dados.
 !macro NSIS_HOOK_POSTUNINSTALL
-  ; Em perMachine o contexto padrao e "all" ($LOCALAPPDATA viraria ProgramData):
-  ; fixa o usuario atual antes de usar a variavel, sem depender do modelo do Tauri.
-  SetShellVarContext current
-  ${If} $DeleteAppDataCheckboxState = 1
-  ${AndIf} $UpdateMode <> 1
-  ${AndIf} "$LOCALAPPDATA" != ""
-    System::Call 'kernel32::GetFileAttributesW(w "$LOCALAPPDATA\Organizador") i .r0'
-    IntOp $1 $0 & 0x400
-    ${If} $0 <> -1
-    ${AndIf} $1 = 0
-      Delete "$LOCALAPPDATA\Organizador\aviso.json"
-      Delete "$LOCALAPPDATA\Organizador\aviso.json.*.tmp"
-      Delete "$LOCALAPPDATA\Organizador\historico.json"
-      Delete "$LOCALAPPDATA\Organizador\historico.json.*.tmp"
-      Delete "$LOCALAPPDATA\Organizador\historico.corrompido.json"
-      RMDir "$LOCALAPPDATA\Organizador"
-    ${EndIf}
+  ${If} $ApagarDadosPedido = 1
+    DeleteRegKey SHCTX "${MANUPRODUCTKEY}"
+    DeleteRegKey /ifempty SHCTX "${MANUKEY}"
+    DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
+    DeleteRegKey /ifempty HKCU "${MANUPRODUCTKEY}"
+    DeleteRegKey /ifempty HKCU "${MANUKEY}"
   ${EndIf}
 !macroend

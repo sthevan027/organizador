@@ -37,12 +37,17 @@ nada é publicado.
 Ganchos em `src-tauri/windows/hooks.nsh`:
 
 - instalar: só aceita pasta dentro de Program Files (vale também para `/D=`);
-- antes de apagar os arquivos: roda `organizador.exe --remover-aviso` como usuário comum (tira a
-  tarefa "Organizador - Aviso semanal" e as chaves do usuário). Se não houver área de trabalho
-  aberta, a tarefa e as chaves saem pelas ferramentas do Windows e o `aviso.json` fica como estava;
-- com "apagar dados do aplicativo" marcado: apaga em `%LOCALAPPDATA%\Organizador` só os arquivos
-  que o app cria (histórico e aviso), sem `/r`, e não mexe se a pasta for um atalho ou junção.
-  O Tauri só apaga as pastas com o identificador do app.
+- antes de apagar os arquivos: fecha o app (macro `CheckIfAppIsRunning` do Tauri) e roda
+  `organizador.exe --remover-aviso` como usuário comum (tira a tarefa "Organizador - Aviso semanal"
+  e as chaves do usuário). Se não houver área de trabalho aberta, a tarefa e as chaves saem pelas
+  ferramentas do Windows e o `aviso.json` fica como estava;
+- com "apagar dados do aplicativo" marcado: a mesma chamada leva `--apagar-dados`
+  (`src/apagar_dados.rs`: `%LOCALAPPDATA%\Organizador` só com os arquivos que o app cria, e as duas
+  pastas `com.sthevandev.organizador`; pasta que é atalho ou junção fica como está). O gancho zera
+  `$DeleteAppDataCheckboxState`, para o modelo do Tauri não apagar nada nas pastas do usuário, e
+  repete depois só a limpeza das chaves do instalador. Sem área de trabalho aberta, os dados ficam.
+  Ao atualizar a versão do `tauri-cli`, confira se o `installer.nsi` ainda lê essa variável só
+  depois do gancho.
 
 A pasta `src-tauri/target` fica grande (vários GB). Apague com
 `cargo clean --manifest-path src-tauri/Cargo.toml` quando não precisar.

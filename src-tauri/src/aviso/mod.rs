@@ -34,6 +34,9 @@ pub mod windows;
 pub const ARG_SO_ANALISAR: &str = "--aviso-semanal";
 /// Argumento para o desinstalador: remove o agendamento e sai. Sem janela.
 pub const ARG_REMOVER_AVISO: &str = "--remover-aviso";
+/// Junto de `--remover-aviso`: o desinstalador pede para apagar os dados do
+/// usuário. Sozinho, não faz nada.
+pub const ARG_APAGAR_DADOS: &str = "--apagar-dados";
 /// Argumento de quando a pessoa clica na notificação: abre direto na análise.
 pub const ARG_ABRIR_ANALISE: &str = "--abrir-analise";
 
@@ -53,13 +56,19 @@ pub enum Modo {
     SoAnalisar,
     /// Chamado pelo desinstalador: tirar o agendamento.
     RemoverAviso,
+    /// O mesmo, e depois apagar os dados do usuário atual.
+    RemoverAvisoEDados,
 }
 
 /// Qual modo os argumentos da linha de comando pedem. Remover vence analisar.
 pub fn modo_dos_argumentos<S: AsRef<str>>(args: &[S]) -> Modo {
     let tem = |nome: &str| args.iter().any(|a| a.as_ref() == nome);
     if tem(ARG_REMOVER_AVISO) {
-        Modo::RemoverAviso
+        if tem(ARG_APAGAR_DADOS) {
+            Modo::RemoverAvisoEDados
+        } else {
+            Modo::RemoverAviso
+        }
     } else if tem(ARG_SO_ANALISAR) {
         Modo::SoAnalisar
     } else {
