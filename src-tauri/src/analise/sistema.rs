@@ -1,11 +1,12 @@
 //! O que o motor pergunta ao Windows. Atrás de um `trait` para os testes
 //! trocarem as respostas (processos abertos, programas instalados).
 
-use super::varredura::sem_prefixo;
+use super::varredura::{caminho_longo, eh_atalho, sem_prefixo};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Programa {
@@ -88,12 +89,32 @@ fn git_confiavel() -> Option<PathBuf> {
         .map(|p| p.join("Git"));
     registradas
         .chain(padrao)
-        .filter(|base| base.is_absolute())
+        // Antes de olhar o arquivo: caminho de rede nem é aberto.
+        .filter(|base| base.is_absolute() && em_disco_local(base))
         .flat_map(|base| {
             ["mingw64", "ucrt64", "clangarm64", "mingw32"]
                 .map(|ambiente| base.join(ambiente).join("bin").join("git.exe"))
         })
         .find(|git| git.is_file())
+}
+
+/// Caminho em disco deste computador: com letra de unidade, e a unidade não é
+/// um mapeamento de rede.
+#[cfg(windows)]
+fn em_disco_local(caminho: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    use windows::core::HSTRING;
+    use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+    const UNIDADE_DE_REDE: u32 = 4;
+    let Some(Component::Prefix(prefixo)) = caminho.components().next() else {
+        return false;
+    };
+    let (Prefix::Disk(letra) | Prefix::VerbatimDisk(letra)) = prefixo.kind() else {
+        return false;
+    };
+    let unidade = HSTRING::from(format!("{}:\\", letra as char));
+    // SAFETY: `unidade` é um texto válido e terminado em zero.
+    unsafe { GetDriveTypeW(&unidade) != UNIDADE_DE_REDE }
 }
 
 #[cfg(not(windows))]
@@ -138,14 +159,83 @@ fn esperar(mut comando: Command, prazo: Duration) -> Option<(Option<i32>, bool)>
     Some((status.code(), lidos > 0))
 }
 
+/// Raiz do repositório de `projeto`, se der para perguntar sobre `alvo`: o
+/// primeiro `.git` subindo as pastas tem que ser uma pasta comum, com o índice
+/// num arquivo comum, e nenhum `.gitignore` do caminho pode ser atalho. Nada
+/// aqui segue atalho. `None` é "não sei".
+fn raiz_do_repositorio(projeto: &Path, alvo: &str) -> Option<PathBuf> {
+    // `Some(None)`: não existe. `None`: não deu para saber.
+    let olhar = |caminho: PathBuf| match std::fs::symlink_metadata(caminho_longo(&caminho)) {
+        Ok(meta) => Some(Some(meta)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(None),
+        Err(_) => None,
+    };
+    let mut raiz = projeto;
+    let git = loop {
+        match olhar(raiz.join(".git"))? {
+            Some(meta) => break meta,
+            None => raiz = raiz.parent()?,
+        }
+    };
+    let comum = |meta: &std::fs::Metadata| meta.is_file() && !eh_atalho(meta);
+    if !git.is_dir() || eh_atalho(&git) || !comum(&olhar(raiz.join(".git").join("index"))??) {
+        return None;
+    }
+    let pasta_do_alvo = projeto.join(alvo);
+    for pasta in pasta_do_alvo.ancestors() {
+        if olhar(pasta.join(".gitignore"))?.is_some_and(|meta| !comum(&meta)) {
+            return None;
+        }
+        if pasta == raiz {
+            break;
+        }
+    }
+    Some(raiz.to_path_buf())
+}
+
+/// Repositório sem nada, criado para uma pergunta e desfeito depois dela.
+struct RepositorioVazio(PathBuf);
+
+impl RepositorioVazio {
+    /// A pasta tem que ser nova: uma que já exista não é usada.
+    fn novo() -> Option<Self> {
+        static PROXIMO: AtomicU64 = AtomicU64::new(0);
+        let agora = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+        let pasta = std::env::temp_dir().join(format!(
+            "organizador-git-{}-{}-{}",
+            std::process::id(),
+            agora.as_nanos(),
+            PROXIMO.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&pasta).ok()?;
+        let repositorio = RepositorioVazio(pasta);
+        std::fs::create_dir(repositorio.0.join("objects")).ok()?;
+        std::fs::create_dir(repositorio.0.join("refs")).ok()?;
+        std::fs::write(repositorio.0.join("HEAD"), "ref: refs/heads/main\n").ok()?;
+        Some(repositorio)
+    }
+}
+
+impl Drop for RepositorioVazio {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.0.join("HEAD"));
+        for pasta in [self.0.join("objects"), self.0.join("refs"), self.0.clone()] {
+            let _ = std::fs::remove_dir(pasta);
+        }
+    }
+}
+
 /// Única porta para o Git: as duas perguntas passam pelas mesmas travas.
 ///
-/// A configuração do projeto é lida pelo Git e não é de confiança. Aqui ficam
-/// desligados o monitor de arquivos, os ganchos, a busca de objetos que faltam
-/// e todo transporte de rede. Isso fecha os caminhos conhecidos de
-/// `check-ignore` e `ls-files`; não isola o Git do resto da configuração.
-fn perguntar_ao_git(projeto: &Path, pergunta: &[&str]) -> Option<(Option<i32>, bool)> {
-    let mut c = comando(git_confiavel()?.as_os_str());
+/// O Git não abre o repositório do projeto: trabalha num repositório vazio do
+/// app, e do projeto entram só os arquivos e o índice. Ficam também desligados
+/// o monitor de arquivos, os ganchos, a busca de objetos que faltam e todo
+/// transporte de rede.
+fn perguntar_ao_git(projeto: &Path, alvo: &str, pergunta: &[&str]) -> Option<(Option<i32>, bool)> {
+    let git = git_confiavel()?;
+    let raiz = raiz_do_repositorio(projeto, alvo)?;
+    let vazio = RepositorioVazio::novo()?;
+    let mut c = comando(git.as_os_str());
     c.arg("--no-pager")
         .arg("-C")
         .arg(sem_prefixo(projeto))
@@ -154,17 +244,27 @@ fn perguntar_ao_git(projeto: &Path, pergunta: &[&str]) -> Option<(Option<i32>, b
             "core.fsmonitor=false",
             "-c",
             "core.hooksPath=/dev/null",
-        ])
-        .args(pergunta)
+        ]);
+    // O `git init` grava isto em cada repositório no Windows.
+    if cfg!(windows) {
+        c.args(["-c", "core.ignorecase=true"]);
+    }
+    c.args(pergunta);
+    // Herdadas, mudariam o que o Git lê.
+    for (nome, _) in std::env::vars_os() {
+        if nome.to_string_lossy().to_uppercase().starts_with("GIT_") {
+            c.env_remove(nome);
+        }
+    }
+    c.env("GIT_DIR", sem_prefixo(&vazio.0))
+        .env("GIT_WORK_TREE", sem_prefixo(&raiz))
+        .env(
+            "GIT_INDEX_FILE",
+            sem_prefixo(&raiz.join(".git").join("index")),
+        )
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_ALLOW_PROTOCOL", "none")
         .env("GIT_OPTIONAL_LOCKS", "0")
-        // Herdadas, apontariam o Git para outro repositório.
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_COMMON_DIR")
-        .env_remove("GIT_INDEX_FILE")
-        .env_remove("GIT_OBJECT_DIRECTORY")
         .stderr(Stdio::null());
     esperar(c, PRAZO_DO_GIT)
 }
@@ -173,7 +273,7 @@ fn perguntar_ao_git(projeto: &Path, pergunta: &[&str]) -> Option<(Option<i32>, b
 /// não.
 pub fn git_ignora_real(projeto: &Path, alvo: &str) -> bool {
     matches!(
-        perguntar_ao_git(projeto, &["check-ignore", "-q", "--", alvo]),
+        perguntar_ao_git(projeto, alvo, &["check-ignore", "-q", "--", alvo]),
         Some((Some(0), _))
     )
 }
@@ -181,7 +281,13 @@ pub fn git_ignora_real(projeto: &Path, alvo: &str) -> bool {
 /// Algum arquivo de `alvo` está no índice do Git? Usa `git ls-files`, que só
 /// lê. `None` quando o Git não rodou, deu erro ou demorou demais.
 pub fn git_versionados_real(projeto: &Path, alvo: &str) -> Option<bool> {
-    match perguntar_ao_git(projeto, &["ls-files", "-z", "--", alvo])? {
+    // No Windows, o nome no índice pode diferir do disco só nas maiúsculas.
+    let caminho = if cfg!(windows) {
+        format!(":(icase,literal){alvo}")
+    } else {
+        alvo.to_string()
+    };
+    match perguntar_ao_git(projeto, alvo, &["ls-files", "-z", "--", &caminho])? {
         (Some(0), saiu) => Some(saiu),
         _ => None,
     }
@@ -422,6 +528,14 @@ mod testes_do_prazo {
             esperar(cmd(&["exit 1"]), PRAZO_DO_GIT),
             Some((Some(1), false))
         );
+    }
+
+    #[test]
+    fn so_disco_local_vale_para_o_git() {
+        for fora in [r"\\servidor\pasta\Git", r"\\?\UNC\servidor\pasta", r"Git"] {
+            assert!(!em_disco_local(Path::new(fora)), "{fora}");
+        }
+        assert!(em_disco_local(&std::env::temp_dir()));
     }
 
     #[test]

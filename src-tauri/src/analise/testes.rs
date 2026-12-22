@@ -706,14 +706,17 @@ fn git_disponivel() -> bool {
         .unwrap_or(false)
 }
 
+/// Repositório novo, já com índice (vazio), como qualquer projeto em uso.
 fn git_init(pasta: &Path) {
-    let st = Command::new("git")
-        .arg("-C")
-        .arg(pasta)
-        .args(["init", "-q"])
-        .status()
-        .unwrap();
-    assert!(st.success());
+    for args in [&["init", "-q"][..], &["read-tree", "--empty"][..]] {
+        let st = Command::new("git")
+            .arg("-C")
+            .arg(pasta)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(st.success());
+    }
 }
 
 #[test]
@@ -1789,4 +1792,167 @@ fn caso12_perguntas_ao_git_so_leem() {
     assert!(!marcador.exists(), "check-ignore criou o marcador");
     sistema::git_versionados_real(&projeto, "node_modules");
     assert!(!marcador.exists(), "ls-files criou o marcador");
+}
+
+/// Projeto com `node_modules/` no `.gitignore`, em `pasta`.
+fn projeto_com_modulos(pasta: &Path) {
+    fs::create_dir_all(pasta.join("node_modules")).unwrap();
+    fs::write(pasta.join("node_modules/a.js"), "a").unwrap();
+    fs::write(pasta.join(".gitignore"), "node_modules/\n").unwrap();
+}
+
+/// (ignorada, versionada) segundo o app.
+fn respostas(projeto: &Path, alvo: &str) -> (bool, Option<bool>) {
+    (
+        git_ignora_real(projeto, alvo),
+        sistema::git_versionados_real(projeto, alvo),
+    )
+}
+
+macro_rules! precisa_de_git {
+    () => {
+        if !git_disponivel() {
+            assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "CI sem git");
+            eprintln!("git não encontrado; teste pulado");
+            return;
+        }
+    };
+}
+
+#[test]
+fn caso12_git_responde_ignorada_e_versionada() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let projeto = temp.path().join("projeto");
+    projeto_com_modulos(&projeto);
+    git_init(&projeto);
+    assert_eq!(respostas(&projeto, "node_modules"), (true, Some(false)));
+    fs::create_dir(projeto.join("bin")).unwrap();
+    assert_eq!(respostas(&projeto, "bin"), (false, Some(false)));
+    git_no(&projeto, &["add", "-f", "node_modules/a.js"]);
+    assert_eq!(respostas(&projeto, "node_modules"), (false, Some(true)));
+    // No Windows, a mesma pasta com outras maiúsculas.
+    if cfg!(windows) {
+        assert_eq!(
+            sistema::git_versionados_real(&projeto, "Node_Modules"),
+            Some(true)
+        );
+    }
+}
+
+#[test]
+fn caso12_git_em_subpasta_de_repositorio_maior() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let raiz = temp.path().join("repo [1]");
+    let projeto = raiz.join("apps/site");
+    projeto_com_modulos(&projeto);
+    fs::remove_file(projeto.join(".gitignore")).unwrap();
+    fs::write(raiz.join(".gitignore"), "apps/site/node_modules/\n").unwrap();
+    git_init(&raiz);
+    assert_eq!(respostas(&projeto, "node_modules"), (true, Some(false)));
+    git_no(&raiz, &["add", "-f", "apps/site/node_modules/a.js"]);
+    assert_eq!(respostas(&projeto, "node_modules"), (false, Some(true)));
+}
+
+#[test]
+fn caso12_git_com_indice_dividido() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let projeto = temp.path().join("projeto");
+    projeto_com_modulos(&projeto);
+    git_init(&projeto);
+    git_no(&projeto, &["add", "-f", "node_modules/a.js"]);
+    git_no(&projeto, &["update-index", "--split-index"]);
+    // Pode responder ou dizer "não sei"; "não versionada" seria erro.
+    let (ignorada, versionada) = respostas(&projeto, "node_modules");
+    assert!(!ignorada);
+    assert_ne!(versionada, Some(false));
+}
+
+#[test]
+fn caso12_git_sem_indice_ou_com_git_fora_do_comum_nao_sabe() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let projeto = temp.path().join("projeto");
+    projeto_com_modulos(&projeto);
+    git_init(&projeto);
+    fs::remove_file(projeto.join(".git/index")).unwrap();
+    assert_eq!(respostas(&projeto, "node_modules"), (false, None));
+
+    // `.git` em arquivo, como em worktree e submódulo.
+    let outro = temp.path().join("outro");
+    projeto_com_modulos(&outro);
+    git_init(&outro);
+    fs::rename(outro.join(".git"), temp.path().join("guardado")).unwrap();
+    fs::write(outro.join(".git"), "gitdir: ../guardado\n").unwrap();
+    assert_eq!(respostas(&outro, "node_modules"), (false, None));
+}
+
+#[cfg(windows)]
+#[test]
+fn caso12_git_com_atalho_no_caminho_nao_sabe() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let projeto = temp.path().join("projeto");
+    let fora = temp.path().join("fora");
+    fs::create_dir(&fora).unwrap();
+    projeto_com_modulos(&projeto);
+    git_init(&projeto);
+    let juntar = |atalho: &Path, destino: &Path| {
+        let st = Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(atalho)
+            .arg(destino)
+            .output()
+            .unwrap();
+        assert!(st.status.success(), "{st:?}");
+    };
+
+    // `.gitignore` que é atalho.
+    fs::remove_file(projeto.join(".gitignore")).unwrap();
+    juntar(&projeto.join(".gitignore"), &fora);
+    assert_eq!(respostas(&projeto, "node_modules"), (false, None));
+    fs::remove_dir(projeto.join(".gitignore")).unwrap();
+    assert_eq!(respostas(&projeto, "node_modules"), (false, Some(false)));
+
+    // Índice que é atalho: criar atalho de arquivo exige permissão, que a CI tem.
+    let indice = projeto.join(".git/index");
+    fs::rename(&indice, fora.join("index")).unwrap();
+    match std::os::windows::fs::symlink_file(fora.join("index"), &indice) {
+        Ok(()) => assert_eq!(respostas(&projeto, "node_modules"), (false, None)),
+        Err(e) => assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "{e}"),
+    }
+
+    // `.git` que é atalho.
+    let _ = fs::remove_file(&indice);
+    fs::rename(fora.join("index"), &indice).unwrap();
+    fs::rename(projeto.join(".git"), fora.join("git")).unwrap();
+    juntar(&projeto.join(".git"), &fora.join("git"));
+    assert_eq!(respostas(&projeto, "node_modules"), (false, None));
+    fs::remove_dir(projeto.join(".git")).unwrap();
+}
+
+#[test]
+fn caso12_git_nao_usa_a_configuracao_do_projeto() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let projeto = temp.path().join("projeto");
+    projeto_com_modulos(&projeto);
+    fs::remove_file(projeto.join(".gitignore")).unwrap();
+    git_init(&projeto);
+    let regras = temp.path().join("regras");
+    fs::write(&regras, "node_modules/\n").unwrap();
+    let regras = regras.to_string_lossy().replace('\\', "/");
+    let incluido = temp.path().join("incluido");
+    fs::write(&incluido, format!("[core]\n\texcludesFile = {regras}\n")).unwrap();
+    let incluido = incluido.to_string_lossy().replace('\\', "/");
+
+    for (chave, valor) in [("core.excludesFile", &regras), ("include.path", &incluido)] {
+        git_no(&projeto, &["config", chave, valor]);
+        // Controle: para o Git comum, a configuração muda a resposta.
+        git_no(&projeto, &["check-ignore", "-q", "--", "node_modules"]);
+        assert!(!git_ignora_real(&projeto, "node_modules"), "{chave}");
+        git_no(&projeto, &["config", "--unset", chave]);
+    }
 }
