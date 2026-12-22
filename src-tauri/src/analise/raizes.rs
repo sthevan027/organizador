@@ -47,12 +47,10 @@ impl Raizes {
         };
         let mut disco = var("SystemDrive")?.into_os_string();
         disco.push("\\");
-        let mut program_files = Vec::new();
-        for nome in ["ProgramFiles", "ProgramFiles(x86)"] {
-            if let Ok(p) = var(nome) {
-                program_files.push(p);
-            }
-        }
+        // É esta lista que diz onde o ajudante com administrador é confiável:
+        // vem do Windows (pastas conhecidas), não de variável de ambiente, que
+        // o processo que abriu o app poderia ter mudado.
+        let program_files = pastas_de_programas();
         Ok(Self {
             usuario: var("USERPROFILE")?,
             local_appdata: var("LOCALAPPDATA")?,
@@ -132,4 +130,48 @@ pub fn raizes_do_processo() -> Result<Raizes, ErroRaizes> {
 #[cfg(not(feature = "raiz-de-teste"))]
 pub fn raizes_do_processo() -> Result<Raizes, ErroRaizes> {
     Raizes::reais()
+}
+
+/// `Program Files` e `Program Files (x86)`, como o Windows os conhece.
+#[cfg(windows)]
+fn pastas_de_programas() -> Vec<PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{
+        FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, SHGetKnownFolderPath, KF_FLAG_DEFAULT,
+    };
+    let mut pastas: Vec<PathBuf> = Vec::new();
+    for id in [FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86] {
+        // SAFETY: `id` vive durante a chamada; o texto devolvido é lido e
+        // liberado uma vez com `CoTaskMemFree`, como manda o Windows.
+        unsafe {
+            if let Ok(texto) = SHGetKnownFolderPath(&id, KF_FLAG_DEFAULT, None) {
+                let p = PathBuf::from(texto.to_string().unwrap_or_default());
+                CoTaskMemFree(Some(texto.0 as *const std::ffi::c_void));
+                if p.is_absolute() && !pastas.contains(&p) {
+                    pastas.push(p);
+                }
+            }
+        }
+    }
+    pastas
+}
+
+/// Fora do Windows (só compila, não roda): sem pastas confiáveis.
+#[cfg(not(windows))]
+fn pastas_de_programas() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+#[cfg(all(test, windows))]
+mod testes_windows {
+    use super::*;
+
+    #[test]
+    fn program_files_vem_do_windows_e_existe() {
+        let pastas = pastas_de_programas();
+        assert!(!pastas.is_empty(), "o Windows sempre tem Program Files");
+        for p in &pastas {
+            assert!(p.is_absolute() && p.is_dir(), "{p:?}");
+        }
+    }
 }

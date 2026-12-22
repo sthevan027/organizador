@@ -19,6 +19,8 @@ const DIA: Duration = Duration::from_secs(24 * 60 * 60);
 // Dublê do Windows do lado do ajudante
 // ---------------------------------------------------------------------------
 
+type GanchoDeTeste = Box<dyn Fn(&Path)>;
+
 struct Dub {
     elevado: bool,
     bases: Bases,
@@ -29,6 +31,7 @@ struct Dub {
     falhar: bool,
     chamadas: RefCell<Vec<String>>,
     perguntou_livre: Cell<u32>,
+    gancho: Option<GanchoDeTeste>,
 }
 
 impl Dub {
@@ -45,6 +48,7 @@ impl Dub {
             falhar: false,
             chamadas: RefCell::new(Vec::new()),
             perguntou_livre: Cell::new(0),
+            gancho: None,
         }
     }
 
@@ -54,6 +58,9 @@ impl Dub {
 }
 
 impl Ambiente for Dub {
+    fn gancho_apagar(&self) -> Option<&dyn Fn(&Path)> {
+        self.gancho.as_deref()
+    }
     fn elevado(&self) -> bool {
         self.elevado
     }
@@ -299,6 +306,96 @@ fn temporarios_nao_segue_atalho_de_pasta_dentro_de_temp() {
     executar(&["--acao", "temporarios_windows"], &dub);
     assert!(fora.path().join("importante.doc").exists());
     assert!(!temp.join("a.tmp").exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn temporarios_troca_de_pasta_por_juncao_durante_a_limpeza_nao_apaga_fora() {
+    // A corrida do B8: entre listar e apagar, um usuário comum troca uma
+    // subpasta de Temp por uma junção para fora. Nada de fora pode sumir.
+    let t = pasta();
+    let fora = pasta();
+    for i in 0..20 {
+        escrever(&fora.path().join(format!("importante{i}.doc")), 100);
+    }
+    let temp = t.path().join("Windows").join("Temp");
+    escrever(&temp.join("a.tmp"), 10);
+    for i in 0..20 {
+        escrever(&temp.join("X").join(format!("f{i}.tmp")), 100);
+    }
+    let temp_g = temp.clone();
+    let fora_g = fora.path().to_path_buf();
+    let mut dub = Dub::novo(t.path());
+    dub.agora = SystemTime::now() + 30 * DIA;
+    dub.gancho = Some(Box::new(move |dir| {
+        if dir == temp_g {
+            // Troca X por uma junção para a pasta de fora.
+            fs::rename(temp_g.join("X"), temp_g.join("X_antiga")).unwrap();
+            assert!(criar_junction(&temp_g.join("X"), &fora_g));
+        }
+    }));
+    let s = executar(&["--acao", "temporarios_windows"], &dub);
+    for i in 0..20 {
+        assert!(
+            fora.path().join(format!("importante{i}.doc")).exists(),
+            "importante{i}.doc de fora foi apagado"
+        );
+    }
+    // O que é de Temp e não foi trocado sai; o resultado não conta o de fora.
+    assert!(!temp.join("a.tmp").exists());
+    match s {
+        Saida::Liberou(kib) => assert!(kib <= 1, "contou bytes demais: {kib} KiB"),
+        Saida::Feito => {}
+        outra => panic!("saída inesperada: {outra:?}"),
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn temporarios_pasta_em_uso_pela_limpeza_nao_pode_ser_trocada() {
+    // Enquanto a limpeza trabalha numa pasta, ela fica presa: renomear ou
+    // trocar essa pasta (o que abriria a corrida) é recusado pelo Windows.
+    let t = pasta();
+    let temp = t.path().join("Windows").join("Temp");
+    escrever(&temp.join("sub").join("velho.tmp"), 10);
+    let resultado: std::rc::Rc<std::cell::RefCell<Vec<(String, bool)>>> = Default::default();
+    let r = resultado.clone();
+    let mut dub = Dub::novo(t.path());
+    dub.agora = SystemTime::now() + 30 * DIA;
+    dub.gancho = Some(Box::new(move |dir| {
+        let nome = dir.file_name().unwrap().to_string_lossy().to_string();
+        let ok = fs::rename(dir, dir.with_file_name(format!("{nome}_trocada"))).is_ok();
+        r.borrow_mut().push((nome, ok));
+    }));
+    executar(&["--acao", "temporarios_windows"], &dub);
+    let v = resultado.borrow();
+    assert!(
+        v.iter().any(|(n, _)| n == "sub"),
+        "o gancho não rodou em sub"
+    );
+    assert!(
+        v.iter().all(|(_, trocou)| !trocou),
+        "uma pasta em uso foi renomeada: {v:?}"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn temporarios_apaga_arquivo_somente_leitura_antigo_e_pasta_vazia_antiga() {
+    let t = pasta();
+    let temp = t.path().join("Windows").join("Temp");
+    escrever(&temp.join("sub").join("leitura.tmp"), 100);
+    let f = temp.join("sub").join("leitura.tmp");
+    let mut perm = fs::metadata(&f).unwrap().permissions();
+    perm.set_readonly(true);
+    fs::set_permissions(&f, perm).unwrap();
+    let mut dub = Dub::novo(t.path());
+    dub.agora = SystemTime::now() + 30 * DIA;
+    let s = executar(&["--acao", "temporarios_windows"], &dub);
+    assert!(!f.exists(), "o somente leitura antigo devia sair");
+    assert!(!temp.join("sub").exists(), "a pasta que ficou vazia sai");
+    assert!(temp.is_dir());
+    assert_eq!(s, Saida::Feito, "{s:?}");
 }
 
 #[cfg(windows)]

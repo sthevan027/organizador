@@ -653,6 +653,60 @@ fn caso7_religar_hibernacao_so_pede_o_codigo_da_lista_e_negado_vira_admin_negado
     assert_eq!(admin.chamadas.lock().unwrap().len(), 2);
 }
 
+/// Dublê do ajudante que, durante o religar, tenta começar outras operações.
+struct AdminReentrante {
+    motor: Mutex<Option<Motor>>,
+    resposta: Result<u64, Negado>,
+    vistos: Mutex<Vec<CodigoErro>>,
+}
+
+impl Admin for AdminReentrante {
+    fn disponivel(&self) -> bool {
+        true
+    }
+
+    fn executar(&self, _codigo: &str) -> Result<u64, Negado> {
+        let motor = self.motor.lock().unwrap().clone().unwrap();
+        let mut v = self.vistos.lock().unwrap();
+        // Um segundo religar e uma análise nova, no meio do primeiro.
+        v.push(motor.religar_hibernacao().unwrap_err().codigo);
+        let c = Arc::new(Coletor::default());
+        v.push(motor.iniciar_analise(c).unwrap_err().codigo);
+        self.resposta
+    }
+}
+
+#[test]
+fn caso7_religar_hibernacao_reserva_a_vaga_e_solta_no_fim_mesmo_com_erro() {
+    for resposta in [Ok(0), Err(Negado)] {
+        let admin = Arc::new(AdminReentrante {
+            motor: Mutex::new(None),
+            resposta,
+            vistos: Mutex::new(Vec::new()),
+        });
+        let amb = Amb::completo(
+            arvore_completa(),
+            Falso::novo(),
+            admin.clone(),
+            relogio_futuro,
+        );
+        *admin.motor.lock().unwrap() = Some(amb.motor.clone());
+        let r = amb.motor.religar_hibernacao();
+        assert_eq!(r.is_ok(), resposta.is_ok());
+        assert_eq!(
+            admin.vistos.lock().unwrap().clone(),
+            [
+                CodigoErro::JaExisteOperacaoEmAndamento,
+                CodigoErro::JaExisteOperacaoEmAndamento
+            ]
+        );
+        // A vaga foi solta: uma análise nova já pode começar.
+        let c = Arc::new(Coletor::default());
+        amb.motor.iniciar_analise(c.clone()).unwrap();
+        c.esperar_final();
+    }
+}
+
 #[test]
 fn caso7_lixeira_que_recusa_nunca_vira_apagar_de_vez() {
     let amb = amb_completo();

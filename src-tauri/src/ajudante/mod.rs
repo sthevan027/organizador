@@ -21,13 +21,18 @@
 
 pub mod cliente;
 #[cfg(windows)]
+pub mod seguro;
+#[cfg(windows)]
 pub mod windows;
 
 #[cfg(test)]
 mod testes;
 
-use crate::analise::limpeza::{andar, Acum, Apagador, Limites, Veredito};
+use crate::analise::limpeza::{andar, Limites, Veredito};
+#[cfg(not(windows))]
+use crate::analise::limpeza::{Acum, Apagador};
 use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime};
 
@@ -165,6 +170,11 @@ pub trait Ambiente {
     fn limpar_componentes(&self) -> Result<(), Falha>;
     /// `powercfg /hibernate on|off`.
     fn hibernacao(&self, ligar: bool) -> Result<(), Falha>;
+    /// Só para os testes da corrida de atalho: chamado depois de listar uma
+    /// pasta de `Temp` e antes de mexer nos itens dela.
+    fn gancho_apagar(&self) -> Option<&dyn Fn(&Path)> {
+        None
+    }
 }
 
 /// Lê os argumentos: só `--acao <codigo>`, exatamente. Qualquer outra forma
@@ -228,16 +238,33 @@ fn temporarios(a: &dyn Ambiente) -> Saida {
         Veredito::Pula(_) => return Saida::Falhou,
     }
     let agora = a.agora();
-    let cancelar = AtomicBool::new(false);
-    let apagador = Apagador {
-        limites: &limites,
-        agora,
-        corte: agora,
-        cancelar: &cancelar,
-    };
-    let mut ac = Acum::default();
-    apagador.pasta(&temp, true, Some(SETE_DIAS), &mut ac, 0);
-    Saida::liberou_bytes(ac.bytes)
+    #[cfg(windows)]
+    {
+        // Caminho seguro contra troca de pasta por atalho no meio da limpeza:
+        // abre por handle, nunca segue atalho, apaga pelo handle (veja `seguro`).
+        let regras = seguro::Regras {
+            agora,
+            idade: SETE_DIAS,
+            gancho: a.gancho_apagar(),
+        };
+        match seguro::limpar_temp(&temp, &regras) {
+            Ok(bytes) => Saida::liberou_bytes(bytes),
+            Err(Falha) => Saida::Falhou,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let cancelar = AtomicBool::new(false);
+        let apagador = Apagador {
+            limites: &limites,
+            agora,
+            corte: agora,
+            cancelar: &cancelar,
+        };
+        let mut ac = Acum::default();
+        apagador.pasta(&temp, true, Some(SETE_DIAS), &mut ac, 0);
+        Saida::liberou_bytes(ac.bytes)
+    }
 }
 
 /// Só a ferramenta oficial, sem `/ResetBase`. Pode demorar e não tem volta.

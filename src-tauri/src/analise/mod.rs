@@ -166,6 +166,8 @@ enum Registro {
 #[derive(Default)]
 struct Estado {
     atual: Option<Atual>,
+    /// `religar_hibernacao` em curso: conta como operação em andamento.
+    religando: bool,
     /// Da mais antiga para a mais nova.
     analises: Vec<(IdOperacao, Registro)>,
     /// Limpezas terminadas, da mais antiga para a mais nova.
@@ -313,7 +315,7 @@ impl Motor {
         let cancelar = Arc::new(AtomicBool::new(false));
         {
             let mut estado = travar(&self.interno.estado);
-            if estado.atual.is_some() {
+            if estado.atual.is_some() || estado.religando {
                 return Err(ErroContrato::novo(CodigoErro::JaExisteOperacaoEmAndamento));
             }
             let total = u32::try_from(TAREFAS.len()).unwrap_or(u32::MAX);
@@ -503,7 +505,7 @@ impl Motor {
             if usada {
                 return Err(ErroContrato::novo(CodigoErro::AnaliseJaUsada));
             }
-            if estado.atual.is_some() {
+            if estado.atual.is_some() || estado.religando {
                 return Err(ErroContrato::novo(CodigoErro::JaExisteOperacaoEmAndamento));
             }
             if let Some(Registro::Concluida { usada, .. }) = estado.registro_mut(&pedido.analise_id)
@@ -599,9 +601,23 @@ impl Motor {
     /// resposta da permissão do Windows: chame fora da thread principal.
     /// Sem ajudante, com a permissão negada ou com falha: `admin_negado`.
     pub fn religar_hibernacao(&self) -> Result<(), ErroContrato> {
-        if travar(&self.interno.estado).atual.is_some() {
-            return Err(ErroContrato::novo(CodigoErro::JaExisteOperacaoEmAndamento));
+        // Reserva a vaga ANTES de chamar o ajudante (a permissão do Windows
+        // demora) e solta no fim, mesmo em erro: uma limpeza, uma análise ou
+        // um segundo religar não podem começar juntos.
+        struct Reserva<'a>(&'a Mutex<Estado>);
+        impl Drop for Reserva<'_> {
+            fn drop(&mut self) {
+                travar(self.0).religando = false;
+            }
         }
+        {
+            let mut estado = travar(&self.interno.estado);
+            if estado.atual.is_some() || estado.religando {
+                return Err(ErroContrato::novo(CodigoErro::JaExisteOperacaoEmAndamento));
+            }
+            estado.religando = true;
+        }
+        let _reserva = Reserva(&self.interno.estado);
         let admin = &self.interno.servicos.admin;
         if !admin.disponivel() {
             return Err(ErroContrato::novo(CodigoErro::AdminNegado));
