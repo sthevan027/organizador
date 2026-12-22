@@ -347,6 +347,92 @@ mod windows_impl {
             assert!(sem.is_err());
             assert!(*estado.recusou_apagar_de_vez.lock().unwrap());
         }
+
+        /// Igual a `enviar_e_dizer_onde`, mas devolve o que o sink viu, para
+        /// provar o que o Windows pediu: (operação ok, abortada, sink recusou,
+        /// onde reciclou).
+        fn tentar_observando(caminho: &Path) -> (bool, bool, bool, Option<PathBuf>) {
+            let mut de = largo(caminho);
+            de.push(0);
+            let _com = Com::novo().unwrap();
+            let estado = Arc::new(Estado::default());
+            // SAFETY: mesmo uso de COM de `enviar_e_dizer_onde`; `de` termina em zero.
+            let (feito, abortou) = unsafe {
+                let op: IFileOperation =
+                    CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER).unwrap();
+                op.SetOperationFlags(FILEOPERATION_FLAGS(
+                    FOFX_RECYCLEONDELETE.0
+                        | FOF_ALLOWUNDO.0
+                        | FOF_NOCONFIRMATION.0
+                        | FOF_NOERRORUI.0
+                        | FOF_SILENT.0
+                        | FOF_NORECURSEREPARSE.0,
+                ))
+                .unwrap();
+                let item: IShellItem =
+                    SHCreateItemFromParsingName(PCWSTR(de.as_ptr()), None).unwrap();
+                let sink: IFileOperationProgressSink = Sink {
+                    estado: estado.clone(),
+                }
+                .into();
+                op.DeleteItem(&item, &sink).unwrap();
+                let feito = op.PerformOperations().is_ok();
+                let abortou = op.GetAnyOperationsAborted().unwrap().as_bool();
+                (feito, abortou)
+            };
+            let recusou = *estado.recusou_apagar_de_vez.lock().unwrap();
+            let onde = estado.reciclado_em.lock().unwrap().clone();
+            (feito, abortou, recusou, onde)
+        }
+
+        /// Na CI: com a Lixeira configurada para não reciclar, mostra se o
+        /// Windows chegou a chamar `PreDeleteItem` sem o aviso de Lixeira
+        /// (`sink recusou`) e que o arquivo ficou. Se o runner reciclar mesmo
+        /// assim, o caso fica registrado como não provado, sem falhar.
+        #[test]
+        #[ignore = "usa a Lixeira de verdade e só roda na CI"]
+        fn real_lixeira_o_windows_pede_apagar_de_vez_e_o_sink_aborta() {
+            use crate::analise::lixeira::reg_teste::{ligar, Cenario};
+            if std::env::var_os("GITHUB_ACTIONS").is_none() {
+                eprintln!("fora da CI: pulado (mexeria numa preferência do Windows)");
+                return;
+            }
+            for cenario in Cenario::TODOS {
+                let tmp = tempfile::tempdir().unwrap();
+                let arquivo = tmp.path().join("so_do_teste.bin");
+                let mut dados = b"arquivo-de-teste".to_vec();
+                dados.resize(cenario.tamanho_do_arquivo(), b'x');
+                std::fs::write(&arquivo, &dados).unwrap();
+                let (feito, abortou, recusou, onde) = {
+                    let _liga = ligar(cenario, tmp.path());
+                    tentar_observando(&arquivo)
+                };
+                eprintln!(
+                    "OBS {cenario:?}: operação_ok={feito} abortada={abortou} \
+                     sink_recusou={recusou} reciclado={}",
+                    onde.is_some()
+                );
+                if recusou {
+                    // Provado: o Windows chamou PreDeleteItem sem o aviso de
+                    // Lixeira, o sink abortou e o arquivo ficou.
+                    assert!(abortou && onde.is_none(), "{cenario:?}");
+                    assert_eq!(std::fs::read(&arquivo).unwrap(), dados, "{cenario:?}");
+                    eprintln!("PROVADO {cenario:?}: sink recusou e o arquivo ficou");
+                } else if arquivo.exists() {
+                    // Nada reciclado e nada recusado: o arquivo tem de estar intacto.
+                    assert_eq!(std::fs::read(&arquivo).unwrap(), dados, "{cenario:?}");
+                    eprintln!("NAO PROVADO {cenario:?}: Windows não fez nada");
+                } else {
+                    // Sumiu: só vale se foi mesmo para a Lixeira.
+                    let onde = onde.expect("sumiu sem ir para a Lixeira!");
+                    assert!(onde
+                        .to_string_lossy()
+                        .to_lowercase()
+                        .contains("$recycle.bin"));
+                    eprintln!("NAO PROVADO {cenario:?}: o Windows reciclou mesmo assim");
+                }
+            }
+        }
     }
 }
 
@@ -434,75 +520,147 @@ mod testes_reais {
         assert_eq!(fs::read_to_string(caminho_longo(&arquivo)).unwrap(), texto);
     }
 
-    /// Liga "Não mover para a Lixeira, apagar de uma vez" (NukeOnDelete) só
-    /// durante o teste e devolve o valor antigo no fim. Mexe numa preferência
-    /// do usuário atual, por isso só roda na CI (GitHub Actions).
-    struct ApagarDeUmaVez(Option<u32>);
+    /// Provas do caso "o Windows não recicla": liga uma preferência da
+    /// Lixeira (só na CI, com restauração no fim) e confere que o arquivo
+    /// ou foi para a Lixeira ou ficou onde estava; nunca some de vez.
+    #[test]
+    #[ignore = "usa a Lixeira de verdade e só roda na CI"]
+    fn real_lixeira_quando_o_windows_apagaria_de_vez_o_item_e_pulado() {
+        use super::reg_teste::{ligar, Cenario};
+        if std::env::var_os("GITHUB_ACTIONS").is_none() {
+            eprintln!("fora da CI: pulado (mexeria numa preferência do Windows)");
+            return;
+        }
+        let mut recusados = 0;
+        for cenario in Cenario::TODOS {
+            let tmp = tempfile::tempdir().unwrap();
+            let arquivo = tmp.path().join("so_do_teste.bin");
+            let mut dados = conteudo_unico().into_bytes();
+            dados.resize(cenario.tamanho_do_arquivo(), b'x');
+            fs::write(&arquivo, &dados).unwrap();
 
-    const CHAVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket";
+            let resultado = {
+                let _liga = ligar(cenario, tmp.path());
+                LixeiraReal.enviar_e_dizer_onde(&arquivo)
+            };
+            match resultado {
+                Err(_) => {
+                    recusados += 1;
+                    eprintln!("CASO {cenario:?}: o Windows não reciclou; o motor recusou");
+                    assert_eq!(fs::read(&arquivo).unwrap(), dados, "o arquivo ficou");
+                }
+                Ok(onde) => {
+                    eprintln!("CASO {cenario:?}: o Windows reciclou mesmo assim; aqui: {onde:?}");
+                    assert!(esta_na_lixeira(&onde));
+                    assert_eq!(fs::read(&onde).unwrap(), dados);
+                }
+            }
+            // Em nenhum caso o arquivo some sem ir para a Lixeira.
+        }
+        eprintln!(
+            "RESUMO: {recusados} de {} cenários recusados",
+            Cenario::TODOS.len()
+        );
+    }
+}
 
-    impl ApagarDeUmaVez {
-        fn ligar() -> Option<Self> {
-            use winreg::enums::HKEY_CURRENT_USER;
-            use winreg::RegKey;
-            let (k, _) = RegKey::predef(HKEY_CURRENT_USER)
-                .create_subkey(CHAVE)
-                .ok()?;
-            let antes = k.get_value::<u32, _>("NukeOnDelete").ok();
-            k.set_value("NukeOnDelete", &1u32).ok()?;
-            Some(Self(antes))
+/// Preferências da Lixeira no registro do usuário atual, para provar o caso
+/// "o Windows não recicla". Só é usado na CI (máquina descartável) e sempre
+/// devolve o valor antigo no fim.
+#[cfg(all(test, windows))]
+mod reg_teste {
+    use std::path::Path;
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+
+    const BASE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket";
+
+    #[derive(Debug, Clone, Copy)]
+    pub(super) enum Cenario {
+        /// "Não mover para a Lixeira" para todos os discos.
+        NukeGlobal,
+        /// O mesmo, só no volume onde está o arquivo.
+        NukeNoVolume,
+        /// Lixeira do volume com 1 MB e arquivo de 3 MB (maior que ela).
+        MaiorQueALixeira,
+    }
+
+    impl Cenario {
+        pub(super) const TODOS: [Cenario; 3] = [
+            Cenario::NukeGlobal,
+            Cenario::NukeNoVolume,
+            Cenario::MaiorQueALixeira,
+        ];
+
+        pub(super) fn tamanho_do_arquivo(self) -> usize {
+            match self {
+                Cenario::MaiorQueALixeira => 3 * 1024 * 1024,
+                _ => 64,
+            }
         }
     }
 
-    impl Drop for ApagarDeUmaVez {
+    /// Valor antigo de uma chave, devolvido ao largar.
+    pub(super) struct Guarda(Vec<(String, &'static str, Option<u32>)>);
+
+    impl Drop for Guarda {
         fn drop(&mut self) {
-            use winreg::enums::HKEY_CURRENT_USER;
-            use winreg::RegKey;
-            if let Ok((k, _)) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(CHAVE) {
-                match self.0 {
-                    Some(v) => {
-                        let _ = k.set_value("NukeOnDelete", &v);
-                    }
-                    None => {
-                        let _ = k.delete_value("NukeOnDelete");
+            for (chave, nome, antes) in self.0.drain(..).rev() {
+                if let Ok((k, _)) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(&chave) {
+                    match antes {
+                        Some(v) => {
+                            let _ = k.set_value(nome, &v);
+                        }
+                        None => {
+                            let _ = k.delete_value(nome);
+                        }
                     }
                 }
             }
         }
     }
 
-    #[test]
-    #[ignore = "usa a Lixeira de verdade e só roda na CI"]
-    fn real_lixeira_quando_o_windows_apagaria_de_vez_o_item_e_pulado() {
-        if std::env::var_os("GITHUB_ACTIONS").is_none() {
-            eprintln!("fora da CI: pulado (mexeria numa preferência do Windows)");
-            return;
-        }
-        let tmp = tempfile::tempdir().unwrap();
-        let arquivo = tmp.path().join("so_do_teste.txt");
-        let texto = conteudo_unico();
-        fs::write(&arquivo, &texto).unwrap();
+    /// `{GUID}` do volume onde fica `p`, pelo `mountvol` do Windows.
+    fn guid_do_volume(p: &Path) -> Option<String> {
+        let s = p.to_string_lossy();
+        let raiz = format!("{}\\", s.get(..2)?);
+        let saida = std::process::Command::new("mountvol")
+            .arg(&raiz)
+            .arg("/L")
+            .output()
+            .ok()?;
+        let texto = String::from_utf8_lossy(&saida.stdout).to_string();
+        let ini = texto.find('{')?;
+        let fim = texto[ini..].find('}')? + ini;
+        Some(texto[ini..=fim].to_string())
+    }
 
-        let resultado = {
-            let _liga = ApagarDeUmaVez::ligar().expect("não consegui ligar a preferência");
-            LixeiraReal.enviar_e_dizer_onde(&arquivo)
-        };
-        match resultado {
-            Err(_) => {
-                eprintln!("CASO: o Windows quis apagar de vez; o motor recusou");
-                assert_eq!(
-                    fs::read_to_string(&arquivo).unwrap(),
-                    texto,
-                    "o arquivo ficou"
-                );
-            }
-            Ok(onde) => {
-                eprintln!("CASO: o Windows reciclou mesmo assim; aqui: {onde:?}");
-                assert!(esta_na_lixeira(&onde));
-                assert_eq!(fs::read_to_string(&onde).unwrap(), texto);
+    fn pôr(guarda: &mut Guarda, chave: &str, nome: &'static str, valor: u32) {
+        let (k, _) = RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey(chave)
+            .expect("não consegui abrir a chave da Lixeira");
+        let antes = k.get_value::<u32, _>(nome).ok();
+        k.set_value(nome, &valor).expect("não consegui gravar");
+        guarda.0.push((chave.to_string(), nome, antes));
+    }
+
+    pub(super) fn ligar(c: Cenario, onde_fica_o_arquivo: &Path) -> Guarda {
+        let mut g = Guarda(Vec::new());
+        match c {
+            Cenario::NukeGlobal => pôr(&mut g, BASE, "NukeOnDelete", 1),
+            Cenario::NukeNoVolume | Cenario::MaiorQueALixeira => {
+                let guid = guid_do_volume(onde_fica_o_arquivo)
+                    .expect("não achei o GUID do volume (mountvol)");
+                eprintln!("volume do teste: GUID achado");
+                let chave = format!(r"{BASE}\Volume\{guid}");
+                if matches!(c, Cenario::NukeNoVolume) {
+                    pôr(&mut g, &chave, "NukeOnDelete", 1);
+                } else {
+                    pôr(&mut g, &chave, "MaxCapacity", 1);
+                }
             }
         }
-        // Em nenhum caso o arquivo some sem ir para a Lixeira.
+        g
     }
 }
 
