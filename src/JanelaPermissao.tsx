@@ -1,6 +1,6 @@
 // Janela do app que explica o pedido de permissão antes de o Windows abrir a dele.
 // Nada é chamado antes de "Continuar"; Voltar e Esc só fecham a janela.
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icone } from "./arte";
 import type { PreviaLimpeza } from "./contrato";
 import { formatarBytes } from "./formato";
@@ -47,15 +47,17 @@ export function JanelaPermissao({
   continuar.current = onContinuar;
   const umClique = useRef(umaVez(() => continuar.current()));
 
+  // Lido no primeiro desenho, quando o foco ainda está no botão que abriu a janela.
+  const [quemAbriu] = useState(() => (typeof document === "undefined" ? null : document.activeElement));
+
   useEffect(() => {
-    const quemAbriu = document.activeElement;
     janela.current?.showModal();
     voltar.current?.focus();
     return () => {
       janela.current?.close();
       if (quemAbriu instanceof HTMLElement) quemAbriu.focus();
     };
-  }, []);
+  }, [quemAbriu]);
 
   return (
     <dialog
