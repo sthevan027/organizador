@@ -483,3 +483,93 @@ fn duas_gravacoes_ao_mesmo_tempo_nao_corrompem_nem_deixam_provisorio() {
         .collect();
     assert!(sobras.is_empty(), "sobrou provisório: {sobras:?}");
 }
+
+// ---------------------------------------------------------------------------
+// Criar o aviso sem deixar sobra (ressalva A da tarefa 7)
+// ---------------------------------------------------------------------------
+
+/// Passos de mentira: registram o que foi feito e falham onde o teste mandar.
+#[derive(Default)]
+struct PassosDeTeste {
+    tarefa: std::cell::Cell<bool>,
+    chaves: std::cell::Cell<bool>,
+    falha_chaves: bool,
+    falha_tarefa: bool,
+}
+
+impl PassosDoAgendamento for PassosDeTeste {
+    fn tarefa_existe(&self) -> bool {
+        self.tarefa.get()
+    }
+    fn gravar_tarefa(&self) -> Result<(), Falhou> {
+        if self.falha_tarefa {
+            return Err(Falhou);
+        }
+        self.tarefa.set(true);
+        Ok(())
+    }
+    fn registrar_notificacao(&self) -> Result<(), Falhou> {
+        self.chaves.set(true);
+        if self.falha_chaves {
+            Err(Falhou)
+        } else {
+            Ok(())
+        }
+    }
+    fn esquecer_notificacao(&self) -> Result<(), Falhou> {
+        self.chaves.set(false);
+        Ok(())
+    }
+}
+
+#[test]
+fn criar_com_tudo_certo_deixa_tarefa_e_chaves() {
+    let p = PassosDeTeste::default();
+    assert_eq!(criar_com_desfazer(&p), Ok(()));
+    assert!(p.tarefa.get() && p.chaves.get());
+}
+
+#[test]
+fn chaves_falham_nao_deixa_tarefa_orfa_nem_chaves_pela_metade() {
+    let p = PassosDeTeste {
+        falha_chaves: true,
+        ..Default::default()
+    };
+    assert_eq!(criar_com_desfazer(&p), Err(Falhou));
+    assert!(!p.tarefa.get(), "a tarefa não pode ficar órfã");
+    assert!(!p.chaves.get(), "as chaves pela metade foram desfeitas");
+}
+
+#[test]
+fn tarefa_falha_depois_das_chaves_desfaz_as_chaves_novas() {
+    let p = PassosDeTeste {
+        falha_tarefa: true,
+        ..Default::default()
+    };
+    assert_eq!(criar_com_desfazer(&p), Err(Falhou));
+    assert!(!p.tarefa.get());
+    assert!(!p.chaves.get());
+}
+
+#[test]
+fn atualizar_com_falha_mantem_a_tarefa_e_as_chaves_de_antes() {
+    let p = PassosDeTeste {
+        falha_chaves: true,
+        ..Default::default()
+    };
+    p.tarefa.set(true);
+    assert_eq!(criar_com_desfazer(&p), Err(Falhou));
+    assert!(p.tarefa.get(), "a tarefa anterior continua como estava");
+}
+
+#[test]
+fn servico_com_falha_devolve_agendamento_falhou_e_guarda_a_config_antiga() {
+    // O serviço só grava a configuração depois que o agendador deu certo.
+    let pasta = tempfile::tempdir().unwrap();
+    let ag = Arc::new(AgendadorEmMemoria::default());
+    ag.recusa.store(true, Ordering::Relaxed);
+    let s = Servico::novo(Armazem::novo(pasta.path().to_path_buf()), ag);
+    let e = s.aplicar(config(true)).unwrap_err();
+    assert_eq!(e.codigo, CodigoErro::AgendamentoFalhou);
+    assert!(!s.estado().config.ligado, "a config antiga ficou");
+}

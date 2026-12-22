@@ -92,6 +92,38 @@ pub trait Agendador: Send + Sync {
     fn existe(&self) -> bool;
 }
 
+/// Os passos de criar o aviso no Windows, separados para o desfazer ser testável.
+pub trait PassosDoAgendamento {
+    /// A tarefa já existe agora?
+    fn tarefa_existe(&self) -> bool;
+    /// Cria ou atualiza a tarefa. Se falhar, não deixa tarefa nova.
+    fn gravar_tarefa(&self) -> Result<(), Falhou>;
+    fn registrar_notificacao(&self) -> Result<(), Falhou>;
+    fn esquecer_notificacao(&self) -> Result<(), Falhou>;
+}
+
+/// Cria o aviso sem deixar sobra se algo falhar. Primeiro a notificação (as
+/// chaves do usuário, que são idempotentes), depois a tarefa. Assim, se a
+/// notificação falhar, a tarefa nem é tocada e a anterior continua como estava;
+/// se a tarefa falhar e não havia uma antes, as chaves recém-criadas são
+/// desfeitas (nada fica órfão). Se havia uma tarefa antes, ela segue como estava.
+pub fn criar_com_desfazer(passos: &dyn PassosDoAgendamento) -> Result<(), Falhou> {
+    let existia = passos.tarefa_existe();
+    if passos.registrar_notificacao().is_err() {
+        if !existia {
+            let _ = passos.esquecer_notificacao();
+        }
+        return Err(Falhou);
+    }
+    if passos.gravar_tarefa().is_err() {
+        if !existia {
+            let _ = passos.esquecer_notificacao();
+        }
+        return Err(Falhou);
+    }
+    Ok(())
+}
+
 pub trait Notificador: Send + Sync {
     /// Mostra "há X para revisar". Clicar abre o app na análise.
     fn avisar(&self, bytes: u64) -> Result<(), Falhou>;

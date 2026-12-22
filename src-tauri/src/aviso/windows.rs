@@ -10,7 +10,10 @@
 //!
 //! Nada de `Run` do Registro nem pasta Inicializar.
 
-use super::{Agendador, Falhou, Notificador, ARG_ABRIR_ANALISE, ARG_SO_ANALISAR, NOME_TAREFA};
+use super::{
+    criar_com_desfazer, Agendador, Falhou, Notificador, PassosDoAgendamento, ARG_ABRIR_ANALISE,
+    ARG_SO_ANALISAR, NOME_TAREFA,
+};
 use crate::contrato::{ConfigAvisoSemanal, DiaSemana};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
@@ -186,8 +189,9 @@ impl AgendadorWindows {
     }
 }
 
-impl Agendador for AgendadorWindows {
-    fn criar(&self, config: &ConfigAvisoSemanal) -> Result<(), Falhou> {
+impl AgendadorWindows {
+    /// Escreve o XML da tarefa e pede ao Agendador para criá-la (ou atualizá-la).
+    fn gravar_tarefa_xml(&self, config: &ConfigAvisoSemanal) -> Result<(), Falhou> {
         let usuario = match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
             (Ok(d), Ok(u)) if !d.is_empty() && !u.is_empty() => Some(format!("{d}\\{u}")),
             _ => None,
@@ -211,10 +215,35 @@ impl Agendador for AgendadorWindows {
             .status();
         let _ = std::fs::remove_file(&arquivo);
         match saida {
-            Ok(s) if s.success() => {}
-            _ => return Err(Falhou),
+            Ok(s) if s.success() => Ok(()),
+            _ => Err(Falhou),
         }
-        self.registrar_notificacao()
+    }
+}
+
+struct Passos<'a> {
+    ag: &'a AgendadorWindows,
+    config: &'a ConfigAvisoSemanal,
+}
+
+impl PassosDoAgendamento for Passos<'_> {
+    fn tarefa_existe(&self) -> bool {
+        self.ag.existe()
+    }
+    fn gravar_tarefa(&self) -> Result<(), Falhou> {
+        self.ag.gravar_tarefa_xml(self.config)
+    }
+    fn registrar_notificacao(&self) -> Result<(), Falhou> {
+        self.ag.registrar_notificacao()
+    }
+    fn esquecer_notificacao(&self) -> Result<(), Falhou> {
+        self.ag.esquecer_notificacao()
+    }
+}
+
+impl Agendador for AgendadorWindows {
+    fn criar(&self, config: &ConfigAvisoSemanal) -> Result<(), Falhou> {
+        criar_com_desfazer(&Passos { ag: self, config })
     }
 
     fn remover(&self) -> Result<(), Falhou> {
