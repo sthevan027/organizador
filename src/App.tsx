@@ -12,6 +12,7 @@ import {
 import { nomeDaUnidade } from "./selecao";
 import { AnaliseVazia, Analisando, ErroTela } from "./telas/Analisando";
 import { AvisoSemanal } from "./telas/Aviso";
+import type { EstadoReligar } from "./telas/Hibernacao";
 import { Caixa } from "./telas/comum";
 import { Confirmacao } from "./telas/Confirmacao";
 import { Historico } from "./telas/Historico";
@@ -40,6 +41,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     carregandoMais: boolean;
     erro: CodigoErro | null;
   }>({ limpezas: null, pagina: 0, totalPaginas: 0, local: null, carregandoMais: false, erro: null });
+  const [religar, setReligar] = useState<EstadoReligar>({ t: "parado" });
   const [avisoTela, setAvisoTela] = useState<{
     estado: EstadoAvisoSemanal | null;
     erro: CodigoErro | null;
@@ -152,6 +154,16 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     } catch (e) {
       if (meu !== pedidoAviso.current) return;
       setAvisoTela((a) => ({ ...a, erro: comoErroContrato(e).codigo }));
+    }
+  }
+
+  async function religarHibernacao() {
+    setReligar({ t: "esperando" });
+    try {
+      await motor.religarHibernacao();
+      setReligar({ t: "ok" });
+    } catch (e) {
+      setReligar({ t: "erro", codigo: comoErroContrato(e).codigo });
     }
   }
 
@@ -297,6 +309,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
           foraDaLimpeza={tela.foraDaLimpeza}
           onAnalisarDeNovo={() => void controle.analisar()}
           onHistorico={() => void abrirHistorico()}
+          religar={{ estado: religar, onReligar: () => void religarHibernacao() }}
         />
       );
       break;
@@ -323,6 +336,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
           onSalvar={(c) => void salvarAviso(c)}
           onTentarDeNovo={() => void abrirAviso()}
           onVoltar={irInicio}
+          religar={{ estado: religar, onReligar: () => void religarHibernacao() }}
         />
       );
       break;

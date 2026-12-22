@@ -7,6 +7,9 @@ import { Analisando, AnaliseVazia, ErroTela } from "./telas/Analisando";
 import { Confirmacao } from "./telas/Confirmacao";
 import { Lista } from "./telas/Lista";
 import { Historico } from "./telas/Historico";
+import { ReligarHibernacao } from "./telas/Hibernacao";
+import { AvisoSemanal } from "./telas/Aviso";
+import { AVISO_POR_CODIGO } from "./textos";
 import { Limpando, ResultadoTela } from "./telas/Limpeza";
 
 const nada = () => {};
@@ -282,5 +285,69 @@ describe("apagado sem Lixeira e item grande demais", () => {
     );
     expect(html.match(/sem passar pela Lixeira/g)?.length).toBe(1);
     expect(html).toContain("2 itens foram apagados");
+  });
+});
+
+describe("tarefa 8: hibernação e passos com administrador", () => {
+  const html = (e: Parameters<typeof ReligarHibernacao>[0]["estado"]) =>
+    renderToStaticMarkup(<ReligarHibernacao estado={e} onReligar={nada} />);
+
+  it("avisa antes que o Windows vai pedir permissão", () => {
+    const h = html({ t: "parado" });
+    expect(h).toContain("O Windows vai pedir sua permissão");
+    expect(h).toContain("Religar hibernação");
+    expect(h).not.toContain("disabled");
+  });
+
+  it("mostra a espera e trava o botão", () => {
+    const h = html({ t: "esperando" });
+    expect(h).toContain("Esperando a permissão do Windows…");
+    expect(h).toContain("disabled");
+  });
+
+  it("sucesso, permissão negada e operação em andamento", () => {
+    expect(html({ t: "ok" })).toContain("Hibernação ligada de novo.");
+    const negado = html({ t: "erro", codigo: "admin_negado" });
+    expect(negado).toContain("Você não deu permissão ao Windows.");
+    expect(negado).toContain("Nada mudou.");
+    expect(html({ t: "erro", codigo: "ja_existe_operacao_em_andamento" })).toContain(
+      "Já tem uma análise ou limpeza em andamento.",
+    );
+  });
+
+  it("resultado só oferece religar se a hibernação foi apagada; Ajustes sempre", async () => {
+    const { resultado } = await limpar("normal");
+    const religar = { estado: { t: "parado" } as const, onReligar: nada };
+    const sem = renderToStaticMarkup(<ResultadoTela resultado={resultado} onAnalisarDeNovo={nada} onHistorico={nada} religar={religar} />);
+    expect(sem).not.toContain("Religar hibernação");
+    const base = resultado.apagados[0];
+    const r: ResultadoLimpeza = { ...resultado, apagados: [{ ...base, codigo: "hibernacao", nome: "Hibernação" }] };
+    const com = renderToStaticMarkup(<ResultadoTela resultado={r} onAnalisarDeNovo={nada} onHistorico={nada} religar={religar} />);
+    expect(com).toContain("Religar hibernação");
+    const ajustes = renderToStaticMarkup(
+      <AvisoSemanal estado={null} erro={null} salvando={false} onSalvar={nada} onVoltar={nada} religar={religar} />,
+    );
+    expect(ajustes).toContain("Religar hibernação");
+  });
+
+  it("textos de hibernação e componentes do Windows", () => {
+    expect(AVISO_POR_CODIGO.hibernacao).toContain("desliga a hibernação e a inicialização rápida");
+    expect(AVISO_POR_CODIGO.hibernacao).toContain("botão Religar hibernação");
+    expect(AVISO_POR_CODIGO.hibernacao).not.toContain("configurações do Windows");
+    expect(AVISO_POR_CODIGO.componentes_windows).toContain("Pode demorar bastante e não tem volta.");
+  });
+
+  it("cancelar durante passo com administrador diz que vale para depois do passo", () => {
+    const prog = (item: string) => ({
+      operacao_id: "l1", estado: "em_andamento" as const, item_atual: item, itens_concluidos: 0, itens_total: 2,
+      bytes_liberados: 0, bytes_enviados_lixeira: 0, erro: null,
+    });
+    const props = { nomeAtual: "x", confirmandoCancelar: false, onCancelar: nada, onConfirmarCancelar: nada, onDesistirCancelar: nada };
+    const admin = renderToStaticMarkup(<Limpando {...props} progresso={prog("hibernacao")} />);
+    expect(admin).toContain("não para no meio");
+    expect(admin).toContain("Cancelar depois deste passo");
+    const comum = renderToStaticMarkup(<Limpando {...props} progresso={prog("temporarios_usuario")} />);
+    expect(comum).not.toContain("não para no meio");
+    expect(comum).toContain("Cancelar limpeza");
   });
 });

@@ -124,10 +124,16 @@ export const TEXTO_DESTINO: Record<Destino, { selo: string; longo: string }> = {
 /** Avisos próprios de itens que pedem mais cuidado (pelo código fixo do motor). */
 export const AVISO_POR_CODIGO: Record<string, string> = {
   hibernacao:
-    "Apagar o arquivo de hibernação desliga a hibernação e a inicialização rápida. Para ligar de novo, use as configurações do Windows.",
+    "Apagar o arquivo de hibernação desliga a hibernação e a inicialização rápida. Dá para ligar de novo aqui no app, no botão Religar hibernação.",
   componentes_windows:
-    "Usa a ferramenta oficial do Windows. Pode demorar e não tem desfazer.",
+    "Usa a ferramenta oficial do Windows. Pode demorar bastante e não tem volta.",
 };
+
+/** Passos que usam o ajudante do Windows com permissão de administrador: não param no meio. */
+export const ITENS_COM_AJUDANTE: readonly string[] = ["hibernacao", "componentes_windows"];
+
+export const TEXTO_PASSO_COM_ADMIN =
+  "Este passo usa a permissão do Windows e não para no meio. Cancelar vale para depois deste passo.";
 
 /** Nome amigável do passo da análise (o motor manda só o código). */
 const NOME_ETAPA: Record<string, string> = {

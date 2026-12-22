@@ -2,8 +2,9 @@
 import type { CodigoErro, ProgressoLimpeza, ResultadoLimpeza } from "../contrato";
 import type { ForaDaLimpeza } from "../controle";
 import { contar, formatarBytes } from "../formato";
-import { TEXTO_APAGADO_SEM_LIXEIRA, TEXTO_PULO, textoErro } from "../textos";
+import { ITENS_COM_AJUDANTE, TEXTO_APAGADO_SEM_LIXEIRA, TEXTO_PASSO_COM_ADMIN, TEXTO_PULO, textoErro } from "../textos";
 import { Barra, Caixa, Selo } from "./comum";
+import { ReligarHibernacao, type EstadoReligar } from "./Hibernacao";
 
 export interface LimpandoProps {
   progresso: ProgressoLimpeza | null;
@@ -22,6 +23,7 @@ export interface LimpandoProps {
 
 export function Limpando(p: LimpandoProps) {
   const parando = p.cancelando === true || p.progresso?.estado === "cancelando";
+  const passoComAdmin = p.progresso?.item_atual != null && ITENS_COM_AJUDANTE.includes(p.progresso.item_atual);
   return (
     <section aria-labelledby="titulo-limpando" className="tela">
       <h1 id="titulo-limpando" tabIndex={-1}>
@@ -37,6 +39,11 @@ export function Limpando(p: LimpandoProps) {
         <p>Liberado até agora: {formatarBytes(p.progresso?.bytes_liberados ?? 0)}</p>
         <p>Enviado para a Lixeira até agora: {formatarBytes(p.progresso?.bytes_enviados_lixeira ?? 0)}</p>
       </div>
+      {passoComAdmin ? (
+        <Caixa tipo="info" papel="note">
+          {TEXTO_PASSO_COM_ADMIN}
+        </Caixa>
+      ) : null}
       {p.erroCancelar && !parando ? (
         <Caixa tipo="erro" papel="alert">
           Não deu para parar a limpeza. Ela continua. {textoErro(p.erroCancelar)}
@@ -55,7 +62,7 @@ export function Limpando(p: LimpandoProps) {
       ) : (
         <p>
           <button type="button" onClick={p.onCancelar}>
-            Cancelar limpeza
+            {passoComAdmin ? "Cancelar depois deste passo" : "Cancelar limpeza"}
           </button>
         </p>
       )}
@@ -69,9 +76,11 @@ export interface ResultadoProps {
   foraDaLimpeza?: readonly ForaDaLimpeza[];
   onAnalisarDeNovo(): void;
   onHistorico(): void;
+  /** Só passa quando o app sabe religar; o botão aparece se a hibernação foi apagada nesta limpeza. */
+  religar?: { estado: EstadoReligar; onReligar(): void };
 }
 
-export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNovo, onHistorico }: ResultadoProps) {
+export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNovo, onHistorico, religar }: ResultadoProps) {
   const cancelada = r.estado === "cancelada";
   const falhou = r.estado === "falhou";
   const codigosPulados = new Set(r.pulados.map((x) => x.codigo));
@@ -143,6 +152,14 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
               </li>
             ))}
           </ul>
+        </>
+      ) : null}
+
+      {religar && r.apagados.some((a) => a.codigo === "hibernacao") ? (
+        <>
+          <h2>Hibernação</h2>
+          <p>A hibernação e a inicialização rápida ficaram desligadas.</p>
+          <ReligarHibernacao estado={religar.estado} onReligar={religar.onReligar} />
         </>
       ) : null}
 

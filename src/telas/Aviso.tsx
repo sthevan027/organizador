@@ -4,6 +4,7 @@ import type { CodigoErro, ConfigAvisoSemanal, DiaSemana, EstadoAvisoSemanal } fr
 import { formatarBytes, formatarDiaHora, duasCasas } from "../formato";
 import { DIAS_NA_ORDEM, NOME_DIA, textoErro } from "../textos";
 import { Caixa } from "./comum";
+import { ReligarHibernacao, type EstadoReligar } from "./Hibernacao";
 
 export interface AvisoProps {
   /** `null` enquanto lê. */
@@ -14,6 +15,7 @@ export interface AvisoProps {
   /** Lê a configuração de novo (quando a leitura falhou). */
   onTentarDeNovo?: () => void;
   onVoltar(): void;
+  religar?: { estado: EstadoReligar; onReligar(): void };
 }
 
 /** Minutos oferecidos; se a configuração atual usa outro, ele aparece também. */
@@ -22,7 +24,7 @@ function minutosOferecidos(atual: number): number[] {
   return base.includes(atual) ? base : [...base, atual].sort((a, b) => a - b);
 }
 
-export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo, onVoltar }: AvisoProps) {
+export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo, onVoltar, religar }: AvisoProps) {
   const [ligado, setLigado] = useState(estado?.config.ligado ?? false);
   const [dia, setDia] = useState<DiaSemana>(estado?.config.dia ?? "domingo");
   const [hora, setHora] = useState(estado?.config.hora ?? 18);
@@ -121,6 +123,14 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo,
           </button>
         </p>
       </form>
+
+      {religar ? (
+        <>
+          <h2>Hibernação</h2>
+          <p>Se você apagou o arquivo de hibernação antes, dá para ligar de novo aqui.</p>
+          <ReligarHibernacao estado={religar.estado} onReligar={religar.onReligar} />
+        </>
+      ) : null}
 
       {estado ? (
         <ul className="lista-simples">
