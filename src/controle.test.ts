@@ -621,6 +621,64 @@ describe("operação em andamento", () => {
     expect(m.tela()).toBe("analisando");
   });
 
+  it("aberto pelo aviso: vai direto para a análise, sem confirmar nem marcar nada", async () => {
+    let chamadas = 0;
+    let limpou = 0;
+    const m = await montar({
+      abertoPeloAviso: async () => {
+        chamadas++;
+        return true;
+      },
+      operacaoAtual: async () => null,
+      limpar: async () => {
+        limpou++;
+        return { limpeza_id: "x" };
+      },
+    });
+    await m.c.retomar();
+    await tick();
+    expect(chamadas).toBe(1);
+    expect(["analisando", "lista"]).toContain(m.tela());
+    expect(m.c.lerEstado().marcados.size).toBe(0);
+    expect(limpou).toBe(0);
+  });
+
+  it("aberto pelo aviso com limpeza rodando: fica na tela da limpeza", async () => {
+    const m = await montar({
+      abertoPeloAviso: async () => true,
+      operacaoAtual: async () => ({ operacao_id: "l7", tipo: "limpeza", estado: "em_andamento", analise_id: "a" }),
+    });
+    await m.c.retomar();
+    expect(m.tela()).toBe("limpando");
+  });
+
+  it("abertura normal, ou erro ao ler o aviso, não vai para a análise", async () => {
+    const normal = await montar({ abertoPeloAviso: async () => false, operacaoAtual: async () => null });
+    await normal.c.retomar();
+    expect(normal.tela()).toBe("inicio");
+    const quebrado = await montar({
+      abertoPeloAviso: async () => {
+        throw erro("interno");
+      },
+      operacaoAtual: async () => null,
+    });
+    await quebrado.c.retomar();
+    expect(quebrado.tela()).toBe("inicio");
+  });
+
+  it("evento do aviso com o app aberto: início vai para a análise; lista já aberta não muda", async () => {
+    const m = await montar({ operacaoAtual: async () => null });
+    m.c.abertoPeloAviso();
+    await tick();
+    expect(m.tela()).toBe("analisando");
+    m.emitirAnalise(progAnalise(m.analise.analise_id, "concluida"));
+    await tick();
+    expect(m.tela()).toBe("lista");
+    m.c.abertoPeloAviso();
+    await tick();
+    expect(m.tela()).toBe("lista");
+  });
+
   it("erro ao perguntar a operação atual deixa o início como está", async () => {
     const m = await montar({
       operacaoAtual: async () => {
