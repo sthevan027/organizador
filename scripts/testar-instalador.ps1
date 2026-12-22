@@ -142,3 +142,5 @@ switch ($Passo) {
 
 if ($erros.Count -gt 0) { Write-Host "$($erros.Count) problema(s)."; exit 1 }
 Write-Host "OK: $Passo"
+# O ultimo "schtasks /Query" de proposito sai com 1 (a tarefa nao existe mais): nao deixa isso virar o codigo do passo.
+exit 0
