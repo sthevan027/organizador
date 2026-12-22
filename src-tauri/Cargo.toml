@@ -1,6 +1,6 @@
 [package]
 name = "organizador"
-version = "0.9.0-beta.1"
+version = "2.0.0-beta.1"
 description = "Limpeza profunda do Windows: analisa, mostra o que está parado e só apaga o que você aprovar"
 authors = ["Sthevan Santos"]
 edition = "2021"

@@ -3,12 +3,13 @@
 Limpeza profunda do Windows 10/11: o app **analisa** o computador, mostra o que está
 parado ou ocupando espaço à toa e **só apaga o que você aprovar**.
 
-> **Versão de teste (0.9.0-beta.1).** O instalador ainda não foi publicado.
+> **Versão de teste (2.0.0-beta.1).** O instalador ainda não foi publicado.
 > Ele sai como arquivo de teste do CI, e quem decide publicar é o dono do projeto.
 
 ## O que o app faz
 
-- Analisa sem apagar nada: temporários do usuário, cache de navegadores (Chrome,
+- Analisa sem apagar nada: temporários do usuário, relatórios de erro do Windows,
+  cache de navegadores (Chrome,
   Edge, Firefox), cache de ferramentas de desenvolvimento (npm, Yarn, pip, NuGet,
   Cargo), Lixeira, downloads antigos, restos de programas, pastas de compilação,
   arquivo de hibernação, temporários do Windows, componentes antigos do Windows e
@@ -23,9 +24,19 @@ parado ou ocupando espaço à toa e **só apaga o que você aprovar**.
 
 - **Nada sem confirmação.** Analisar só lê. Limpar só acontece depois da sua
   confirmação, e só nos itens que você marcou.
-- **Tudo que dá vai para a Lixeira**, para você poder desfazer. Só o que não tem
-  como ir para a Lixeira (por exemplo, a própria Lixeira esvaziada ou temporários
-  do sistema) é apagado de vez, e o item avisa isso antes.
+- **Nem tudo vai para a Lixeira, e a tela avisa antes de você confirmar.** Cada
+  item mostra o destino (Lixeira ou apagado de vez), e a prévia soma os dois.
+  - **Vão para a Lixeira (dá para desfazer):** só os **downloads antigos** e os
+    **possíveis restos de programas**.
+  - **São apagados de vez (sem volta):** arquivos temporários, relatórios de erro,
+    cache do Chrome, Edge e Firefox, cache do npm, Yarn, pip, NuGet e Cargo, pastas
+    de compilação, `node_modules` de projetos parados, a própria Lixeira esvaziada,
+    a hibernação (o arquivo é apagado), temporários do Windows e componentes antigos
+    do Windows. Os dois últimos usam a ferramenta do Windows ou a permissão de
+    administrador.
+  - Item grande demais para a Lixeira (mais de 90% da capacidade dela, ou capacidade
+    que não deu para ler) **não é enviado**: o app o deixa onde está e avisa, em vez
+    de deixar o Windows apagar de vez. Se a Lixeira recusar um item, ele também fica.
 - **Não usa administrador no dia a dia.** O app roda como usuário comum. O
   administrador é pedido (com a janela de permissão do Windows) só em **3 itens**:
   temporários do Windows (`Windows\Temp`, só arquivos com mais de 7 dias),
@@ -60,6 +71,12 @@ instalados" e o **aviso semanal** (tarefa do Agendador e chaves do seu usuário)
 (`%APPDATA%\com.sthevandev.organizador` e `%LOCALAPPDATA%\com.sthevandev.organizador`)
 e uma chave de instalação do Windows. Para apagar tudo, marque a caixa de **apagar os dados do
 aplicativo** no desinstalador (ou use `/S /DELETEAPPDATA` na linha de comando).
+
+**Reinstalar ou atualizar à mão desliga o aviso semanal.** Ao rodar o instalador de
+novo e escolher "desinstalar antes de instalar" (a opção padrão), o Windows executa o
+desinstalador sem avisar que é uma atualização, e ele remove o aviso. O app continua
+instalado, mas o aviso fica desligado: **ligue de novo na tela "Aviso semanal" do app**.
+Isso não acontece quando o instalador é chamado com `/UPDATE`.
 
 Se o desinstalador for aberto por **outro** usuário administrador (você digita a
 senha de outra conta na janela de permissão), o aviso semanal do usuário original
