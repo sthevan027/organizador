@@ -6,6 +6,7 @@ import { marcarGrupoSeguro } from "./selecao";
 import { Analisando, AnaliseVazia, ErroTela } from "./telas/Analisando";
 import { Confirmacao } from "./telas/Confirmacao";
 import { Lista } from "./telas/Lista";
+import { Historico } from "./telas/Historico";
 import { Limpando, ResultadoTela } from "./telas/Limpeza";
 
 const nada = () => {};
@@ -234,5 +235,52 @@ describe("confirmação: prazo, uso único e códigos novos", () => {
     const html = renderToStaticMarkup(<ResultadoTela resultado={r} onAnalisarDeNovo={nada} onHistorico={nada} />);
     expect(html).toContain("Já não estava mais lá: nada a fazer.");
     expect(html).toContain("O Windows não aceitou mandar para a Lixeira. O item ficou onde estava.");
+  });
+});
+
+describe("apagado sem Lixeira e item grande demais", () => {
+  it("nao_cabe_na_lixeira aparece como pulo, com o texto combinado", async () => {
+    const { resultado } = await limpar("normal");
+    const r: ResultadoLimpeza = {
+      ...resultado,
+      pulados: [
+        { codigo: "grande", nome: "Item grande", motivo: "nao_cabe_na_lixeira", item_pai: null, arquivos_pulados: 1, bytes_nao_apagados: 10 },
+      ],
+    };
+    const html = renderToStaticMarkup(<ResultadoTela resultado={r} onAnalisarDeNovo={nada} onHistorico={nada} />);
+    expect(html).toContain("Grande demais para a Lixeira. Não apagamos para não perder o item. Ele ficou onde estava.");
+  });
+
+  it("apagado sem Lixeira vai para seção própria, com aviso, fora da lista de apagados", async () => {
+    const { resultado } = await limpar("normal");
+    const base = resultado.apagados[0];
+    const r: ResultadoLimpeza = {
+      ...resultado,
+      apagados: [{ ...base, codigo: "sumiu", nome: "Item sumido", destino: "definitivo", sem_lixeira: true, bytes_enviados_lixeira: 0, bytes_liberados: 5 }],
+    };
+    const html = renderToStaticMarkup(<ResultadoTela resultado={r} onAnalisarDeNovo={nada} onHistorico={nada} />);
+    expect(html).toContain("Apagados sem passar pela Lixeira (1)");
+    expect(html).toContain("O Windows apagou este item sem passar pela Lixeira. Não dá para recuperar pela Lixeira.");
+    expect(html).toContain("caixa-atencao");
+    expect(html).toContain("Apagados (0)");
+    expect(html).toContain("Nada foi apagado.");
+  });
+
+  it("sem item sem Lixeira a seção não aparece", async () => {
+    const { resultado } = await limpar("normal");
+    const html = renderToStaticMarkup(<ResultadoTela resultado={resultado} onAnalisarDeNovo={nada} onHistorico={nada} />);
+    expect(html).not.toContain("sem passar pela Lixeira");
+  });
+
+  it("histórico mantém o aviso depois", () => {
+    const l = (n: number) => ({
+      limpeza_id: "id" + n, estado: "concluida" as const, iniciada_em: "2026-01-01T10:00:00Z", terminada_em: "2026-01-01T10:01:00Z",
+      bytes_liberados: 1, bytes_enviados_lixeira: 0, itens_apagados: 1, itens_pulados: 0, itens_com_erro: 0, itens_sem_lixeira: n,
+    });
+    const html = renderToStaticMarkup(
+      <Historico limpezas={[l(2), l(0)]} local="d" temMais={false} carregandoMais={false} erro={null} onCarregarMais={nada} onVoltar={nada} />,
+    );
+    expect(html.match(/sem passar pela Lixeira/g)?.length).toBe(1);
+    expect(html).toContain("2 itens foram apagados");
   });
 });

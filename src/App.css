@@ -76,3 +76,5 @@ h1:focus { outline: none; box-shadow: none; }
 .tela h2 { margin-top: 20px; margin-bottom: 4px; }
 
 fieldset.sem-borda { border: 0; margin: 0; padding: 0; min-width: 0; }
+
+.aviso-sem-lixeira { color: #6b1010; font-weight: 600; }

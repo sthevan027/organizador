@@ -52,6 +52,12 @@ export function Historico(p: HistoricoProps) {
                 {contar(l.itens_apagados, "apagado", "apagados")}, {contar(l.itens_pulados, "pulado", "pulados")},{" "}
                 {contar(l.itens_com_erro, "com erro", "com erro")}
               </span>
+              {l.itens_sem_lixeira > 0 ? (
+                <span className="aviso-sem-lixeira">
+                  Atenção: {contar(l.itens_sem_lixeira, "item foi apagado", "itens foram apagados")} sem passar pela
+                  Lixeira.
+                </span>
+              ) : null}
             </li>
           ))}
         </ul>

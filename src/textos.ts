@@ -48,6 +48,9 @@ export const TEXTO_PULO: Record<MotivoPulo, string> = {
     "Grande demais para a Lixeira. Não apagamos para não perder o item. Ele ficou onde estava.",
 };
 
+export const TEXTO_APAGADO_SEM_LIXEIRA =
+  "O Windows apagou este item sem passar pela Lixeira. Não dá para recuperar pela Lixeira.";
+
 export const TEXTO_MOTIVO_LISTAGEM: Record<MotivoListagem, string> = {
   mais_de_7_dias: "Tem mais de 7 dias.",
   mais_de_30_dias: "Tem mais de 30 dias.",

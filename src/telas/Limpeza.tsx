@@ -2,7 +2,7 @@
 import type { CodigoErro, ProgressoLimpeza, ResultadoLimpeza } from "../contrato";
 import type { ForaDaLimpeza } from "../controle";
 import { contar, formatarBytes } from "../formato";
-import { TEXTO_PULO, textoErro } from "../textos";
+import { TEXTO_APAGADO_SEM_LIXEIRA, TEXTO_PULO, textoErro } from "../textos";
 import { Barra, Caixa, Selo } from "./comum";
 
 export interface LimpandoProps {
@@ -77,6 +77,8 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
   const codigosPulados = new Set(r.pulados.map((x) => x.codigo));
   const titulo = cancelada ? "Limpeza parada" : falhou ? "A limpeza não terminou" : "Limpeza concluída";
   const diferenca = r.bytes_nao_apagados > 0;
+  const semLixeira = r.apagados.filter((a) => a.sem_lixeira);
+  const apagadosNormais = r.apagados.filter((a) => !a.sem_lixeira);
 
   return (
     <section aria-labelledby="titulo-resultado" className="tela">
@@ -108,12 +110,12 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
         </p>
       </div>
 
-      <h2>Apagados ({r.apagados.length})</h2>
-      {r.apagados.length === 0 ? (
+      <h2>Apagados ({apagadosNormais.length})</h2>
+      {apagadosNormais.length === 0 ? (
         <p>Nada foi apagado.</p>
       ) : (
         <ul className="lista-previa">
-          {r.apagados.map((a, n) => (
+          {apagadosNormais.map((a, n) => (
             <li key={`${a.codigo}-${n}`}>
               <span className="nome">{a.nome}</span>
               <span className="tamanho">
@@ -127,6 +129,22 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
           ))}
         </ul>
       )}
+
+      {semLixeira.length > 0 ? (
+        <>
+          <h2>Apagados sem passar pela Lixeira ({semLixeira.length})</h2>
+          <Caixa tipo="atencao">{TEXTO_APAGADO_SEM_LIXEIRA}</Caixa>
+          <ul className="lista-previa">
+            {semLixeira.map((a, n) => (
+              <li key={`${a.codigo}-sl-${n}`}>
+                <span className="nome">{a.nome}</span>
+                <span className="tamanho">{formatarBytes(a.bytes_liberados)}</span>
+                <Selo tipo="sem-volta">sem volta pela Lixeira</Selo>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
 
       {r.pulados.length > 0 ? (
         <>
