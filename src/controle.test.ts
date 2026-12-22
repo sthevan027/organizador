@@ -679,6 +679,28 @@ describe("operação em andamento", () => {
     expect(m.tela()).toBe("lista");
   });
 
+  it("o evento do aviso chega pelo motor: início vai para a análise; limpeza rodando fica como está", async () => {
+    let evento: () => void = () => {};
+    const ouvir = async (cb: () => void) => {
+      evento = cb;
+      return () => {};
+    };
+    const livre = await montar({ ouvirAbertoPeloAviso: ouvir, operacaoAtual: async () => null });
+    evento();
+    await tick();
+    expect(livre.tela()).toBe("analisando");
+
+    const limpando = await montar({
+      ouvirAbertoPeloAviso: ouvir,
+      operacaoAtual: async () => ({ operacao_id: "l7", tipo: "limpeza", estado: "em_andamento", analise_id: "a" }),
+    });
+    await limpando.c.retomar();
+    expect(limpando.tela()).toBe("limpando");
+    evento();
+    await tick();
+    expect(limpando.tela()).toBe("limpando");
+  });
+
   it("erro ao perguntar a operação atual deixa o início como está", async () => {
     const m = await montar({
       operacaoAtual: async () => {

@@ -158,6 +158,7 @@ export class Controle {
     this.prontos = Promise.all([
       ligar(this.motor.ouvirProgressoAnalise((p) => this.aoProgressoAnalise(p))),
       ligar(this.motor.ouvirProgressoLimpeza((p) => this.aoProgressoLimpeza(p))),
+      ligar(this.motor.ouvirAbertoPeloAviso(() => this.abertoPeloAviso())),
     ]).then(() => {});
     return () => {
       vivo = false;
