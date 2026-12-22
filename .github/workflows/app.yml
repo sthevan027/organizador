@@ -58,7 +58,7 @@ jobs:
           if grep -E '^[[:space:]]*panic[[:space:]]*=[[:space:]]*"abort"' src-tauri/Cargo.toml; then
             echo "o perfil release não pode ter panic = abort"; exit 1
           fi
-          cargo test --manifest-path src-tauri/Cargo.toml --release --locked panico_numa_tarefa
+          cargo test --manifest-path src-tauri/Cargo.toml --release --locked panico_
 
       # E24: o build final não pode aceitar nem conter a raiz de teste.
       - name: Rust - build final recusa a raiz de teste (E24)

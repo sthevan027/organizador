@@ -814,6 +814,8 @@ pub struct LixeiraDeTeste {
     pub capacidade: std::sync::Mutex<Option<u64>>,
     /// `enviar` devolve `Err` mas o item já foi removido (o Windows apagou).
     pub apagar_e_recusar: std::sync::atomic::AtomicBool,
+    /// `enviar` devolve `Err` depois de apagar só o primeiro arquivo da pasta.
+    pub apagar_parte_e_recusar: std::sync::atomic::AtomicBool,
     /// `enviar` entra em pânico (prova de que a limpeza se recupera).
     pub entrar_em_panico: std::sync::atomic::AtomicBool,
 }
@@ -829,6 +831,7 @@ impl LixeiraDeTeste {
             recusar_esvaziar: std::sync::atomic::AtomicBool::new(false),
             capacidade: std::sync::Mutex::new(Some(u64::MAX)),
             apagar_e_recusar: std::sync::atomic::AtomicBool::new(false),
+            apagar_parte_e_recusar: std::sync::atomic::AtomicBool::new(false),
             entrar_em_panico: std::sync::atomic::AtomicBool::new(false),
         }
     }
@@ -848,6 +851,15 @@ impl Lixeira for LixeiraDeTeste {
         self.anotar("enviar");
         if self.entrar_em_panico.load(Ordering::Relaxed) {
             panic!("falha de teste na Lixeira");
+        }
+        if self.apagar_parte_e_recusar.load(Ordering::Relaxed) {
+            if let Some(f) = std::fs::read_dir(caminho)
+                .ok()
+                .and_then(|mut l| l.find_map(|e| e.ok().filter(|e| e.path().is_file())))
+            {
+                let _ = std::fs::remove_file(f.path());
+            }
+            return Err(Recusou);
         }
         if self.apagar_e_recusar.load(Ordering::Relaxed) {
             let _ = if caminho.is_dir() {

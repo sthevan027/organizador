@@ -623,6 +623,36 @@ fn lixeira_que_falha_mas_o_item_sumiu_vira_apagado_sem_lixeira() {
 }
 
 #[test]
+fn pasta_removida_em_parte_pela_lixeira_divide_em_sem_lixeira_e_recusada() {
+    let amb = amb_completo();
+    let a = amb.analisar();
+    let dl = sub(&a, "downloads_antigos", "pasta_velha");
+    let pasta = amb.arv.caminho("usuario/Downloads/pasta_velha");
+    amb.arv
+        .arquivo("usuario/Downloads/pasta_velha/outro.bin", 200);
+    // Nova análise para a pasta já ter os dois arquivos (800 + 200).
+    let a = amb.analisar();
+    let dl2 = sub(&a, "downloads_antigos", "pasta_velha");
+    let _ = dl;
+    amb.lixeira
+        .apagar_parte_e_recusar
+        .store(true, Ordering::Relaxed);
+    let r = amb.limpar(&a, &[&dl2]);
+    assert!(existe(&pasta), "a pasta não sumiu inteira");
+    let ap = apagado(&r, &dl2).expect("a parte que sumiu consta como apagada");
+    assert!(ap.sem_lixeira);
+    assert_eq!(ap.destino, Destino::Definitivo);
+    assert_eq!(ap.arquivos_apagados, 1);
+    assert!(ap.bytes_liberados == 800 || ap.bytes_liberados == 200);
+    assert!(pulado(&r, &dl2, MotivoPulo::LixeiraRecusou));
+    let p = r.pulados.iter().find(|p| p.codigo.0 == dl2).unwrap();
+    assert_eq!(p.arquivos_pulados, 1);
+    assert_eq!(ap.bytes_liberados + p.bytes_nao_apagados, 1_000);
+    assert_eq!(r.bytes_enviados_lixeira, 0);
+    assert!(r.erros.is_empty(), "{r:?}");
+}
+
+#[test]
 fn sem_lixeira_exige_destino_definitivo() {
     let ok = ItemApagado {
         codigo: CodigoItem("x".into()),

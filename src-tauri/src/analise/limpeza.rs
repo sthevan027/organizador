@@ -1062,6 +1062,24 @@ fn enviar(alvo: &Alvo, dep: &Dependencias, apagador: &Apagador, ac: &mut Acum) {
             ac.sem_lixeira = true;
             return;
         }
+        // Sem confirmação e o item ainda existe: confere se perdeu uma parte
+        // (pasta removida em parte). O que sumiu é `sem_lixeira`; o resto
+        // ficou, e é a Lixeira que o recusou.
+        let mut depois = Medicao {
+            bytes: 0,
+            arquivos: 0,
+            mais_novo: None,
+            atalho: false,
+            ilegivel: false,
+        };
+        medir(caminho, apagador.cancelar, 0, &mut depois);
+        if !depois.ilegivel && depois.bytes < m.bytes && depois.arquivos < m.arquivos {
+            ac.apagados = m.arquivos - depois.arquivos;
+            ac.bytes = m.bytes - depois.bytes;
+            ac.sem_lixeira = true;
+            ac.pular(MotivoPulo::LixeiraRecusou, depois.arquivos, depois.bytes);
+            return;
+        }
         // A Lixeira recusou: nunca se apaga de vez no lugar.
         MotivoPulo::LixeiraRecusou
     };
