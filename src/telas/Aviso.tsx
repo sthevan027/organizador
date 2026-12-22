@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { CodigoErro, ConfigAvisoSemanal, DiaSemana, EstadoAvisoSemanal } from "../contrato";
 import { formatarBytes, formatarDiaHora, duasCasas } from "../formato";
 import { DIAS_NA_ORDEM, NOME_DIA, textoErro } from "../textos";
-import { Caixa } from "./comum";
+import { Colunas, Caixa } from "./comum";
 import { ReligarHibernacao, type EstadoReligar } from "./Hibernacao";
 
 export interface AvisoProps {
@@ -34,7 +34,7 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo,
   const agendamentoFalhou = estado !== null && estado.config.ligado && !estado.agendamento_ativo;
 
   return (
-    <section aria-labelledby="titulo-aviso" className="tela">
+    <Colunas rotuladoPor="titulo-aviso">
       <h1 id="titulo-aviso" tabIndex={-1}>
         Aviso semanal
       </h1>
@@ -50,7 +50,7 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo,
           {lendo && onTentarDeNovo ? (
             <>
               {" "}
-              <button type="button" onClick={onTentarDeNovo}>
+              <button type="button" className="botao" onClick={onTentarDeNovo}>
                 Tentar de novo
               </button>
             </>
@@ -111,14 +111,14 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo,
           </label>
         </p>
         <p className="acoes">
-          <button type="submit" className="primario" disabled={salvando}>
+          <button type="submit" className="botao primario" disabled={salvando}>
             {salvando ? "Salvando..." : "Salvar"}
           </button>
         </p>
         </fieldset>
         )}
         <p className="acoes">
-          <button type="button" onClick={onVoltar}>
+          <button type="button" className="botao" onClick={onVoltar}>
             Voltar ao início
           </button>
         </p>
@@ -146,6 +146,6 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo,
           </li>
         </ul>
       ) : null}
-    </section>
+    </Colunas>
   );
 }

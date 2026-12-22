@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { comoErroContrato, type Motor } from "./comandos";
+import type { PreviaLimpeza } from "./contrato";
 import { Controle, SEM_NAV } from "./controle";
 import {
   ehEstadoAvisoSemanal,
@@ -13,7 +14,7 @@ import { nomeDaUnidade } from "./selecao";
 import { AnaliseVazia, Analisando, ErroTela } from "./telas/Analisando";
 import { AvisoSemanal } from "./telas/Aviso";
 import { religarAoEntrarNaTela, type EstadoReligar } from "./telas/Hibernacao";
-import { Caixa } from "./telas/comum";
+import { Caixa, Navegacao } from "./telas/comum";
 import { Confirmacao } from "./telas/Confirmacao";
 import { Historico } from "./telas/Historico";
 import { Inicio } from "./telas/Inicio";
@@ -49,6 +50,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     versao: number;
   }>({ estado: null, erro: null, salvando: false, versao: 0 });
   // Cada abertura de tela de histórico ou de aviso ganha um número; resposta de abertura antiga é ignorada.
+  const previaConfirmada = useRef<PreviaLimpeza | null>(null);
   const pedidoHist = useRef(0);
   const pedidoAviso = useRef(0);
 
@@ -74,7 +76,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
   // O foco vai para o título da tela nova, a menos que ela já tenha escolhido um botão.
   useEffect(() => {
     const ativo = document.activeElement;
-    if (ativo instanceof HTMLElement && ativo !== document.body && ativo.closest("main")) return;
+    if (ativo instanceof HTMLElement && ativo !== document.body && ativo.closest("main") && !ativo.closest(".b-nav")) return;
     document.querySelector<HTMLElement>("main h1")?.focus();
   }, [tela.t]);
 
@@ -212,6 +214,9 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
 
   const irInicio = () => controle.irInicio();
 
+  // A prévia aceita fica guardada para a lista da tela de limpeza.
+  if (tela.t === "confirmacao" && tela.previa) previaConfirmada.current = tela.previa;
+
   let corpo: ReactNode;
   switch (tela.t) {
     case "inicio":
@@ -286,6 +291,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
       corpo = (
         <Limpando
           progresso={progLimpeza}
+          previa={previaConfirmada.current}
           nomeAtual={nomeDaUnidade(analise, progLimpeza?.item_atual ?? null)}
           confirmandoCancelar={tela.confirmandoCancelar}
           cancelando={tela.cancelando}
@@ -347,16 +353,8 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
       break;
   }
 
-  return (
-    <div className="app">
-      {motor.ehExemplo ? (
-        <Caixa tipo="exemplo" titulo="DADOS DE EXEMPLO.">
-          Nomes, tamanhos e pastas são inventados. Nada aqui vem do seu computador e nada será apagado.
-        </Caixa>
-      ) : null}
-      {topo}
-      {SEM_NAV.includes(tela.t) ? null : (
-        <nav aria-label="Principal" className="nav">
+  const nav = SEM_NAV.includes(tela.t) ? null : (
+        <nav aria-label="Principal" className="b-nav">
           <button type="button" onClick={irInicio} aria-current={tela.t === "inicio" ? "page" : undefined}>
             Início
           </button>
@@ -371,8 +369,17 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
             Aviso semanal
           </button>
         </nav>
-      )}
-      <main>{corpo}</main>
+  );
+
+  return (
+    <div className="app">
+      {motor.ehExemplo ? (
+        <Caixa tipo="exemplo" titulo="DADOS DE EXEMPLO.">
+          Nomes, tamanhos e pastas são inventados. Nada aqui vem do seu computador e nada será apagado.
+        </Caixa>
+      ) : null}
+      {topo}
+      <Navegacao.Provider value={nav}>{corpo}</Navegacao.Provider>
     </div>
   );
 }

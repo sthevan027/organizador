@@ -2,7 +2,7 @@
 import type { CodigoErro, EstadoOperacao, ResumoLimpeza } from "../contrato";
 import { contar, formatarBytes, formatarDiaHora } from "../formato";
 import { textoErro } from "../textos";
-import { Caixa } from "./comum";
+import { Caixa, Colunas, Fita } from "./comum";
 
 export interface HistoricoProps {
   /** `null` enquanto lê a primeira página. */
@@ -25,7 +25,7 @@ const NOME_ESTADO: Record<EstadoOperacao, string> = {
 
 export function Historico(p: HistoricoProps) {
   return (
-    <section aria-labelledby="titulo-historico" className="tela">
+    <Colunas rotuladoPor="titulo-historico">
       <h1 id="titulo-historico" tabIndex={-1}>
         Histórico
       </h1>
@@ -40,12 +40,13 @@ export function Historico(p: HistoricoProps) {
       {p.limpezas === null && !p.erro ? <p role="status">Carregando...</p> : null}
       {p.limpezas !== null && p.limpezas.length === 0 ? <p>Nenhuma limpeza ainda.</p> : null}
       {p.limpezas && p.limpezas.length > 0 ? (
-        <ul className="lista-previa historico">
+        <ul className="registros">
           {p.limpezas.map((l) => (
             <li key={l.limpeza_id}>
               <span className="nome">
                 {formatarDiaHora(l.terminada_em)} ({NOME_ESTADO[l.estado]})
               </span>
+              <Fita liberado={l.bytes_liberados} lixeira={l.bytes_enviados_lixeira} />
               <span>Liberado de verdade: {formatarBytes(l.bytes_liberados)}</span>
               <span>Enviado para a Lixeira: {formatarBytes(l.bytes_enviados_lixeira)}</span>
               <span className="suave">
@@ -64,16 +65,16 @@ export function Historico(p: HistoricoProps) {
       ) : null}
       {p.temMais ? (
         <p>
-          <button type="button" onClick={p.onCarregarMais} disabled={p.carregandoMais}>
+          <button type="button" className="botao" onClick={p.onCarregarMais} disabled={p.carregandoMais}>
             {p.carregandoMais ? "Carregando..." : "Carregar mais"}
           </button>
         </p>
       ) : null}
       <p>
-        <button type="button" onClick={p.onVoltar}>
+        <button type="button" className="botao" onClick={p.onVoltar}>
           Voltar ao início
         </button>
       </p>
-    </section>
+    </Colunas>
   );
 }

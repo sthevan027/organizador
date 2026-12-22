@@ -1,9 +1,11 @@
 // Telas 2.5 (Limpando) e 2.6 (Resultado).
-import type { CodigoErro, ProgressoLimpeza, ResultadoLimpeza } from "../contrato";
+import { useRef } from "react";
+import { Mascote } from "../arte";
+import type { CodigoErro, PreviaLimpeza, ProgressoLimpeza, ResultadoLimpeza } from "../contrato";
 import type { ForaDaLimpeza } from "../controle";
 import { contar, formatarBytes } from "../formato";
 import { ITENS_COM_AJUDANTE, TEXTO_APAGADO_SEM_LIXEIRA, TEXTO_PASSO_COM_ADMIN, TEXTO_PULO, textoErro } from "../textos";
-import { Barra, Caixa, Selo } from "./comum";
+import { Barra, Caixa, Colunas, Etapas, Fita, Selo } from "./comum";
 import { ReligarHibernacao, type EstadoReligar } from "./Hibernacao";
 
 export interface LimpandoProps {
@@ -14,6 +16,8 @@ export interface LimpandoProps {
   confirmandoCancelar: boolean;
   /** A pessoa confirmou que quer parar: mostra "parando" na hora, sem esperar o motor. */
   cancelando?: boolean;
+  /** A prévia confirmada, para listar os itens. Sem ela, só a barra. */
+  previa?: PreviaLimpeza | null;
   /** O motor não aceitou o pedido de parar: a limpeza continua. */
   erroCancelar?: CodigoErro | null;
   onCancelar(): void;
@@ -24,49 +28,86 @@ export interface LimpandoProps {
 export function Limpando(p: LimpandoProps) {
   const parando = p.cancelando === true || p.progresso?.estado === "cancelando";
   const passoComAdmin = p.progresso?.item_atual != null && ITENS_COM_AJUDANTE.includes(p.progresso.item_atual);
+  const perguntando = !parando && p.confirmandoCancelar;
+  const itens = (p.previa?.itens ?? []).filter((x) => x.sera_pulado === null);
+  const total = p.progresso?.itens_total ?? null;
+  const posicao = p.progresso?.item_atual == null ? null : itens.findIndex((x) => x.codigo === p.progresso?.item_atual);
+  const ultima = useRef(-1);
+  if (posicao !== null && posicao >= 0) ultima.current = posicao;
+  // Sem a prévia (app reaberto no meio) ou se ela não bate com o motor: só a barra.
+  const comLista = itens.length > 0 && posicao !== -1 && (total === null || total === itens.length);
   return (
-    <section aria-labelledby="titulo-limpando" className="tela">
-      <h1 id="titulo-limpando" tabIndex={-1}>
-        {parando ? "Parando a limpeza..." : "Limpando..."}
-      </h1>
-      <Barra
-        feitos={p.progresso?.itens_concluidos ?? 0}
-        total={p.progresso?.itens_total ?? null}
-        rotulo="Andamento da limpeza"
-      />
-      <div aria-live="polite" role="status">
-        <p>Agora: {parando ? "parando..." : (p.nomeAtual ?? "preparando")}</p>
-        <p>Liberado até agora: {formatarBytes(p.progresso?.bytes_liberados ?? 0)}</p>
-        <p>Enviado para a Lixeira até agora: {formatarBytes(p.progresso?.bytes_enviados_lixeira ?? 0)}</p>
-      </div>
-      {passoComAdmin ? (
-        <Caixa tipo="info" papel="note">
-          {TEXTO_PASSO_COM_ADMIN}
-        </Caixa>
-      ) : null}
-      {p.erroCancelar && !parando ? (
-        <Caixa tipo="erro" papel="alert">
-          Não deu para parar a limpeza. Ela continua. {textoErro(p.erroCancelar)}
-        </Caixa>
-      ) : null}
-      {parando ? null : p.confirmandoCancelar ? (
-        <Caixa tipo="atencao" papel="alert">
-          O que já foi apagado não volta. Parar a limpeza agora?{" "}
-          <button type="button" className="perigo" onClick={p.onConfirmarCancelar} autoFocus>
-            Sim, parar a limpeza
-          </button>{" "}
-          <button type="button" onClick={p.onDesistirCancelar}>
-            Continuar limpando
+    <Colunas
+      className={parando ? "parando" : ""}
+      rotuladoPor="titulo-limpando"
+      lado={
+        <>
+          <h1 id="titulo-limpando" tabIndex={-1}>
+            {parando ? "Parando a limpeza..." : "Limpando..."}
+          </h1>
+          <Barra feitos={p.progresso?.itens_concluidos ?? 0} total={total} rotulo="Andamento da limpeza" />
+          <div className="b-nums" aria-live="polite" role="status">
+            <p>Agora: {parando ? "parando..." : (p.nomeAtual ?? "preparando")}</p>
+            {total !== null ? (
+              <p className="suave">
+                {p.progresso?.itens_concluidos} de {total} itens
+              </p>
+            ) : null}
+            <p>Liberado até agora: {formatarBytes(p.progresso?.bytes_liberados ?? 0)}</p>
+            <p>Enviado para a Lixeira até agora: {formatarBytes(p.progresso?.bytes_enviados_lixeira ?? 0)}</p>
+          </div>
+          {passoComAdmin ? (
+            <Caixa tipo="info" papel="note">
+              {TEXTO_PASSO_COM_ADMIN}
+            </Caixa>
+          ) : null}
+          {p.erroCancelar && !parando ? (
+            <Caixa tipo="erro" papel="alert">
+              Não deu para parar a limpeza. Ela continua. {textoErro(p.erroCancelar)}
+            </Caixa>
+          ) : null}
+        </>
+      }
+      pe={
+        parando ? (
+          <button type="button" className="botao" disabled>
+            Parando...
           </button>
-        </Caixa>
-      ) : (
-        <p>
-          <button type="button" onClick={p.onCancelar}>
+        ) : perguntando ? (
+          <Caixa tipo="atencao" papel="alert">
+            O que já foi apagado não volta. Parar a limpeza agora?
+            <span className="acoes">
+              <button type="button" className="botao perigo" onClick={p.onConfirmarCancelar} autoFocus>
+                Sim, parar a limpeza
+              </button>
+              <button type="button" className="botao" onClick={p.onDesistirCancelar}>
+                Continuar limpando
+              </button>
+            </span>
+          </Caixa>
+        ) : (
+          <button type="button" className="botao" onClick={p.onCancelar}>
             {passoComAdmin ? "Cancelar depois deste passo" : "Cancelar limpeza"}
           </button>
-        </p>
-      )}
-    </section>
+        )
+      }
+    >
+      {comLista ? (
+        <>
+          <h2>Itens desta limpeza</h2>
+          <Etapas
+            etapas={itens.map((x) => ({
+              chave: x.codigo,
+              nome: x.nome,
+              sub: `${formatarBytes(x.tamanho_bytes)}, ${x.destino === "lixeira" ? "tem volta" : "sem volta"}`,
+              temVolta: x.destino === "lixeira",
+            }))}
+            atual={ultima.current}
+            comMascote={!parando && !perguntando}
+          />
+        </>
+      ) : null}
+    </Colunas>
   );
 }
 
@@ -90,7 +131,7 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
   const apagadosNormais = r.apagados.filter((a) => !a.sem_lixeira);
 
   return (
-    <section aria-labelledby="titulo-resultado" className="tela">
+    <Colunas rotuladoPor="titulo-resultado">
       <h1 id="titulo-resultado" tabIndex={-1}>
         {titulo}
       </h1>
@@ -105,7 +146,7 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
       ) : null}
 
       <div className="totais" role="group" aria-label="Totais">
-        <p>
+        <p className="placar">
           <strong>Liberado de verdade: {formatarBytes(r.bytes_liberados)}</strong>
         </p>
         <p>
@@ -119,6 +160,20 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
         </p>
       </div>
 
+      {!cancelada && !falhou ? <Mascote t={4} /> : null}
+      <p className="acoes">
+        <button type="button" className="botao primario" onClick={onAnalisarDeNovo} autoFocus>
+          Analisar de novo
+        </button>
+        <button type="button" className="botao" onClick={onHistorico}>
+          Ver histórico
+        </button>
+      </p>
+
+      <Fita liberado={r.bytes_liberados} lixeira={r.bytes_enviados_lixeira} />
+
+      <div className="colunas">
+      <section>
       <h2>Apagados ({apagadosNormais.length})</h2>
       {apagadosNormais.length === 0 ? (
         <p>Nada foi apagado.</p>
@@ -163,6 +218,8 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
         </>
       ) : null}
 
+      </section>
+      <section>
       {r.pulados.length > 0 ? (
         <>
           <h2>Pulados ({r.pulados.length})</h2>
@@ -208,14 +265,8 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
         </>
       ) : null}
 
-      <p className="acoes">
-        <button type="button" className="primario" onClick={onAnalisarDeNovo} autoFocus>
-          Analisar de novo
-        </button>
-        <button type="button" onClick={onHistorico}>
-          Ver histórico
-        </button>
-      </p>
-    </section>
+      </section>
+      </div>
+    </Colunas>
   );
 }
