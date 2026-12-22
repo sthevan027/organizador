@@ -2,7 +2,7 @@
 // Usa um motor falso em que cada resposta só chega quando o teste manda.
 import { describe, expect, it } from "vitest";
 import type { Motor } from "./comandos";
-import { Controle, montarPedidoLimpeza } from "./controle";
+import { Controle, montarPedidoLimpeza, type OpcoesControle } from "./controle";
 import type {
   Analise,
   ErroContrato,
@@ -74,7 +74,7 @@ interface Mesa {
   desligar(): void;
 }
 
-async function montar(over: Partial<Motor> = {}): Promise<Mesa> {
+async function montar(over: Partial<Motor> = {}, opcoes: OpcoesControle = {}): Promise<Mesa> {
   const { base, analise } = await analiseDeExemplo();
   let aoAnalise: (p: ProgressoAnalise) => void = () => {};
   let aoLimpeza: (p: ProgressoLimpeza) => void = () => {};
@@ -92,7 +92,7 @@ async function montar(over: Partial<Motor> = {}): Promise<Mesa> {
     },
     ...over,
   };
-  const c = new Controle(motor);
+  const c = new Controle(motor, opcoes);
   const desligar = c.conectar();
   await tick();
   return {
@@ -282,10 +282,10 @@ describe("cancelar", () => {
         return { operacao_id: id, estado: "cancelando" };
       },
     });
-    // Uma análise anterior terminou e deixou o id velho para trás.
+    // Evento de uma análise anterior (outro id) não mexe na análise de agora.
     await m.c.analisar();
     m.emitirAnalise(progAnalise("velha", "cancelada"));
-    expect(m.tela()).toBe("inicio");
+    expect(m.tela()).toBe("analisando");
 
     const id = adiavel<{ analise_id: string }>();
     const m2 = await montar({
@@ -466,5 +466,215 @@ describe("pedido de limpeza", () => {
     await m.c.confirmar();
     const t = m.c.lerEstado().tela;
     expect(t.t === "confirmacao" && t.erro).toBe("analise_expirada");
+  });
+});
+
+// ---- Tarefa 6: confirmação, expiração, operação em andamento ----
+
+const resultadoVazio = (id: string): ResultadoLimpeza => ({
+  limpeza_id: id,
+  analise_id: "a",
+  estado: "concluida",
+  iniciada_em: "2026-01-01T10:00:00Z",
+  terminada_em: "2026-01-01T10:01:00Z",
+  bytes_anunciados: 0,
+  bytes_liberados: 0,
+  bytes_enviados_lixeira: 0,
+  bytes_nao_apagados: 0,
+  apagados: [],
+  pulados: [],
+  erros: [],
+});
+
+async function ateConfirmacao(over: Partial<Motor> = {}) {
+  const chamadas: string[] = [];
+  const m = await montar({
+    limpar: async () => {
+      chamadas.push("limpar");
+      return { limpeza_id: "l1" };
+    },
+    ...over,
+  });
+  await irParaLista(m);
+  await m.c.irParaConfirmacao();
+  return { m, chamadas };
+}
+
+describe("nada é apagado sem confirmação", () => {
+  it("ir para a confirmação e voltar não chama limpar", async () => {
+    const { m, chamadas } = await ateConfirmacao();
+    expect(m.tela()).toBe("confirmacao");
+    m.c.voltarParaLista();
+    await tick();
+    expect(m.tela()).toBe("lista");
+    await m.c.irParaConfirmacao();
+    m.c.irInicio();
+    await tick();
+    expect(chamadas).toEqual([]);
+  });
+
+  it("com a prévia recusada por análise vencida, confirmar não chama limpar", async () => {
+    const { m, chamadas } = await ateConfirmacao({
+      previaLimpeza: async () => {
+        throw erro("analise_expirada");
+      },
+    });
+    const t = m.c.lerEstado().tela;
+    expect(t.t === "confirmacao" && t.erro).toBe("analise_expirada");
+    await m.c.confirmar();
+    expect(chamadas).toEqual([]);
+    expect(m.tela()).toBe("confirmacao");
+  });
+
+  it("dois cliques em confirmar chamam limpar uma vez só", async () => {
+    const { m, chamadas } = await ateConfirmacao();
+    await Promise.all([m.c.confirmar(), m.c.confirmar()]);
+    expect(chamadas).toEqual(["limpar"]);
+    expect(m.tela()).toBe("limpando");
+  });
+
+  it.each(["analise_expirada", "analise_ja_usada", "ja_existe_operacao_em_andamento"] as const)(
+    "limpar recusado com %s volta para a confirmação",
+    async (codigo) => {
+      const { m } = await ateConfirmacao({
+        limpar: async () => {
+          throw erro(codigo);
+        },
+      });
+      await m.c.confirmar();
+      const t = m.c.lerEstado().tela;
+      expect(t.t).toBe("confirmacao");
+      expect(t.t === "confirmacao" && t.erro).toBe(codigo);
+    },
+  );
+});
+
+describe("operação em andamento", () => {
+  it("evento de outra limpeza não mexe na limpeza de agora", async () => {
+    const { m } = await ateConfirmacao();
+    await m.c.confirmar();
+    m.emitirLimpeza(progLimpeza("l1", "em_andamento"));
+    m.emitirLimpeza(progLimpeza("outra", "concluida"));
+    await tick();
+    expect(m.tela()).toBe("limpando");
+  });
+
+  it("o fim da limpeza que chega antes da resposta de limpar não perde os itens de fora", async () => {
+    const m0 = await montar();
+    await irParaLista(m0);
+    const previa = await previaComPulado(m0);
+    const pulado = previa.itens.find((i) => i.sera_pulado !== null)!;
+    const resposta = adiavel<{ limpeza_id: string }>();
+    const m = await montar({
+      previaLimpeza: async () => previa,
+      limpar: () => resposta.promessa,
+      resultadoLimpeza: async (x) => resultadoVazio(x),
+    });
+    await irParaLista(m);
+    await m.c.irParaConfirmacao();
+    const confirmando = m.c.confirmar();
+    m.emitirLimpeza(progLimpeza("l9", "concluida"));
+    await tick();
+    resposta.ok({ limpeza_id: "l9" });
+    await confirmando;
+    await tick();
+    const t = m.c.lerEstado().tela;
+    expect(t.t).toBe("resultado");
+    if (t.t !== "resultado") return;
+    expect(t.foraDaLimpeza.map((x) => x.codigo)).toEqual([pulado.codigo]);
+  });
+
+  it("ao abrir com uma limpeza rodando, volta para limpando e o fim leva ao resultado", async () => {
+    const m = await montar({
+      operacaoAtual: async () => ({ operacao_id: "l7", tipo: "limpeza", estado: "em_andamento", analise_id: "a" }),
+      resultadoLimpeza: async (x) => resultadoVazio(x),
+    });
+    await m.c.retomar();
+    expect(m.tela()).toBe("limpando");
+    m.emitirLimpeza(progLimpeza("outra", "concluida"));
+    expect(m.tela()).toBe("limpando");
+    m.emitirLimpeza(progLimpeza("l7", "concluida"));
+    await tick();
+    expect(m.tela()).toBe("resultado");
+  });
+
+  it("ao abrir com uma análise rodando, volta para analisando", async () => {
+    const m = await montar({
+      operacaoAtual: async () => ({ operacao_id: "x", tipo: "analise", estado: "cancelando", analise_id: "x" }),
+    });
+    await m.c.retomar();
+    const t = m.c.lerEstado().tela;
+    expect(t.t === "analisando" && t.cancelando).toBe(true);
+  });
+
+  it("ao abrir sem nada rodando, ou se a pessoa já clicou, não troca a tela", async () => {
+    const livre = await montar({ operacaoAtual: async () => null });
+    await livre.c.retomar();
+    expect(livre.tela()).toBe("inicio");
+
+    const lenta = adiavel<{ operacao_id: string; tipo: "limpeza"; estado: "em_andamento"; analise_id: string }>();
+    const m = await montar({ operacaoAtual: () => lenta.promessa });
+    const abrindo = m.c.retomar();
+    await m.c.analisar();
+    lenta.ok({ operacao_id: "l7", tipo: "limpeza", estado: "em_andamento", analise_id: "a" });
+    await abrindo;
+    expect(m.tela()).toBe("analisando");
+  });
+
+  it("erro ao perguntar a operação atual deixa o início como está", async () => {
+    const m = await montar({
+      operacaoAtual: async () => {
+        throw erro("interno");
+      },
+    });
+    await m.c.retomar();
+    expect(m.tela()).toBe("inicio");
+  });
+
+  it("resultado pedido cedo demais espera e tenta de novo", async () => {
+    let n = 0;
+    const m = await montar(
+      {
+        limpar: async () => ({ limpeza_id: "l1" }),
+        resultadoLimpeza: async (x) => {
+          n += 1;
+          if (n < 3) throw erro("limpeza_em_andamento");
+          return resultadoVazio(x);
+        },
+      },
+      { esperaResultadoMs: 1 },
+    );
+    await irParaLista(m);
+    await m.c.irParaConfirmacao();
+    await m.c.confirmar();
+    m.emitirLimpeza(progLimpeza("l1", "concluida"));
+    for (let i = 0; i < 100 && m.tela() !== "resultado"; i++) await esperar(2);
+    expect(n).toBe(3);
+    expect(m.tela()).toBe("resultado");
+  });
+
+  it("se a limpeza segue sem fechar, mostra o aviso e deixa tentar de novo", async () => {
+    let aberto = false;
+    const m = await montar(
+      {
+        limpar: async () => ({ limpeza_id: "l1" }),
+        resultadoLimpeza: async (x) => {
+          if (!aberto) throw erro("limpeza_em_andamento");
+          return resultadoVazio(x);
+        },
+      },
+      { esperaResultadoMs: 1, tentativasResultado: 3 },
+    );
+    await irParaLista(m);
+    await m.c.irParaConfirmacao();
+    await m.c.confirmar();
+    m.emitirLimpeza(progLimpeza("l1", "concluida"));
+    for (let i = 0; i < 100 && m.tela() !== "erro_limpeza"; i++) await esperar(2);
+    const t = m.c.lerEstado().tela;
+    expect(t.t === "erro_limpeza" && t.codigo).toBe("limpeza_em_andamento");
+    aberto = true;
+    m.c.tentarResultadoDeNovo();
+    for (let i = 0; i < 100 && m.tela() !== "resultado"; i++) await esperar(2);
+    expect(m.tela()).toBe("resultado");
   });
 });

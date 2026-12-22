@@ -167,3 +167,72 @@ describe("confirmação e resultado", () => {
   });
 });
 
+
+describe("confirmação: prazo, uso único e códigos novos", () => {
+  async function previaDeExemplo() {
+    const { motor, analise } = await analisar();
+    const marcados = [...marcarGrupoSeguro(analise, new Set())];
+    const previa = await motor.previaLimpeza({ analise_id: analise.analise_id, codigos: marcados });
+    return { previa, analise };
+  }
+  const confirmacao = (props: Partial<Parameters<typeof Confirmacao>[0]> & { previa: PreviaLimpeza | null }) =>
+    renderToStaticMarkup(
+      <Confirmacao erro={null} enviando={false} onVoltar={nada} onConfirmar={nada} onAnalisarDeNovo={nada} {...props} />,
+    );
+
+  it("diz que nada é apagado antes do clique, o prazo e que a análise serve para uma limpeza só", async () => {
+    const { previa, analise } = await previaDeExemplo();
+    const html = confirmacao({ previa, validaAte: analise.valida_ate, agora: new Date(analise.criada_em) });
+    expect(html).toContain("Nada é apagado até você clicar");
+    expect(html).toMatch(/vale por mais 30 minutos e serve para uma\s+limpeza só/);
+    expect(html).toContain("Só uma limpeza roda de cada vez");
+  });
+
+  it("com a análise vencida troca o botão de apagar por Analisar de novo", async () => {
+    const { previa, analise } = await previaDeExemplo();
+    const depois = new Date(new Date(analise.valida_ate).getTime() + 1000);
+    const html = confirmacao({ previa, validaAte: analise.valida_ate, agora: depois });
+    expect(html).toContain("ficou velha");
+    expect(html).toContain("Analisar de novo");
+    expect(html).not.toMatch(/>Apagar o que marquei<\/button>/);
+  });
+
+  it.each(["analise_expirada", "analise_ja_usada"] as const)("%s não deixa apagar", async (erro) => {
+    const { previa } = await previaDeExemplo();
+    const html = confirmacao({ previa, erro });
+    expect(html).toContain("Analisar de novo");
+    expect(html).not.toMatch(/>Apagar o que marquei<\/button>/);
+  });
+
+  it("limpeza em andamento ao pedir o resultado mostra o texto combinado", () => {
+    const html = renderToStaticMarkup(
+      <ErroTela
+        titulo="A limpeza ainda não terminou"
+        codigo="limpeza_em_andamento"
+        rotuloAcao="Tentar de novo"
+        onAcao={nada}
+        onInicio={nada}
+      />,
+    );
+    expect(html).toContain("A limpeza ainda está em andamento. Espere terminar para ver o resultado.");
+  });
+
+  it("resultado mostra os motivos novos de pulo em português simples", async () => {
+    const { resultado } = await limpar("normal");
+    const pulo = (motivo: "ja_nao_existe" | "lixeira_recusou") => ({
+      codigo: "teste_" + motivo,
+      nome: "Item de teste",
+      motivo,
+      item_pai: null,
+      arquivos_pulados: 1,
+      bytes_nao_apagados: 0,
+    });
+    const r: ResultadoLimpeza = {
+      ...resultado,
+      pulados: [pulo("ja_nao_existe"), pulo("lixeira_recusou")],
+    };
+    const html = renderToStaticMarkup(<ResultadoTela resultado={r} onAnalisarDeNovo={nada} onHistorico={nada} />);
+    expect(html).toContain("Já não estava mais lá: nada a fazer.");
+    expect(html).toContain("O Windows não aceitou mandar para a Lixeira. O item ficou onde estava.");
+  });
+});

@@ -1,6 +1,7 @@
 // Tela 2.4: Confirmação. Só aqui o app pede o "sim" final.
-import type { CodigoErro, ItemPrevia, PreviaLimpeza } from "../contrato";
-import { formatarBytes } from "../formato";
+import type { KeyboardEvent } from "react";
+import { analiseExpirou, type CodigoErro, type ItemPrevia, type PreviaLimpeza } from "../contrato";
+import { contar, formatarBytes, minutosRestantes } from "../formato";
 import { AVISO_POR_CODIGO, TEXTO_DESTINO, TEXTO_PULO, textoErro } from "../textos";
 import { Caixa, Selo } from "./comum";
 
@@ -9,6 +10,9 @@ export interface ConfirmacaoProps {
   previa: PreviaLimpeza | null;
   erro: CodigoErro | null;
   enviando: boolean;
+  /** Fim da validade da análise (`valida_ate`). Sem ele, a tela não fala de prazo. */
+  validaAte?: string;
+  agora?: Date;
   onVoltar(): void;
   onConfirmar(): void;
   onAnalisarDeNovo(): void;
@@ -26,22 +30,51 @@ function Linha({ i }: { i: ItemPrevia }) {
   );
 }
 
-export function Confirmacao({ previa, erro, enviando, onVoltar, onConfirmar, onAnalisarDeNovo }: ConfirmacaoProps) {
-  const velha = erro === "analise_expirada" || erro === "analise_ja_usada" || erro === "analise_nao_encontrada";
+export function Confirmacao({
+  previa,
+  erro,
+  enviando,
+  validaAte,
+  agora = new Date(),
+  onVoltar,
+  onConfirmar,
+  onAnalisarDeNovo,
+}: ConfirmacaoProps) {
+  const venceu = validaAte !== undefined && analiseExpirou({ valida_ate: validaAte }, agora);
+  const velha =
+    venceu || erro === "analise_expirada" || erro === "analise_ja_usada" || erro === "analise_nao_encontrada";
+  // Esc é o mesmo que "Voltar": fechar a confirmação nunca começa uma limpeza.
+  const aoTeclar = (ev: KeyboardEvent) => {
+    if (ev.key === "Escape" && !enviando) onVoltar();
+  };
   const ficam = previa?.itens.filter((i) => i.sera_pulado === null) ?? [];
   const pulados = previa?.itens.filter((i) => i.sera_pulado !== null) ?? [];
   const nadaParaApagar = previa !== null && previa.bytes_total === 0;
   const avisosItens = ficam.map((i) => i.item_pai ?? i.codigo).filter((c, n, t) => t.indexOf(c) === n);
 
   return (
-    <section aria-labelledby="titulo-confirmacao" className="tela">
+    <section aria-labelledby="titulo-confirmacao" className="tela" onKeyDown={aoTeclar}>
       <h1 id="titulo-confirmacao" tabIndex={-1}>
         Confira antes de apagar
       </h1>
 
+      <p className="suave">
+        Nada é apagado até você clicar em "Apagar o que marquei". Voltar, ou a tecla Esc, não apaga nada.
+      </p>
+      {validaAte !== undefined && !velha ? (
+        <p className="suave">
+          Esta análise vale por mais {contar(minutosRestantes(validaAte, agora), "minuto", "minutos")} e serve para uma
+          limpeza só. Só uma limpeza roda de cada vez.
+        </p>
+      ) : null}
+
       {erro ? (
         <Caixa tipo={velha ? "atencao" : "erro"} papel="alert">
           {textoErro(erro)}
+        </Caixa>
+      ) : velha ? (
+        <Caixa tipo="atencao" papel="alert">
+          {textoErro("analise_expirada")}
         </Caixa>
       ) : null}
 

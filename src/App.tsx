@@ -57,7 +57,12 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
   }, []);
 
   // Eventos de progresso do motor.
-  useEffect(() => controle.conectar(), [controle]);
+  // Ao abrir, volta para a operação que o motor ainda tem em andamento, se houver.
+  useEffect(() => {
+    const desligar = controle.conectar();
+    void controle.retomar();
+    return desligar;
+  }, [controle]);
 
   // O foco vai para o título da tela nova, a menos que ela já tenha escolhido um botão.
   useEffect(() => {
@@ -252,6 +257,8 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
           previa={tela.previa}
           erro={tela.erro}
           enviando={tela.enviando}
+          validaAte={analise?.valida_ate}
+          agora={agora}
           onVoltar={() => controle.voltarParaLista()}
           onConfirmar={() => void controle.confirmar()}
           onAnalisarDeNovo={() => void controle.analisar()}
@@ -275,10 +282,10 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     case "erro_limpeza":
       corpo = (
         <ErroTela
-          titulo="Não deu para ler o resultado"
+          titulo={tela.codigo === "limpeza_em_andamento" ? "A limpeza ainda não terminou" : "Não deu para ler o resultado"}
           codigo={tela.codigo}
-          rotuloAcao="Ver histórico"
-          onAcao={() => void abrirHistorico()}
+          rotuloAcao={tela.codigo === "limpeza_em_andamento" ? "Tentar de novo" : "Ver histórico"}
+          onAcao={() => (tela.codigo === "limpeza_em_andamento" ? controle.tentarResultadoDeNovo() : void abrirHistorico())}
           onInicio={irInicio}
         />
       );

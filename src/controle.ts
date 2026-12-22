@@ -8,6 +8,7 @@ import {
   codigosMarcadosDeInicio,
   ehAnalise,
   ehItem,
+  ehOperacaoAtual,
   ehPreviaLimpeza,
   ehResultadoLimpeza,
   type Analise,
@@ -45,7 +46,7 @@ export type Tela =
   | { t: "lista"; erro: CodigoErro | null }
   | { t: "confirmacao"; previa: PreviaLimpeza | null; erro: CodigoErro | null; enviando: boolean }
   | { t: "limpando"; confirmandoCancelar: boolean; cancelando: boolean; erroCancelar: CodigoErro | null }
-  | { t: "erro_limpeza"; codigo: CodigoErro | null }
+  | { t: "erro_limpeza"; codigo: CodigoErro | null; limpezaId: IdOperacao | null }
   | { t: "resultado"; resultado: ResultadoLimpeza; foraDaLimpeza: ForaDaLimpeza[] }
   | { t: "historico" }
   | { t: "aviso" };
@@ -64,6 +65,13 @@ export interface EstadoControle {
 export const SEM_NAV: readonly Tela["t"][] = ["analisando", "limpando"];
 
 const INVALIDA = { codigo: "interno", item: null } as const;
+
+export interface OpcoesControle {
+  /** Espera entre duas tentativas de ler o resultado de uma limpeza que ainda não fechou. */
+  esperaResultadoMs?: number;
+  /** Quantas vezes tentar antes de mostrar "ainda em andamento". */
+  tentativasResultado?: number;
+}
 
 /**
  * O pedido de `limpar`: só os códigos que NÃO serão pulados, e o total da prévia.
@@ -98,11 +106,20 @@ export class Controle {
   private ouvintes = new Set<() => void>();
   private epoca = 0;
   private op: Operacao = { id: null, cancelarPedido: false };
-  /** Itens que a prévia disse que ficariam de fora, ligados à limpeza que os pediu. */
-  private fora: { id: IdOperacao; itens: ForaDaLimpeza[] } | null = null;
+  /**
+   * Itens que a prévia disse que ficariam de fora, ligados à limpeza que os pediu.
+   * O id é `null` até o motor dizer qual é (o evento pode chegar antes da resposta).
+   */
+  private fora: { id: IdOperacao | null; itens: ForaDaLimpeza[] } | null = null;
+  /** Resolve quando os dois canais de progresso estão ligados. */
+  private prontos: Promise<void> = Promise.resolve();
+  private carregandoResultado: IdOperacao | null = null;
   private pedidosVerificar = new Map<CodigoItem, number>();
 
-  constructor(private readonly motor: Motor) {}
+  constructor(
+    private readonly motor: Motor,
+    private readonly opcoes: OpcoesControle = {},
+  ) {}
 
   // ---- Estado para o React (useSyncExternalStore) ----
 
@@ -137,16 +154,33 @@ export class Controle {
     let vivo = true;
     const offs: Array<() => void> = [];
     const guardar = (off: () => void) => (vivo ? offs.push(off) : off());
-    void this.motor.ouvirProgressoAnalise((p) => this.aoProgressoAnalise(p)).then(guardar);
-    void this.motor.ouvirProgressoLimpeza((p) => this.aoProgressoLimpeza(p)).then(guardar);
+    const ligar = (pedido: Promise<() => void>) => pedido.then(guardar).catch(() => {});
+    this.prontos = Promise.all([
+      ligar(this.motor.ouvirProgressoAnalise((p) => this.aoProgressoAnalise(p))),
+      ligar(this.motor.ouvirProgressoLimpeza((p) => this.aoProgressoLimpeza(p))),
+    ]).then(() => {});
     return () => {
       vivo = false;
       offs.forEach((o) => o());
     };
   }
 
+  /**
+   * O evento é da operação que a tela espera? Enquanto o id não chegou, o primeiro
+   * evento diz qual é. Depois disso, evento de outra operação é ignorado.
+   */
+  private eventoDaOperacao(id: IdOperacao): boolean {
+    const op = this.op;
+    if (op.id !== null) return op.id === id;
+    op.id = id;
+    if (this.fora !== null && this.fora.id === null) this.fora.id = id;
+    if (op.cancelarPedido) void this.enviarCancelamento(op, id, this.epoca);
+    return true;
+  }
+
   aoProgressoAnalise(p: ProgressoAnalise) {
     if (this.atual.tela.t !== "analisando") return;
+    if (!this.eventoDaOperacao(p.operacao_id)) return;
     this.mudar({ progAnalise: p });
     if (p.estado === "concluida") void this.carregarAnalise(p.operacao_id);
     else if (p.estado === "falhou") this.ir({ t: "erro_analise", codigo: p.erro });
@@ -155,9 +189,44 @@ export class Controle {
 
   aoProgressoLimpeza(p: ProgressoLimpeza) {
     if (this.atual.tela.t !== "limpando") return;
+    if (!this.eventoDaOperacao(p.operacao_id)) return;
     this.mudar({ progLimpeza: p });
     if (p.estado === "concluida" || p.estado === "cancelada" || p.estado === "falhou") {
       void this.carregarResultado(p.operacao_id);
+    }
+  }
+
+  /**
+   * Ao abrir o app: se o motor ainda tem uma análise ou limpeza em andamento,
+   * a tela volta para ela em vez de mostrar o início. Liga os eventos antes de
+   * perguntar, para não perder o fim da operação entre uma coisa e outra.
+   */
+  async retomar() {
+    if (this.atual.tela.t !== "inicio") return;
+    const e = this.epoca;
+    await this.prontos;
+    if (!this.mesmaEpoca(e) || this.atual.tela.t !== "inicio") return;
+    let op;
+    try {
+      op = await this.motor.operacaoAtual();
+    } catch {
+      return;
+    }
+    if (!this.mesmaEpoca(e) || this.atual.tela.t !== "inicio") return;
+    if (!ehOperacaoAtual(op) || (op.estado !== "em_andamento" && op.estado !== "cancelando")) return;
+    this.op = { id: op.operacao_id, cancelarPedido: false };
+    const cancelando = op.estado === "cancelando";
+    if (op.tipo === "analise") {
+      this.ir(
+        { t: "analisando", cancelando, erroCancelar: null },
+        { erroInicio: null, progAnalise: null, analise: null, marcados: new Set() },
+      );
+    } else {
+      this.fora = null;
+      this.ir(
+        { t: "limpando", confirmandoCancelar: false, cancelando, erroCancelar: null },
+        { progLimpeza: null },
+      );
     }
   }
 
@@ -247,6 +316,8 @@ export class Controle {
   }
 
   private async operacaoComecou(op: Operacao, id: IdOperacao, e: number) {
+    // Um evento pode ter chegado antes da resposta e já ter dito o id (e mandado o cancelamento).
+    if (op.id !== null) return;
     op.id = id;
     if (op.cancelarPedido) await this.enviarCancelamento(op, id, e);
   }
@@ -290,6 +361,13 @@ export class Controle {
     const previa = tela.previa;
     const pedido = montarPedidoLimpeza(analise.analise_id, previa);
     if (pedido === null) return;
+    // Guardado antes de chamar: o fim da limpeza pode chegar antes da resposta de `limpar`.
+    this.fora = {
+      id: null,
+      itens: previa.itens
+        .filter((i) => i.sera_pulado !== null)
+        .map((i) => ({ codigo: i.codigo, nome: i.nome, motivo: i.sera_pulado! })),
+    };
     this.ir(
       { t: "limpando", confirmandoCancelar: false, cancelando: false, erroCancelar: null },
       { progLimpeza: null },
@@ -299,31 +377,58 @@ export class Controle {
     this.op = op;
     try {
       const { limpeza_id } = await this.motor.limpar(pedido);
+      if (this.fora !== null && this.fora.id === null) this.fora.id = limpeza_id;
       if (!this.mesmaEpoca(e)) return;
-      this.fora = {
-        id: limpeza_id,
-        itens: previa.itens
-          .filter((i) => i.sera_pulado !== null)
-          .map((i) => ({ codigo: i.codigo, nome: i.nome, motivo: i.sera_pulado! })),
-      };
       await this.operacaoComecou(op, limpeza_id, e);
     } catch (erro) {
       if (!this.mesmaEpoca(e)) return;
+      this.fora = null;
       this.ir({ t: "confirmacao", previa, erro: comoErroContrato(erro).codigo, enviando: false });
     }
   }
 
+  /**
+   * Lê o resultado da limpeza. Se o motor ainda não fechou o registro
+   * (`limpeza_em_andamento`), espera um pouco e tenta de novo.
+   */
   private async carregarResultado(id: IdOperacao) {
+    if (this.carregandoResultado === id) return;
+    this.carregandoResultado = id;
     const e = this.epoca;
+    const tentativas = this.opcoes.tentativasResultado ?? 10;
+    const espera = this.opcoes.esperaResultadoMs ?? 500;
     try {
-      const r = await this.motor.resultadoLimpeza(id);
-      if (!ehResultadoLimpeza(r)) throw INVALIDA;
-      if (!this.mesmaEpoca(e)) return;
-      this.ir({ t: "resultado", resultado: r, foraDaLimpeza: this.fora?.id === id ? this.fora.itens : [] });
-    } catch (erro) {
-      if (!this.mesmaEpoca(e)) return;
-      this.ir({ t: "erro_limpeza", codigo: comoErroContrato(erro).codigo });
+      for (let n = 1; ; n++) {
+        try {
+          const r = await this.motor.resultadoLimpeza(id);
+          if (!ehResultadoLimpeza(r)) throw INVALIDA;
+          if (!this.mesmaEpoca(e)) return;
+          this.ir({ t: "resultado", resultado: r, foraDaLimpeza: this.fora?.id === id ? this.fora.itens : [] });
+          return;
+        } catch (erro) {
+          if (!this.mesmaEpoca(e)) return;
+          const codigo = comoErroContrato(erro).codigo;
+          if (codigo === "limpeza_em_andamento" && n < tentativas) {
+            await new Promise((r) => setTimeout(r, espera));
+            if (!this.mesmaEpoca(e)) return;
+            continue;
+          }
+          this.ir({ t: "erro_limpeza", codigo, limpezaId: id });
+          return;
+        }
+      }
+    } finally {
+      if (this.carregandoResultado === id) this.carregandoResultado = null;
     }
+  }
+
+  /** "Tentar de novo" na tela de erro do resultado. */
+  tentarResultadoDeNovo() {
+    const t = this.atual.tela;
+    if (t.t !== "erro_limpeza" || t.limpezaId === null) return;
+    const id = t.limpezaId;
+    this.ir({ t: "limpando", confirmandoCancelar: false, cancelando: false, erroCancelar: null });
+    void this.carregarResultado(id);
   }
 
   // ---- Itens da lista ----
