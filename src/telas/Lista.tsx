@@ -239,6 +239,7 @@ export function Lista(p: ListaProps) {
               aria-controls="dica-teclado"
               onClick={() => setTeclado((t) => !t)}
             >
+              <Icone nome="seta" className="seta" />
               Atalhos do teclado
             </button>
           </div>
@@ -321,7 +322,13 @@ function LinhaItem({
             checked={p.marcados.has(item.codigo)}
             disabled={!marcavel}
             onChange={() => p.onAlternar(item.codigo)}
-            aria-describedby={`desc-${item.codigo}`}
+            aria-describedby={[
+              `desc-${item.codigo}`,
+              item.tamanho_estimado && `est-${item.codigo}`,
+              item.precisa_admin && `adm-${item.codigo}`,
+            ]
+              .filter(Boolean)
+              .join(" ")}
           />
         )}
         {soSaber || temSubs ? (
@@ -345,15 +352,16 @@ function LinhaItem({
           aria-label={`${detalhes ? "Fechar" : "Detalhes"}: ${item.nome}`}
           onClick={() => setDetalhes((d) => !d)}
         >
+          <Icone nome="seta" className="seta" />
           {detalhes ? "Fechar" : "Detalhes"}
         </button>
       </div>
 
       {item.tamanho_estimado || item.precisa_admin || bloqueado || temSubs || item.acao === "abrir_desinstalar" ? (
         <div className="extra">
-          {item.tamanho_estimado ? <span>estimado</span> : null}
+          {item.tamanho_estimado ? <span id={`est-${item.codigo}`}>estimado</span> : null}
           {item.precisa_admin ? (
-            <span>
+            <span id={`adm-${item.codigo}`}>
               <Icone nome="escudo" /> pede permissão do Windows
             </span>
           ) : null}
@@ -386,6 +394,7 @@ function LinhaItem({
                 aria-controls={`subs-${item.codigo}`}
                 onClick={() => onAlternarSub(item.codigo, !subAberto)}
               >
+                <Icone nome="seta" className="seta" />
                 {subAberto ? "Esconder a lista" : "Escolher um a um"} ({item.sub_itens.length})
               </button>
               <span>

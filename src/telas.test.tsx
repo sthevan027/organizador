@@ -50,6 +50,17 @@ function lista(analise: Analise, extra: Partial<Parameters<typeof Lista>[0]> = {
 
 const PROIBIDO = /não é usado|nao e usado|não usa mais|nunca usou/i;
 
+describe("leitor de tela na lista", () => {
+  it("descreve a caixa com o destino, o estimado e a permissão do Windows", async () => {
+    const { analise } = await analisar();
+    const itens = analise.itens.map((i) => ({ ...i, tamanho_estimado: true, precisa_admin: true }));
+    const html = lista({ ...analise, itens });
+    const [, codigo, ids] = html.match(/id="marca-([\w-]+)"[^>]*?aria-describedby="([^"]+)"/)!;
+    expect(ids.split(" ")).toEqual([`desc-${codigo}`, `est-${codigo}`, `adm-${codigo}`]);
+    for (const id of ids.split(" ")) expect(html).toContain(`id="${id}"`);
+  });
+});
+
 describe("tela de resultado da análise", () => {
   it("mostra os três grupos e deixa marcado só o Seguro", async () => {
     const { analise } = await analisar();

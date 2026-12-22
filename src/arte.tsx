@@ -9,10 +9,10 @@ const ICONES = {
   alerta: ["...##...", "...##...", "..#..#..", "..#..#..", ".##..##.", ".######.", "###..###", "########"],
 };
 
-export function Icone({ nome }: { nome: keyof typeof ICONES }) {
+export function Icone({ nome, className }: { nome: keyof typeof ICONES; className?: string }) {
   const d = ICONES[nome].flatMap((l, y) => [...l].map((c, x) => (c === "#" ? `M${x} ${y}h1v1h-1z` : ""))).join("");
   return (
-    <svg className="ico" data-icone={nome} width="16" height="16" viewBox="0 0 8 8" shapeRendering="crispEdges" fill="currentColor" aria-hidden="true">
+    <svg className={className ? `ico ${className}` : "ico"} data-icone={nome} width="16" height="16" viewBox="0 0 8 8" shapeRendering="crispEdges" fill="currentColor" aria-hidden="true">
       <path d={d} />
     </svg>
   );
