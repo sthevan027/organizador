@@ -26,7 +26,7 @@ parado ou ocupando espaço à toa e **só apaga o que você aprovar**.
   confirmação, e só nos itens que você marcou.
 - **Nem tudo vai para a Lixeira, e a tela avisa antes de você confirmar.** Cada
   item mostra o destino (Lixeira ou apagado de vez), e a prévia soma os dois.
-  - **Vão para a Lixeira (dá para desfazer):** só os **downloads antigos** e os
+  - **Vão para a Lixeira (normalmente dá para desfazer):** só os **downloads antigos** e os
     **possíveis restos de programas**.
   - **São apagados de vez (sem volta):** arquivos temporários, relatórios de erro,
     cache do Chrome, Edge e Firefox, cache do npm, Yarn, pip, NuGet e Cargo, pastas
@@ -36,7 +36,10 @@ parado ou ocupando espaço à toa e **só apaga o que você aprovar**.
     administrador.
   - Item grande demais para a Lixeira (mais de 90% da capacidade dela, ou capacidade
     que não deu para ler) **não é enviado**: o app o deixa onde está e avisa, em vez
-    de deixar o Windows apagar de vez. Se a Lixeira recusar um item, ele também fica.
+    de deixar o Windows apagar de vez.
+  - Se a Lixeira recusar um item, o app nunca o apaga de vez no lugar dela. Se mesmo
+    assim o Windows apagar o item (ou parte dele) sem passar pela Lixeira, o
+    resultado e o histórico avisam.
 - **Não usa administrador no dia a dia.** O app roda como usuário comum. O
   administrador é pedido (com a janela de permissão do Windows) só em **3 itens**:
   temporários do Windows (`Windows\Temp`, só arquivos com mais de 7 dias),
