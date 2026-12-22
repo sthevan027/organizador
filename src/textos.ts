@@ -165,7 +165,7 @@ export function nomeDaEtapa(codigo: string | null): string {
 }
 
 export function textoErro(codigo: CodigoErro | null): string {
-  return codigo === null ? TEXTO_ERRO.interno : TEXTO_ERRO[codigo];
+  return (codigo && TEXTO_ERRO[codigo]) || TEXTO_ERRO.interno;
 }
 
 /** Data de uso sem nunca afirmar que algo "não é usado". */

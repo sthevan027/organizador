@@ -31,7 +31,7 @@ button,select {font:inherit;color:inherit}
 .botao.grande {min-height:48px;padding:var(--e3) var(--e5);font-size:var(--t-secao)}
 .botao.perigo {background:var(--perigo);color:var(--sobre-perigo);--c:var(--perigo)}
 .botao.perigo:active {background:var(--perigo-forte);--c:var(--perigo-forte)}
-.botao:disabled,.app select:disabled {background:var(--papel);color:var(--suave);--c:var(--linha);cursor:not-allowed;transform:none}
+.botao:disabled,.botao[aria-disabled=true],.app select:disabled {background:var(--papel);color:var(--suave);--c:var(--linha);cursor:not-allowed;transform:none}
 .texto-botao {border:0;background:none;padding:var(--e1) var(--e2);margin:0 -8px;min-height:32px;white-space:nowrap;color:var(--tinta-acao);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;cursor:pointer;display:inline-flex;align-items:center;gap:var(--e2)}
 .texto-botao:focus-visible {outline-offset:0}
 .conteudo {flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:var(--e4) var(--e5) var(--e6);scroll-padding:16px;scrollbar-color:var(--borda) transparent;scrollbar-width:thin}
@@ -126,7 +126,7 @@ input[type=checkbox]:not([role=switch]):focus-visible {outline-offset:2px}
 .campos {display:flex;flex-wrap:wrap;gap:var(--e4);margin-top:var(--e3)}
 .campos label {display:grid;gap:var(--e1);font-weight:600}
 @media (hover:hover) {
-  .botao:enabled:not(.primario,.perigo):hover {background:var(--marcado)}
+  .botao:enabled:not(.primario,.perigo,[aria-disabled=true]):hover {background:var(--marcado)}
   .botao.primario:enabled:hover {background:var(--acao-forte);--c:var(--acao-forte)}
   .botao.perigo:enabled:hover {background:var(--perigo-forte);--c:var(--perigo-forte)}
   .texto-botao:hover {text-decoration-thickness:2px}
@@ -284,6 +284,7 @@ input[type=checkbox]:not([role=switch]):focus-visible {outline-offset:2px}
   .b-lado {flex:none;width:auto;overflow:visible;border-right:0;border-bottom:1px solid var(--linha)}
   .b-meio {flex:none;min-height:0;overflow:visible}
   .conteudo {flex:none;overflow:visible}
+  .b-corpo>.b-pe {padding:var(--e3) var(--e4) var(--e4);background:var(--folha)}
 }
 @media (prefers-color-scheme: dark) {
   :root {color-scheme:dark; --papel:#181129; --folha:#221a38; --tinta:#efebfa; --suave:#b9afd4; --linha:#3d325a; --borda:#8d81b0; --acao:#a993ff; --acao-forte:#c0b0ff; --sobre-acao:#181129; --tinta-acao:#b9a7ff; --marcado:#30254f; --volta:#4cc48b; --volta-texto:#6cd6a3; --cuidado:#f0a04b; --cuidado-texto:#f5b572; --perigo:#c9382f; --perigo-forte:#a92a22; --sobre-perigo:#ffffff; --perigo-texto:#ff9f97; --bloco-a:#67719a; --bloco-b:#5f6992; --oco:#7680a6; --corpo:#8a70f2; --corpo-escuro:#6a50d2; --rotulo:#efebfa; --metal:#aab1cb; --traco:#0c0718; --palha:#f0b04e; --palha-escura:#c98530; --cabo:#a87440; --bochecha:#f09aa8;}

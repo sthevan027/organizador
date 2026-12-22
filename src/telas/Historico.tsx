@@ -1,5 +1,7 @@
 // Tela 2.7: Histórico.
+import { useEffect, useRef } from "react";
 import type { CodigoErro, EstadoOperacao, ResumoLimpeza } from "../contrato";
+import { focoPerdido } from "../foco";
 import { contar, formatarBytes, formatarDiaHora } from "../formato";
 import { textoErro } from "../textos";
 import { Caixa, Colunas, Fita } from "./comum";
@@ -24,6 +26,18 @@ const NOME_ESTADO: Record<EstadoOperacao, string> = {
 };
 
 export function Historico(p: HistoricoProps) {
+  const lista = useRef<HTMLUListElement>(null);
+  const mais = useRef<HTMLButtonElement>(null);
+  const antes = useRef(p.limpezas?.length ?? 0);
+  // Depois de "Carregar mais", o foco vai para o primeiro item novo (se a pessoa não saiu dali).
+  useEffect(() => {
+    const total = p.limpezas?.length ?? 0;
+    const tinha = antes.current;
+    antes.current = total;
+    if (tinha === 0 || total <= tinha) return;
+    const ativo = document.activeElement;
+    if (focoPerdido(ativo) || ativo === mais.current) (lista.current?.children[tinha] as HTMLElement | undefined)?.focus();
+  }, [p.limpezas]);
   return (
     <Colunas rotuladoPor="titulo-historico">
       <h1 id="titulo-historico" tabIndex={-1}>
@@ -40,9 +54,9 @@ export function Historico(p: HistoricoProps) {
       {p.limpezas === null && !p.erro ? <p role="status">Carregando...</p> : null}
       {p.limpezas !== null && p.limpezas.length === 0 ? <p>Nenhuma limpeza ainda.</p> : null}
       {p.limpezas && p.limpezas.length > 0 ? (
-        <ul className="registros">
+        <ul className="registros" ref={lista}>
           {p.limpezas.map((l) => (
-            <li key={l.limpeza_id}>
+            <li key={l.limpeza_id} tabIndex={-1}>
               <span className="nome">
                 {formatarDiaHora(l.terminada_em)} ({NOME_ESTADO[l.estado]})
               </span>
@@ -65,7 +79,11 @@ export function Historico(p: HistoricoProps) {
       ) : null}
       {p.temMais ? (
         <p>
-          <button type="button" className="botao" onClick={p.onCarregarMais} disabled={p.carregandoMais}>
+          <button type="button" className="botao" ref={mais}
+            // aria-disabled em vez de disabled: o foco fica no botão enquanto carrega.
+            aria-disabled={p.carregandoMais}
+            onClick={() => (p.carregandoMais ? undefined : p.onCarregarMais())}
+          >
             {p.carregandoMais ? "Carregando..." : "Carregar mais"}
           </button>
         </p>

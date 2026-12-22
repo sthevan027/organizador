@@ -1,8 +1,9 @@
 // Telas 2.5 (Limpando) e 2.6 (Resultado).
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Mascote } from "../arte";
 import type { CodigoErro, PreviaLimpeza, ProgressoLimpeza, ResultadoLimpeza } from "../contrato";
 import type { ForaDaLimpeza } from "../controle";
+import { useResgatarFoco } from "../foco";
 import { contar, formatarBytes } from "../formato";
 import { ITENS_COM_AJUDANTE, TEXTO_APAGADO_SEM_LIXEIRA, TEXTO_PASSO_COM_ADMIN, TEXTO_PULO, textoErro } from "../textos";
 import { Barra, Caixa, Colunas, Etapas, Fita, Selo } from "./comum";
@@ -29,6 +30,23 @@ export function Limpando(p: LimpandoProps) {
   const parando = p.cancelando === true || p.progresso?.estado === "cancelando";
   const passoComAdmin = p.progresso?.item_atual != null && ITENS_COM_AJUDANTE.includes(p.progresso.item_atual);
   const perguntando = !parando && p.confirmandoCancelar;
+  const h1 = useRef<HTMLHeadingElement>(null);
+  useResgatarFoco(
+    parando ? "parando" : perguntando ? "pergunta" : p.erroCancelar ? "erro" : "limpando",
+    () => h1.current?.closest("main")?.querySelector<HTMLElement>("[data-foco]") ?? h1.current,
+  );
+  const desistir = p.onDesistirCancelar;
+  // Esc fecha a pergunta e a limpeza continua, esteja o foco onde estiver.
+  useEffect(() => {
+    if (!perguntando) return;
+    const aoTeclar = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      desistir();
+    };
+    document.addEventListener("keydown", aoTeclar);
+    return () => document.removeEventListener("keydown", aoTeclar);
+  }, [perguntando, desistir]);
   const itens = (p.previa?.itens ?? []).filter((x) => x.sera_pulado === null);
   const total = p.progresso?.itens_total ?? null;
   const posicao = p.progresso?.item_atual == null ? null : itens.findIndex((x) => x.codigo === p.progresso?.item_atual);
@@ -42,7 +60,7 @@ export function Limpando(p: LimpandoProps) {
       rotuladoPor="titulo-limpando"
       lado={
         <>
-          <h1 id="titulo-limpando" tabIndex={-1}>
+          <h1 id="titulo-limpando" tabIndex={-1} ref={h1}>
             {parando ? "Parando a limpeza..." : "Limpando..."}
           </h1>
           <Barra feitos={p.progresso?.itens_concluidos ?? 0} total={total} rotulo="Andamento da limpeza" />
@@ -62,7 +80,7 @@ export function Limpando(p: LimpandoProps) {
             </Caixa>
           ) : null}
           {p.erroCancelar && !parando ? (
-            <Caixa tipo="erro" papel="alert">
+            <Caixa tipo="erro" papel="alert" foco>
               Não deu para parar a limpeza. Ela continua. {textoErro(p.erroCancelar)}
             </Caixa>
           ) : null}
@@ -77,10 +95,10 @@ export function Limpando(p: LimpandoProps) {
           <Caixa tipo="atencao" papel="alert">
             O que já foi apagado não volta. Parar a limpeza agora?
             <span className="acoes">
-              <button type="button" className="botao perigo" onClick={p.onConfirmarCancelar} autoFocus>
+              <button type="button" className="botao perigo" onClick={p.onConfirmarCancelar}>
                 Sim, parar a limpeza
               </button>
-              <button type="button" className="botao" onClick={p.onDesistirCancelar}>
+              <button type="button" className="botao" onClick={p.onDesistirCancelar} autoFocus>
                 Continuar limpando
               </button>
             </span>

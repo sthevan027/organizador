@@ -1,5 +1,5 @@
 // Tela 2.4: Confirmação. Só aqui o app pede o "sim" final.
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Icone } from "../arte";
 import { ItensComAdmin, itensComAdmin, JanelaPermissao } from "../JanelaPermissao";
 import { analiseExpirou, type CodigoErro, type ItemPrevia, type PreviaLimpeza } from "../contrato";
@@ -43,6 +43,15 @@ export function Confirmacao({
 }: ConfirmacaoProps) {
   const [janela, setJanela] = useState(false);
   const [venceuNoClique, setVenceuNoClique] = useState(false);
+  const voltar = useRef<HTMLButtonElement>(null);
+  // Foco inicial em "Voltar". Em uma coluna só ele fica depois da lista: focar ali abriria a tela
+  // rolada para baixo, então o foco vai para o título.
+  useEffect(() => {
+    const main = voltar.current?.closest("main");
+    if (main && getComputedStyle(main).flexDirection === "column") {
+      main.querySelector("h1")?.focus({ preventScroll: true });
+    } else voltar.current?.focus();
+  }, []);
   const expirou = (quando: Date) => validaAte !== undefined && analiseExpirou({ valida_ate: validaAte }, quando);
   const velha =
     venceuNoClique ||
@@ -66,6 +75,7 @@ export function Confirmacao({
     <Colunas
       rotuladoPor="titulo-confirmacao"
       onKeyDown={aoTeclar}
+      peNoFim
       lado={
         previa ? (
           <div className="b-total" role="group" aria-label="Totais">
@@ -78,7 +88,7 @@ export function Confirmacao({
       }
       pe={
         <>
-          <button type="button" className="botao" onClick={onVoltar} autoFocus>
+          <button type="button" className="botao" onClick={onVoltar} ref={voltar}>
             Voltar
           </button>
           {velha ? (

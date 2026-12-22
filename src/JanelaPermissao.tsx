@@ -30,6 +30,11 @@ export function umaVez(acao: () => void): () => void {
   };
 }
 
+/** Clicar fora (no fundo da janela) não tira o foco do botão em que a pessoa estava. */
+export function manterFocoNoClique(e: { target: unknown; currentTarget: unknown; preventDefault(): void }) {
+  if (e.target === e.currentTarget) e.preventDefault();
+}
+
 export function JanelaPermissao({
   children,
   classeContinuar,
@@ -65,6 +70,7 @@ export function JanelaPermissao({
       className="janela"
       aria-labelledby="titulo-permissao"
       aria-modal="true"
+      onMouseDown={manterFocoNoClique}
       // O Esc não pode chegar à tela de baixo, que voltaria para a lista.
       onKeyDown={(e) => {
         if (e.key === "Escape") {

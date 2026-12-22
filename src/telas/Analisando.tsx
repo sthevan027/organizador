@@ -2,6 +2,7 @@
 import { useRef } from "react";
 import { Mascote } from "../arte";
 import type { CodigoErro, ProgressoAnalise } from "../contrato";
+import { useResgatarFoco } from "../foco";
 import { PARTES } from "../partes";
 import { formatarBytes } from "../formato";
 import { nomeDaEtapa, textoErro } from "../textos";
@@ -21,6 +22,11 @@ export function Analisando({ progresso, cancelando, erroCancelar = null, onCance
   const atualAgora = progresso?.item_atual == null ? null : PARTES.indexOf(progresso.item_atual);
   // Entre um aviso e outro o motor pode não dizer a parte: fica na última.
   const ultima = useRef(-1);
+  const h1 = useRef<HTMLHeadingElement>(null);
+  useResgatarFoco(
+    parando ? "parando" : erroCancelar ? "erro" : "analisando",
+    () => h1.current?.closest("main")?.querySelector<HTMLElement>("[data-foco]") ?? h1.current,
+  );
   if (atualAgora !== null && atualAgora >= 0) ultima.current = atualAgora;
   // Sem lista quando ela não bate com o motor: parte desconhecida ou outro total.
   const comLista = atualAgora !== -1 && (total === null || total === PARTES.length);
@@ -30,7 +36,7 @@ export function Analisando({ progresso, cancelando, erroCancelar = null, onCance
       rotuladoPor="titulo-analisando"
       lado={
         <>
-          <h1 id="titulo-analisando" tabIndex={-1}>
+          <h1 id="titulo-analisando" tabIndex={-1} ref={h1}>
             {parando ? "Parando a análise..." : "Analisando o disco..."}
           </h1>
           <p className="suave">Só estamos olhando. Nada é apagado.</p>
@@ -47,7 +53,7 @@ export function Analisando({ progresso, cancelando, erroCancelar = null, onCance
             ) : null}
           </div>
           {erroCancelar ? (
-            <Caixa tipo="erro" papel="alert">
+            <Caixa tipo="erro" papel="alert" foco>
               Não deu para parar a análise. Ela continua. {textoErro(erroCancelar)}
             </Caixa>
           ) : null}

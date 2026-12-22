@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icone, Logo, Mascote } from "../arte";
 
 /** A navegação principal é montada no App e aparece no pé da coluna esquerda. */
@@ -12,6 +12,7 @@ export function Colunas({
   className = "",
   rotuladoPor,
   onKeyDown,
+  peNoFim = false,
 }: {
   lado?: ReactNode;
   pe?: ReactNode;
@@ -19,22 +20,47 @@ export function Colunas({
   className?: string;
   rotuladoPor?: string;
   onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
+  /** Em uma coluna só, os botões vêm depois do conteúdo, na tela e na ordem do Tab. */
+  peNoFim?: boolean;
 }) {
   const nav = useContext(Navegacao);
+  const main = useRef<HTMLElement>(null);
+  const [umaColuna, setUmaColuna] = useState(false);
+  const botaoComFoco = useRef(-1);
+  const botoes = () => Array.from(main.current?.querySelectorAll<HTMLElement>(".b-pe button") ?? []);
+  // Quem decide quando é uma coluna só é o CSS; aqui só se lê o resultado.
+  useLayoutEffect(() => {
+    const el = main.current;
+    if (!peNoFim || !el) return;
+    const medir = () => {
+      botaoComFoco.current = botoes().indexOf(document.activeElement as HTMLElement);
+      setUmaColuna(getComputedStyle(el).flexDirection === "column");
+    };
+    medir();
+    const observador = new ResizeObserver(medir);
+    observador.observe(el);
+    return () => observador.disconnect();
+  }, [peNoFim]);
+  // Mudar os botões de lugar os recria: quem estava num deles continua nele.
+  useLayoutEffect(() => {
+    botoes()[botaoComFoco.current]?.focus({ preventScroll: true });
+  }, [umaColuna]);
+  const rodape = pe ? <div className="b-pe">{pe}</div> : null;
   return (
-    <main className={`b-corpo ${className}`} aria-labelledby={rotuladoPor} onKeyDown={onKeyDown}>
+    <main ref={main} className={`b-corpo ${className}`} aria-labelledby={rotuladoPor} onKeyDown={onKeyDown}>
       <div className="b-lado">
         <p className="b-marca">
           <Logo />
           Varrebit
         </p>
         <div className="b-meio">{lado}</div>
-        {pe ? <div className="b-pe">{pe}</div> : null}
+        {umaColuna ? null : rodape}
         {nav}
       </div>
       <div className="conteudo">
         <div className="miolo">{children}</div>
       </div>
+      {umaColuna ? rodape : null}
     </main>
   );
 }
@@ -127,14 +153,17 @@ export function Caixa({
   titulo,
   children,
   papel = "note",
+  foco = false,
 }: {
   tipo: "info" | "atencao" | "erro" | "exemplo";
   titulo?: string;
   children: ReactNode;
   papel?: "note" | "alert" | "status";
+  /** A caixa pode receber o foco quando o botão que o tinha some. */
+  foco?: boolean;
 }) {
   return (
-    <div className={`caixa caixa-${tipo}`} role={papel}>
+    <div className={`caixa caixa-${tipo}`} role={papel} {...(foco ? { tabIndex: -1, "data-foco": true } : {})}>
       {tipo === "atencao" || tipo === "erro" ? <Icone nome="alerta" /> : null}
       <div>
         {titulo ? <strong>{titulo} </strong> : null}

@@ -340,7 +340,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     case "aviso":
       corpo = (
         <AvisoSemanal
-          key={avisoTela.versao}
+          versao={avisoTela.versao}
           estado={avisoTela.estado}
           erro={avisoTela.erro}
           salvando={avisoTela.salvando}
