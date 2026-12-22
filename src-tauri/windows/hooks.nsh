@@ -13,6 +13,9 @@
 ; Tauri apaga as pastas com o identificador do app; a pasta do histórico e do
 ; aviso se chama "Organizador" e é apagada aqui. Sem isso, ela fica.
 !macro NSIS_HOOK_POSTUNINSTALL
+  ; Em perMachine o contexto padrao e "all" ($LOCALAPPDATA viraria ProgramData):
+  ; fixa o usuario atual antes de usar a variavel, sem depender do modelo do Tauri.
+  SetShellVarContext current
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1
   ${AndIf} "$LOCALAPPDATA" != ""
