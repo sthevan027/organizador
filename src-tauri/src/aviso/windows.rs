@@ -354,7 +354,12 @@ mod testes {
                 "o dia novo não foi gravado: {saida}"
             );
             assert!(saida.contains("--aviso-semanal"));
-            assert!(saida.contains("LeastPrivilege"));
+            // O Windows omite o nível padrão (LeastPrivilege) ao exportar; o que importa é
+            // que a tarefa NÃO pede privilégio máximo.
+            assert!(
+                !saida.contains("HighestAvailable"),
+                "a tarefa não pode pedir administrador: {saida}"
+            );
         }));
         let removeu = ag.remover();
         assert_eq!(removeu, Ok(()));
