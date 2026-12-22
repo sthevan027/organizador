@@ -130,7 +130,7 @@ export const AVISO_POR_CODIGO: Record<string, string> = {
 };
 
 /** Passos que usam o ajudante do Windows com permissão de administrador: não param no meio. */
-export const ITENS_COM_AJUDANTE: readonly string[] = ["hibernacao", "componentes_windows"];
+export const ITENS_COM_AJUDANTE: readonly string[] = ["hibernacao", "componentes_windows", "temporarios_windows"];
 
 export const TEXTO_PASSO_COM_ADMIN =
   "Este passo usa a permissão do Windows e não para no meio. Cancelar vale para depois deste passo.";

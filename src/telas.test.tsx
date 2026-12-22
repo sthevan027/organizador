@@ -343,6 +343,9 @@ describe("tarefa 8: hibernação e passos com administrador", () => {
       bytes_liberados: 0, bytes_enviados_lixeira: 0, erro: null,
     });
     const props = { nomeAtual: "x", confirmandoCancelar: false, onCancelar: nada, onConfirmarCancelar: nada, onDesistirCancelar: nada };
+    for (const c of ["componentes_windows", "temporarios_windows"]) {
+      expect(renderToStaticMarkup(<Limpando {...props} progresso={prog(c)} />)).toContain("Cancelar depois deste passo");
+    }
     const admin = renderToStaticMarkup(<Limpando {...props} progresso={prog("hibernacao")} />);
     expect(admin).toContain("não para no meio");
     expect(admin).toContain("Cancelar depois deste passo");
