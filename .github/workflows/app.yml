@@ -45,6 +45,9 @@ jobs:
       - name: Rust - Lixeira real (só arquivos do teste)
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked real_lixeira -- --include-ignored --nocapture
 
+      - name: Rust - Agendador e notificação reais (tarefa de teste, removida no fim)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked real_aviso_ -- --include-ignored --nocapture
+
       - name: Rust - clippy e testes com a raiz de teste
         run: |
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked --features raiz-de-teste -- -D warnings

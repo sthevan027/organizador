@@ -536,6 +536,9 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
     async lerAvisoSemanal() {
       return aviso;
     },
+    async abertoPeloAviso() {
+      return false;
+    },
     async executarAcaoItem() {
       // No exemplo, não abre nada.
     },

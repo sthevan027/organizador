@@ -5,11 +5,13 @@
 //! recusados até a etapa 8. As telas ainda não chamam a limpeza (etapa 6).
 
 pub mod analise;
+pub mod aviso;
 pub mod contrato;
 
 use analise::sistema::SistemaReal;
 use analise::{Emissor, Motor};
 use contrato::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 
@@ -108,15 +110,57 @@ fn historico(
     motor.historico(&pedido)
 }
 
+/// Salva a configuração e cria, atualiza ou remove a tarefa do Agendador.
 #[tauri::command]
-fn aviso_semanal(config: ConfigAvisoSemanal) -> Result<EstadoAvisoSemanal, ErroContrato> {
-    validar_config_aviso(&config)?;
-    nao_implementado()
+fn aviso_semanal(
+    servico: State<'_, aviso::Servico>,
+    config: ConfigAvisoSemanal,
+) -> Result<EstadoAvisoSemanal, ErroContrato> {
+    servico.aplicar(config)
 }
 
+/// Só lê o estado do aviso e do agendamento.
 #[tauri::command]
-fn ler_aviso_semanal() -> Result<EstadoAvisoSemanal, ErroContrato> {
-    nao_implementado()
+fn ler_aviso_semanal(
+    servico: State<'_, aviso::Servico>,
+) -> Result<EstadoAvisoSemanal, ErroContrato> {
+    Ok(servico.estado())
+}
+
+/// O app abriu pelo clique na notificação do aviso? `true` uma vez só.
+#[tauri::command]
+fn aberto_pelo_aviso(aberto: State<'_, AbertoPeloAviso>) -> bool {
+    aberto.0.swap(false, Ordering::SeqCst)
+}
+
+/// Guarda se o app foi aberto pela notificação, até a tela perguntar.
+struct AbertoPeloAviso(AtomicBool);
+
+/// Modos sem janela, chamados pelo Agendador e pelo desinstalador. Devolve o
+/// código de saída do processo.
+fn rodar_sem_janela(modo: aviso::Modo) -> i32 {
+    let Ok(raizes) = analise::raizes::raizes_do_processo() else {
+        analise::registro::linha("raizes_indisponiveis", &[]);
+        return 2;
+    };
+    let armazem = aviso::Armazem::novo(aviso::pasta_do_aviso(&raizes));
+    match modo {
+        aviso::Modo::RemoverAviso => {
+            aviso::remover_aviso(&armazem, aviso::agendador_do_app().as_ref())
+        }
+        aviso::Modo::SoAnalisar => {
+            let estado = aviso::rodar_so_analisar(
+                &raizes,
+                &SistemaReal,
+                std::time::SystemTime::now(),
+                &armazem,
+                aviso::notificador_do_app().as_ref(),
+                aviso::MINIMO_PARA_AVISAR,
+            );
+            i32::from(estado == EstadoOperacao::Falhou)
+        }
+        aviso::Modo::Janela => 0,
+    }
 }
 
 /// Executa uma ação da lista fixa do item (hoje só `abrir_desinstalar`).
@@ -127,6 +171,11 @@ fn executar_acao_item(pedido: PedidoAcaoItem) -> Result<(), ErroContrato> {
 }
 
 pub fn run() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let modo = aviso::modo_dos_argumentos(&args);
+    if modo != aviso::Modo::Janela {
+        std::process::exit(rodar_sem_janela(modo));
+    }
     // App final: só as pastas reais. Build de teste: pasta de teste obrigatória.
     let raizes = match analise::raizes::raizes_do_processo() {
         Ok(r) => r,
@@ -135,9 +184,17 @@ pub fn run() {
             std::process::exit(2);
         }
     };
+    let servico_aviso = aviso::Servico::novo(
+        aviso::Armazem::novo(aviso::pasta_do_aviso(&raizes)),
+        aviso::agendador_do_app(),
+    );
     let motor = Motor::novo(raizes, Arc::new(SistemaReal));
     tauri::Builder::default()
         .manage(motor)
+        .manage(servico_aviso)
+        .manage(AbertoPeloAviso(AtomicBool::new(aviso::abriu_pelo_aviso(
+            &args,
+        ))))
         .invoke_handler(tauri::generate_handler![
             iniciar_analise,
             resultado_analise,
@@ -150,6 +207,7 @@ pub fn run() {
             historico,
             aviso_semanal,
             ler_aviso_semanal,
+            aberto_pelo_aviso,
             executar_acao_item,
         ])
         .run(tauri::generate_context!())

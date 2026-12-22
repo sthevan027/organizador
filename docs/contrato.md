@@ -9,7 +9,7 @@ Fonte em código: `src-tauri/src/contrato.rs` (Rust) e `src/contrato.ts` (TypeSc
 3. **Datas** em RFC 3339 UTC. **Tamanhos** em bytes inteiros.
 4. **Uma operação por vez** (análise ou limpeza). Outra tentativa dá `ja_existe_operacao_em_andamento`.
 5. **A análise vale 30 minutos** (`valida_ate`) e serve para uma limpeza só.
-6. **Nada é apagado nesta etapa.** Os comandos de análise (`iniciar_analise`, `resultado_analise`, `verificar_item`, `operacao_atual`, `cancelar` da análise) só leem. Os de limpeza, histórico e aviso semanal respondem `nao_implementado`, com validação onde há validador. Item sem nada a limpar (0 bytes) não é listado. Item que precisa de administrador aparece como `precisa_admin`, com tamanho estimado, sem pedir permissão.
+6. **Nada é apagado nesta etapa.** Os comandos de análise (`iniciar_analise`, `resultado_analise`, `verificar_item`, `operacao_atual`, `cancelar` da análise) só leem. Os de limpeza e histórico respondem `nao_implementado`, com validação onde há validador. O aviso semanal (`aviso_semanal`, `ler_aviso_semanal`, `aberto_pelo_aviso`) está implementado (tarefa 7). Item sem nada a limpar (0 bytes) não é listado. Item que precisa de administrador aparece como `precisa_admin`, com tamanho estimado, sem pedir permissão.
 7. Repositório público: exemplos sem caminho pessoal (`C:\Exemplo\...` apenas).
 
 ## Unidade de limpeza e sub-itens
@@ -54,6 +54,7 @@ Itens com `sub_itens` (downloads, possíveis restos de programas, pastas de comp
 | `historico` | `{ pagina, por_pagina }` | `PaginaHistorico` | só lê |
 | `aviso_semanal` | `ConfigAvisoSemanal` | `EstadoAvisoSemanal` | agenda |
 | `ler_aviso_semanal` | , | `EstadoAvisoSemanal` | só lê |
+| `aberto_pelo_aviso` | , | `boolean` | `true` uma única vez: o app foi aberto ao clicar no aviso; a tela vai direto para a análise |
 | `executar_acao_item` | `{ analise_id, codigo, acao }` | , | só `abrir_desinstalar`, lista fixa |
 
 ### `limpar`: o que é recusado, em ordem
@@ -164,11 +165,12 @@ Um canal por tipo de operação, sempre com `operacao_id` (o `analise_id` ou o `
 
 ## Campos pedidos pela tela
 
-Cobertos: todos os P1 e os P2 da seção 6 de `organizador-telas.md`, com `valida_ate` no papel de `expira_em`. **Fora desta etapa (P3):** abrir a análise a partir do aviso, versão do contrato e do motor, contagem de arquivos anulável.
+Cobertos: todos os P1 e os P2 da seção 6 de `organizador-telas.md`, com `valida_ate` no papel de `expira_em`. **Fora desta etapa (P3):** versão do contrato e do motor, contagem de arquivos anulável.
 
 ## Notas de desenho para as próximas etapas
 
 - **Aviso semanal:** fica só no Agendador de Tarefas do Windows, criado pelo app quando a pessoa liga o aviso e removido quando desliga. O app **não** usa a chave `Run` do Registro nem pasta Inicializar (o Defender trata isso como persistência). `agendamento_ativo` e o erro `agendamento_falhou` refletem esse agendamento.
+- **Aviso semanal (tarefa 7):** tarefa `Organizador - Aviso semanal` no Agendador do usuário atual, sem administrador (`LeastPrivilege`), semanal, chamando o app com `--aviso-semanal`. Esse modo só analisa (nunca chama limpeza, Lixeira ou administrador; há teste que prova isso), grava o resultado em `aviso.json` e mostra uma notificação com o total (itens seguros e "você decide" sem administrador). Abaixo de 100 MiB, ou sem nada a limpar, **não há notificação**, mas o resultado fica salvo em `ultimo_resultado`. Clicar abre o app (`--abrir-analise`) e `aberto_pelo_aviso` devolve `true` uma vez. Desligar remove a tarefa e as chaves do usuário (`organizador-aviso`, AppUserModelId). **Desinstalador (tarefa 9):** chamar `organizador.exe --remover-aviso`; remove a tarefa, desliga o aviso e não cria nada. O teste real do Agendador roda só na CI (`GITHUB_ACTIONS`) e remove a tarefa no fim.
 - **Testes da Etapa 3:** o motor, no build de teste, exige uma raiz de teste e aborta se ela faltar. Esse desvio existe só no build de teste (`cfg(test)` ou recurso de teste) e nunca no app final. Não faz parte do contrato com a tela.
 - **Pendente da tarefa 8:** religar a hibernação (seção 5, regra 8 do plano do app) ainda **não tem comando** neste contrato. O comando entra na tarefa 8.
 - **CI:** o job `sondagem-windows` só informa admin, UAC, unidades C: e D: e `LongPathsEnabled` do runner, sem variáveis de ambiente.

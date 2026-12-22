@@ -59,6 +59,8 @@ export const historico = (pedido: PedidoHistorico) =>
 export const avisoSemanal = (config: ConfigAvisoSemanal) =>
   chamar<EstadoAvisoSemanal>("aviso_semanal", { config });
 export const lerAvisoSemanal = () => chamar<EstadoAvisoSemanal>("ler_aviso_semanal");
+/** `true` uma única vez: o app foi aberto ao clicar no aviso semanal. */
+export const abertoPeloAviso = () => chamar<boolean>("aberto_pelo_aviso");
 export const executarAcaoItem = (pedido: PedidoAcaoItem) =>
   chamar<void>("executar_acao_item", { pedido });
 
@@ -89,6 +91,7 @@ export interface Motor {
   historico(pedido: PedidoHistorico): Promise<PaginaHistorico>;
   avisoSemanal(config: ConfigAvisoSemanal): Promise<EstadoAvisoSemanal>;
   lerAvisoSemanal(): Promise<EstadoAvisoSemanal>;
+  abertoPeloAviso(): Promise<boolean>;
   executarAcaoItem(pedido: PedidoAcaoItem): Promise<void>;
   ouvirProgressoAnalise(aoReceber: (p: ProgressoAnalise) => void): Promise<() => void>;
   ouvirProgressoLimpeza(aoReceber: (p: ProgressoLimpeza) => void): Promise<() => void>;
@@ -107,6 +110,7 @@ export const motorReal: Motor = {
   historico,
   avisoSemanal,
   lerAvisoSemanal,
+  abertoPeloAviso,
   executarAcaoItem,
   ouvirProgressoAnalise,
   ouvirProgressoLimpeza,
