@@ -421,8 +421,8 @@ mod windows_impl {
                         for pasta in pastas.flatten() {
                             if let Ok(itens) = std::fs::read_dir(pasta.path()) {
                                 for i in itens.flatten() {
-                                    let mesmo =
-                                        i.metadata().map(|m| m.len()) == Ok(dados.len() as u64);
+                                    let mesmo = i.metadata().map(|m| m.len()).ok()
+                                        == Some(dados.len() as u64);
                                     if mesmo {
                                         achados += 1;
                                     }
