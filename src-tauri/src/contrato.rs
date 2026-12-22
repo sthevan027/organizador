@@ -514,6 +514,9 @@ pub enum MotivoPulo {
     /// O Windows não aceitou mandar para a Lixeira (ex.: caminho longo demais
     /// ou item grande demais). O item ficou onde estava; nada foi apagado.
     LixeiraRecusou,
+    /// O item é maior que a Lixeira do volume (ou não deu para ler a
+    /// capacidade). Não foi enviado: ficou onde estava.
+    NaoCabeNaLixeira,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -536,14 +539,20 @@ pub struct ItemApagado {
     pub bytes_liberados: u64,
     /// Bytes movidos para a Lixeira. Fica em 0 quando o destino é `definitivo`.
     pub bytes_enviados_lixeira: u64,
+    /// `true` só quando o plano era a Lixeira e o item sumiu sem chegar lá (o
+    /// Windows o apagou de vez). Exige `destino` `definitivo`; os bytes entram
+    /// em `bytes_liberados`, porque o espaço foi mesmo liberado.
+    #[serde(default)]
+    pub sem_lixeira: bool,
 }
 
 impl ItemApagado {
     pub fn invariantes_ok(&self) -> bool {
-        match self.destino {
-            Destino::Lixeira => self.bytes_liberados == 0,
-            Destino::Definitivo => self.bytes_enviados_lixeira == 0,
-        }
+        (!self.sem_lixeira || self.destino == Destino::Definitivo)
+            && match self.destino {
+                Destino::Lixeira => self.bytes_liberados == 0,
+                Destino::Definitivo => self.bytes_enviados_lixeira == 0,
+            }
     }
 }
 
@@ -648,6 +657,9 @@ pub struct ResumoLimpeza {
     pub itens_apagados: u32,
     pub itens_pulados: u32,
     pub itens_com_erro: u32,
+    /// Quantos itens apagados saíram sem passar pela Lixeira (`sem_lixeira`).
+    #[serde(default)]
+    pub itens_sem_lixeira: u32,
 }
 
 /// Onde o histórico está guardado.

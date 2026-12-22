@@ -540,6 +540,225 @@ fn caso7_lixeira_que_recusa_nunca_vira_apagar_de_vez() {
     assert_eq!(r.bytes_nao_apagados, 7_000);
 }
 
+#[test]
+fn item_maior_que_a_lixeira_nao_e_enviado_e_fica_no_lugar() {
+    let amb = amb_completo();
+    let a = amb.analisar();
+    let dl = sub(&a, "downloads_antigos", "instalador_velho");
+    let arquivo = amb.arv.caminho("usuario/Downloads/instalador_velho.exe");
+    let antes = foto(&arquivo);
+    // 7_000 bytes não cabem em 90% de 7_000.
+    *amb.lixeira.capacidade.lock().unwrap() = Some(7_000);
+    let r = amb.limpar(&a, &[&dl]);
+    assert!(pulado(&r, &dl, MotivoPulo::NaoCabeNaLixeira));
+    assert!(!pulado(&r, &dl, MotivoPulo::LixeiraRecusou));
+    assert!(
+        amb.lixeira.chamadas.lock().unwrap().is_empty(),
+        "nem tentou"
+    );
+    assert!(existe(&arquivo));
+    assert_eq!(foto(&arquivo), antes, "conteúdo intacto");
+    assert_eq!(r.bytes_enviados_lixeira + r.bytes_liberados, 0);
+    assert_eq!(r.bytes_nao_apagados, 7_000);
+    assert!(r.erros.is_empty(), "{r:?}");
+}
+
+#[test]
+fn capacidade_ilegivel_na_duvida_nao_envia() {
+    let amb = amb_completo();
+    let a = amb.analisar();
+    let dl = sub(&a, "downloads_antigos", "instalador_velho");
+    *amb.lixeira.capacidade.lock().unwrap() = None;
+    let r = amb.limpar(&a, &[&dl]);
+    assert!(pulado(&r, &dl, MotivoPulo::NaoCabeNaLixeira));
+    assert!(existe(
+        &amb.arv.caminho("usuario/Downloads/instalador_velho.exe")
+    ));
+    assert!(amb.lixeira.chamadas.lock().unwrap().is_empty());
+}
+
+#[test]
+fn item_que_cabe_com_folga_ainda_e_enviado() {
+    let amb = amb_completo();
+    let a = amb.analisar();
+    let dl = sub(&a, "downloads_antigos", "instalador_velho");
+    // 90% de 7_778 = 7_000,2: cabe no limite.
+    *amb.lixeira.capacidade.lock().unwrap() = Some(7_778);
+    let r = amb.limpar(&a, &[&dl]);
+    assert!(r.pulados.is_empty(), "{r:?}");
+    assert_eq!(r.bytes_enviados_lixeira, 7_000);
+}
+
+#[test]
+fn lixeira_que_falha_mas_o_item_sumiu_vira_apagado_sem_lixeira() {
+    let amb = amb_completo();
+    let a = amb.analisar();
+    let dl = sub(&a, "downloads_antigos", "instalador_velho");
+    amb.lixeira.apagar_e_recusar.store(true, Ordering::Relaxed);
+    let r = amb.limpar(&a, &[&dl]);
+    assert!(!existe(
+        &amb.arv.caminho("usuario/Downloads/instalador_velho.exe")
+    ));
+    let ap = apagado(&r, &dl).expect("o item sumiu: tem de constar como apagado");
+    assert!(ap.sem_lixeira);
+    assert_eq!(ap.destino, Destino::Definitivo);
+    assert_eq!(ap.bytes_liberados, 7_000);
+    assert_eq!(ap.bytes_enviados_lixeira, 0);
+    // Nunca "ficou onde estava": nem pulado, nem erro, nem Lixeira.
+    assert!(r.pulados.is_empty() && r.erros.is_empty(), "{r:?}");
+    assert_eq!(r.bytes_enviados_lixeira, 0);
+    assert_eq!(r.bytes_liberados, 7_000);
+    assert_eq!(r.bytes_nao_apagados, 0);
+    // O aviso não some depois: o histórico guarda a contagem.
+    let p = amb
+        .motor
+        .historico(&PedidoHistorico {
+            pagina: 1,
+            por_pagina: None,
+        })
+        .unwrap();
+    assert_eq!(p.limpezas[0].itens_sem_lixeira, 1);
+    let guardada = amb.motor.resultado_limpeza(&r.limpeza_id).unwrap();
+    assert!(guardada.apagados.iter().all(|x| x.sem_lixeira));
+}
+
+#[test]
+fn sem_lixeira_exige_destino_definitivo() {
+    let ok = ItemApagado {
+        codigo: CodigoItem("x".into()),
+        item_pai: None,
+        nome: "x".into(),
+        destino: Destino::Lixeira,
+        arquivos_apagados: 1,
+        bytes_liberados: 0,
+        bytes_enviados_lixeira: 5,
+        sem_lixeira: false,
+    };
+    assert!(ok.invariantes_ok());
+    assert!(!ItemApagado {
+        sem_lixeira: true,
+        ..ok
+    }
+    .invariantes_ok());
+}
+
+/// Prova na CI (Windows de verdade): com a Lixeira do volume em 1 MB e um item
+/// de 3 MB, o motor lê a capacidade real, NÃO envia, o arquivo fica com o
+/// conteúdo intacto e o resultado é `nao_cabe_na_lixeira`. É uma asserção:
+/// se o item sumir, a CI falha. O envio em si usa o dublê, para nada ir à
+/// Lixeira de verdade; só a capacidade vem do Windows.
+#[cfg(windows)]
+#[test]
+#[ignore = "mexe numa preferência da Lixeira e só roda na CI"]
+fn real_item_maior_que_a_lixeira_do_volume_nao_e_enviado() {
+    use crate::analise::lixeira::reg_teste::{ligar, Cenario};
+    use crate::analise::lixeira::{Lixeira, LixeiraReal, Recusou};
+    if std::env::var_os("GITHUB_ACTIONS").is_none() {
+        eprintln!("fora da CI: pulado (mexeria numa preferência do Windows)");
+        return;
+    }
+
+    /// Envia pelo dublê, mas lê a capacidade da Lixeira real.
+    struct CapacidadeReal(Arc<LixeiraDeTeste>);
+    impl Lixeira for CapacidadeReal {
+        fn enviar(&self, c: &Path) -> Result<(), Recusou> {
+            self.0.enviar(c)
+        }
+        fn esvaziar(&self, d: &Path) -> Result<(), Recusou> {
+            self.0.esvaziar(d)
+        }
+        fn capacidade_bytes(&self, c: &Path) -> Option<u64> {
+            LixeiraReal.capacidade_bytes(c)
+        }
+    }
+
+    let arv = arvore_completa();
+    let grande = arv.arquivo("usuario/Downloads/grande_demais.bin", 3 * 1024 * 1024);
+    let antes = foto(&grande);
+    let _liga = ligar(Cenario::MaiorQueALixeira, arv.raiz());
+    assert_eq!(
+        LixeiraReal.capacidade_bytes(arv.raiz()),
+        Some(1024 * 1024),
+        "a capacidade lida tem de ser a da CI (1 MB)"
+    );
+
+    let hist = tempfile::tempdir().unwrap();
+    let dubla = Arc::new(LixeiraDeTeste::novo(arv.raiz()));
+    let motor = Motor::novo_com_dubles(
+        arv.raizes(),
+        Falso::com_programas(programas_falsos()),
+        relogio_futuro,
+        Arc::new(CapacidadeReal(dubla.clone())),
+        Arc::new(AdminIndisponivel),
+        Arc::new(Armazenamento::novo(
+            hist.path().join("sem-d"),
+            hist.path().join("app"),
+        )),
+    );
+    let c = Arc::new(Coletor::default());
+    let id = motor.iniciar_analise(c.clone()).unwrap().analise_id;
+    let a = esperar(&motor, &id).unwrap();
+    c.esperar_final();
+    let grande_cod = sub(&a, "downloads_antigos", "grande_demais");
+    let cl = Arc::new(ColetorL::default());
+    let lid = motor
+        .limpar(&pedido(&a, &[&grande_cod]), cl.clone())
+        .unwrap()
+        .limpeza_id;
+    cl.esperar_final();
+    let r = motor.resultado_limpeza(&lid).unwrap();
+
+    assert!(existe(&grande), "o arquivo grande não pode sumir");
+    assert_eq!(foto(&grande), antes, "o conteúdo tem de estar intacto");
+    assert!(
+        pulado(&r, &grande_cod, MotivoPulo::NaoCabeNaLixeira),
+        "{r:?}"
+    );
+    assert!(
+        dubla.chamadas.lock().unwrap().is_empty(),
+        "nem tentou enviar"
+    );
+    assert!(r.apagados.is_empty() && r.erros.is_empty(), "{r:?}");
+}
+
+/// Pânico no meio da limpeza (aqui, dentro da Lixeira): a operação vira
+/// `falhou`, a operação atual é liberada e a próxima limpeza roda. Em
+/// `cargo test --release` isto vale sem `panic = "abort"`.
+#[test]
+fn panico_na_limpeza_vira_falhou_e_libera_a_proxima() {
+    let amb = amb_completo();
+    let a = amb.analisar();
+    let dl = sub(&a, "downloads_antigos", "instalador_velho");
+    let arquivo = amb.arv.caminho("usuario/Downloads/instalador_velho.exe");
+
+    amb.lixeira.entrar_em_panico.store(true, Ordering::Relaxed);
+    let (r, c) = amb.comecar(&a, &[&dl]);
+    let id = r.expect("a limpeza devia ser aceita");
+    let eventos = c.esperar_final();
+    assert_eq!(eventos.last().unwrap().estado, EstadoOperacao::Falhou);
+    let res = amb.motor.resultado_limpeza(&id).unwrap();
+    assert_eq!(res.estado, EstadoOperacao::Falhou);
+    assert!(
+        res.erros
+            .iter()
+            .any(|e| e.codigo.0 == "limpeza" && e.erro == CodigoErro::Interno),
+        "{res:?}"
+    );
+    assert!(
+        amb.motor.operacao_atual().is_none(),
+        "a operação foi liberada"
+    );
+    assert!(existe(&arquivo), "o pânico não pode apagar nada");
+
+    // Liberada: uma nova análise e uma nova limpeza rodam normalmente.
+    amb.lixeira.entrar_em_panico.store(false, Ordering::Relaxed);
+    let a2 = amb.analisar();
+    let dl2 = sub(&a2, "downloads_antigos", "instalador_velho");
+    let r2 = amb.limpar(&a2, &[&dl2]);
+    assert_eq!(r2.estado, EstadoOperacao::Concluida);
+    assert!(!existe(&arquivo));
+}
+
 // ---------------------------------------------------------------------------
 // Caso 8: navegador aberto
 // ---------------------------------------------------------------------------

@@ -14,7 +14,8 @@
       "bytes_enviados_lixeira": 2000000000,
       "itens_apagados": 2,
       "itens_pulados": 1,
-      "itens_com_erro": 1
+      "itens_com_erro": 1,
+      "itens_sem_lixeira": 0
     }
   ]
 }

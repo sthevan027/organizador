@@ -398,14 +398,14 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
         // Item limpo em parte: uma parte estava em uso.
         const ficou = 20 * MB;
         const pulou = 100;
-        apagados.push({ codigo: it.codigo, item_pai: null, nome: it.nome, destino: "definitivo", arquivos_apagados: arquivos - pulou, bytes_liberados: it.tamanho_bytes - ficou, bytes_enviados_lixeira: 0 });
+        apagados.push({ codigo: it.codigo, item_pai: null, nome: it.nome, destino: "definitivo", arquivos_apagados: arquivos - pulou, bytes_liberados: it.tamanho_bytes - ficou, bytes_enviados_lixeira: 0, sem_lixeira: false });
         pulados.push({ codigo: it.codigo, item_pai: null, nome: it.nome, motivo: "em_uso", arquivos_pulados: pulou, bytes_nao_apagados: ficou });
         liberados += it.tamanho_bytes - ficou;
       } else if (it.destino === "lixeira") {
-        apagados.push({ codigo: it.codigo, item_pai: it.item_pai, nome: it.nome, destino: "lixeira", arquivos_apagados: arquivos, bytes_liberados: 0, bytes_enviados_lixeira: it.tamanho_bytes });
+        apagados.push({ codigo: it.codigo, item_pai: it.item_pai, nome: it.nome, destino: "lixeira", arquivos_apagados: arquivos, bytes_liberados: 0, bytes_enviados_lixeira: it.tamanho_bytes, sem_lixeira: false });
         lixeira += it.tamanho_bytes;
       } else {
-        apagados.push({ codigo: it.codigo, item_pai: it.item_pai, nome: it.nome, destino: "definitivo", arquivos_apagados: arquivos, bytes_liberados: it.tamanho_bytes, bytes_enviados_lixeira: 0 });
+        apagados.push({ codigo: it.codigo, item_pai: it.item_pai, nome: it.nome, destino: "definitivo", arquivos_apagados: arquivos, bytes_liberados: it.tamanho_bytes, bytes_enviados_lixeira: 0, sem_lixeira: false });
         liberados += it.tamanho_bytes;
       }
       emitir("em_andamento", it.codigo, i + 1);
@@ -440,6 +440,7 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
       itens_apagados: apagados.length,
       itens_pulados: pulados.length,
       itens_com_erro: erros.length,
+      itens_sem_lixeira: apagados.filter((a) => a.sem_lixeira).length,
     });
     atual = null;
     emitir(estadoFinal, null, itens.length);
@@ -581,6 +582,7 @@ function historicoInicial(): ResumoLimpeza[] {
       itens_apagados: 5,
       itens_pulados: 1,
       itens_com_erro: 0,
+      itens_sem_lixeira: 0,
     },
     {
       limpeza_id: "limpeza_exemplo_antiga_1",
@@ -592,6 +594,7 @@ function historicoInicial(): ResumoLimpeza[] {
       itens_apagados: 2,
       itens_pulados: 3,
       itens_com_erro: 0,
+      itens_sem_lixeira: 0,
     },
   ];
 }

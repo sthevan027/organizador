@@ -16,6 +16,29 @@ pub trait Lixeira: Send + Sync {
     fn enviar(&self, caminho: &Path) -> Result<(), Recusou>;
     /// Esvazia a Lixeira do disco `disco`. Não tem volta.
     fn esvaziar(&self, disco: &Path) -> Result<(), Recusou>;
+    /// Capacidade da Lixeira do volume de `caminho`, em bytes. `None` quando
+    /// não deu para ler: nesse caso o motor não envia.
+    fn capacidade_bytes(&self, caminho: &Path) -> Option<u64>;
+}
+
+/// Quanto da capacidade da Lixeira um item pode ocupar (90%). A folga evita
+/// que o Windows apague de vez um item que quase cabe.
+const FOLGA_PERCENTUAL: u64 = 90;
+
+/// O item não cabe na Lixeira do volume, ou não deu para saber.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NaoCabe;
+
+/// Confere ANTES de enviar: `bytes` (o item inteiro, medido sem seguir
+/// atalhos) tem de caber em até 90% da capacidade. Na dúvida, não cabe.
+pub fn cabe_na_lixeira(lixeira: &dyn Lixeira, caminho: &Path, bytes: u64) -> Result<(), NaoCabe> {
+    let capacidade = lixeira.capacidade_bytes(caminho).ok_or(NaoCabe)?;
+    let limite = u128::from(capacidade) * u128::from(FOLGA_PERCENTUAL) / 100;
+    if u128::from(bytes) <= limite {
+        Ok(())
+    } else {
+        Err(NaoCabe)
+    }
 }
 
 /// A Lixeira de verdade do Windows.
@@ -298,7 +321,60 @@ mod windows_impl {
         }
     }
 
+    /// `{GUID}` do volume onde fica `p`.
+    fn guid_do_volume(p: &Path) -> Option<String> {
+        use windows::Win32::Storage::FileSystem::GetVolumeNameForVolumeMountPointW;
+        let limpo = crate::analise::varredura::sem_prefixo(p);
+        let s = limpo.to_string_lossy();
+        let raiz: Vec<u16> = format!("{}\\", s.get(..2)?)
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        let mut saida = [0u16; 64];
+        // SAFETY: `raiz` termina em zero e `saida` é um buffer válido.
+        unsafe { GetVolumeNameForVolumeMountPointW(PCWSTR(raiz.as_ptr()), &mut saida) }.ok()?;
+        let fim = saida.iter().position(|&c| c == 0)?;
+        let texto = String::from_utf16_lossy(&saida[..fim]);
+        let ini = texto.find('{')?;
+        let f = texto[ini..].find('}')? + ini;
+        Some(texto[ini..=f].to_string())
+    }
+
+    /// Tamanho total do volume de `p`.
+    fn tamanho_do_volume(p: &Path) -> Option<u64> {
+        use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let limpo = crate::analise::varredura::sem_prefixo(p);
+        let s = limpo.to_string_lossy();
+        let raiz: Vec<u16> = format!("{}\\", s.get(..2)?)
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        let mut total = 0u64;
+        // SAFETY: `raiz` termina em zero e `total` é um ponteiro válido.
+        unsafe { GetDiskFreeSpaceExW(PCWSTR(raiz.as_ptr()), None, Some(&mut total), None) }.ok()?;
+        Some(total)
+    }
+
+    /// Sem `MaxCapacity` no volume, o Windows usa um percentual do volume. Sem
+    /// ter como confirmar o valor exato, usa 5%, o menor que se espera.
+    const PERCENTUAL_PADRAO: u64 = 5;
+
     impl Lixeira for LixeiraReal {
+        fn capacidade_bytes(&self, caminho: &Path) -> Option<u64> {
+            use winreg::enums::HKEY_CURRENT_USER;
+            use winreg::RegKey;
+            const BASE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket";
+            let guid = guid_do_volume(caminho)?;
+            let por_volume = RegKey::predef(HKEY_CURRENT_USER)
+                .open_subkey(format!(r"{BASE}\Volume\{guid}"))
+                .ok()
+                .and_then(|k| k.get_value::<u32, _>("MaxCapacity").ok());
+            match por_volume {
+                Some(mb) => Some(u64::from(mb) * 1024 * 1024),
+                None => Some(tamanho_do_volume(caminho)? / 100 * PERCENTUAL_PADRAO),
+            }
+        }
+
         fn enviar(&self, caminho: &Path) -> Result<(), Recusou> {
             self.enviar_e_dizer_onde(caminho).map(|_| ())
         }
@@ -604,7 +680,7 @@ mod testes_reais {
 /// "o Windows não recicla". Só é usado na CI (máquina descartável) e sempre
 /// devolve o valor antigo no fim.
 #[cfg(all(test, windows))]
-mod reg_teste {
+pub(crate) mod reg_teste {
     use std::path::Path;
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
@@ -612,7 +688,7 @@ mod reg_teste {
     const BASE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket";
 
     #[derive(Debug, Clone, Copy)]
-    pub(super) enum Cenario {
+    pub(crate) enum Cenario {
         /// "Não mover para a Lixeira" para todos os discos.
         NukeGlobal,
         /// O mesmo, só no volume onde está o arquivo.
@@ -622,13 +698,13 @@ mod reg_teste {
     }
 
     impl Cenario {
-        pub(super) const TODOS: [Cenario; 3] = [
+        pub(crate) const TODOS: [Cenario; 3] = [
             Cenario::NukeGlobal,
             Cenario::NukeNoVolume,
             Cenario::MaiorQueALixeira,
         ];
 
-        pub(super) fn tamanho_do_arquivo(self) -> usize {
+        pub(crate) fn tamanho_do_arquivo(self) -> usize {
             match self {
                 Cenario::MaiorQueALixeira => 3 * 1024 * 1024,
                 _ => 64,
@@ -637,7 +713,7 @@ mod reg_teste {
     }
 
     /// Valor antigo de uma chave, devolvido ao largar.
-    pub(super) struct Guarda(
+    pub(crate) struct Guarda(
         Vec<(String, &'static str, Option<u32>)>,
         #[allow(dead_code)] std::sync::MutexGuard<'static, ()>,
     );
@@ -686,7 +762,7 @@ mod reg_teste {
         guarda.0.push((chave.to_string(), nome, antes));
     }
 
-    pub(super) fn ligar(c: Cenario, onde_fica_o_arquivo: &Path) -> Guarda {
+    pub(crate) fn ligar(c: Cenario, onde_fica_o_arquivo: &Path) -> Guarda {
         let mut g = Guarda(Vec::new(), TRAVA.lock().unwrap_or_else(|e| e.into_inner()));
         match c {
             Cenario::NukeGlobal => pôr(&mut g, BASE, "NukeOnDelete", 1),
@@ -714,6 +790,9 @@ impl Lixeira for LixeiraReal {
     fn esvaziar(&self, _disco: &Path) -> Result<(), Recusou> {
         Err(Recusou)
     }
+    fn capacidade_bytes(&self, _caminho: &Path) -> Option<u64> {
+        None
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -731,6 +810,12 @@ pub struct LixeiraDeTeste {
     /// Quantos `enviar` ainda dão certo antes de recusar (`None` = sempre).
     pub enviar_ate: std::sync::Mutex<Option<u32>>,
     pub recusar_esvaziar: std::sync::atomic::AtomicBool,
+    /// Capacidade que o dublê informa (`None` = não deu para ler).
+    pub capacidade: std::sync::Mutex<Option<u64>>,
+    /// `enviar` devolve `Err` mas o item já foi removido (o Windows apagou).
+    pub apagar_e_recusar: std::sync::atomic::AtomicBool,
+    /// `enviar` entra em pânico (prova de que a limpeza se recupera).
+    pub entrar_em_panico: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(any(test, feature = "raiz-de-teste"))]
@@ -742,6 +827,9 @@ impl LixeiraDeTeste {
             chamadas: std::sync::Mutex::new(Vec::new()),
             enviar_ate: std::sync::Mutex::new(None),
             recusar_esvaziar: std::sync::atomic::AtomicBool::new(false),
+            capacidade: std::sync::Mutex::new(Some(u64::MAX)),
+            apagar_e_recusar: std::sync::atomic::AtomicBool::new(false),
+            entrar_em_panico: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -758,6 +846,17 @@ impl Lixeira for LixeiraDeTeste {
     fn enviar(&self, caminho: &Path) -> Result<(), Recusou> {
         use std::sync::atomic::Ordering;
         self.anotar("enviar");
+        if self.entrar_em_panico.load(Ordering::Relaxed) {
+            panic!("falha de teste na Lixeira");
+        }
+        if self.apagar_e_recusar.load(Ordering::Relaxed) {
+            let _ = if caminho.is_dir() {
+                std::fs::remove_dir_all(caminho)
+            } else {
+                std::fs::remove_file(caminho)
+            };
+            return Err(Recusou);
+        }
         {
             let mut ate = self.enviar_ate.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(n) = ate.as_mut() {
@@ -778,6 +877,10 @@ impl Lixeira for LixeiraDeTeste {
         let n = self.contador.fetch_add(1, Ordering::Relaxed);
         let nome = caminho.file_name().ok_or(Recusou)?.to_string_lossy();
         std::fs::rename(caminho, dono.join(format!("$R{n:04}-{nome}"))).map_err(|_| Recusou)
+    }
+
+    fn capacidade_bytes(&self, _caminho: &Path) -> Option<u64> {
+        *self.capacidade.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn esvaziar(&self, disco: &Path) -> Result<(), Recusou> {

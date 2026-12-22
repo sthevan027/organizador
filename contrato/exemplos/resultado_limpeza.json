@@ -16,7 +16,8 @@
       "destino": "definitivo",
       "arquivos_apagados": 4180,
       "bytes_liberados": 1480000000,
-      "bytes_enviados_lixeira": 0
+      "bytes_enviados_lixeira": 0,
+      "sem_lixeira": false
     },
     {
       "codigo": "downloads_antigos_01",
@@ -25,7 +26,8 @@
       "destino": "lixeira",
       "arquivos_apagados": 60,
       "bytes_liberados": 0,
-      "bytes_enviados_lixeira": 2000000000
+      "bytes_enviados_lixeira": 2000000000,
+      "sem_lixeira": false
     }
   ],
   "pulados": [

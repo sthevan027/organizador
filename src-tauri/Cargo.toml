@@ -24,7 +24,7 @@ uuid = { version = "1", features = ["v4"] }
 # Leitura (só leitura) da lista de programas instalados.
 winreg = "0.55"
 # Lixeira do Windows (enviar para a Lixeira e esvaziá-la). Só estas chamadas.
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell"] }
 # O macro `implement` do `windows` procura este crate pelo nome.
 windows-core = "0.62"
 

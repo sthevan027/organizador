@@ -98,13 +98,15 @@ Lista fixa: hoje só `abrir_desinstalar` (abre a tela de desinstalar programas d
 | `ResultadoLimpeza` e `ResumoLimpeza` | `iniciada_em`, `terminada_em` | RFC 3339 UTC |
 | `PreviaLimpeza` | `com_admin` | lista de códigos dos itens que o ajudante com administrador vai tentar |
 | `ItemApagado` | `arquivos_apagados` | quantidade de arquivos que saíram; `bytes_liberados` é a soma do tamanho do que foi apagado |
+| `ItemApagado` | `sem_lixeira` | `true` só quando o plano era a Lixeira e o item sumiu sem chegar lá (a Lixeira recusou ou não confirmou, mas o Windows apagou o item). Exige `destino` `definitivo`; os bytes entram em `bytes_liberados` (o espaço foi mesmo liberado) e nunca em `bytes_enviados_lixeira`. Não é motivo de pulo nem erro: o item não ficou. |
+| `ResumoLimpeza` | `itens_sem_lixeira` | quantos `ItemApagado` têm `sem_lixeira`; guardado no histórico para o aviso não sumir |
 | `ItemPulado` | `arquivos_pulados` | quantidade de arquivos que ficaram |
 | `UltimoAviso` | `executado_em` | quando o aviso rodou pela última vez |
 | `ConfigAvisoSemanal` | `dia`, `hora`, `minuto` | `dia`: `segunda`, `terca`, `quarta`, `quinta`, `sexta`, `sabado`, `domingo`; `hora` 0 a 23; `minuto` 0 a 59, horário local |
 
 ### Motivos de pulo (`MotivoPulo`)
 
-`em_uso`, `recente`, `atalho_para_fora`, `mudou_desde_analise`, `sem_permissao`, `admin_negado`, `navegador_aberto`, `cancelado`, `nao_eh_de_projeto`, `ja_nao_existe`, `lixeira_recusou`. Os que só existem em código: `recente` (arquivo mexido há pouco), `atalho_para_fora` (atalho/junção que aponta para fora da pasta analisada) e `nao_eh_de_projeto` (pasta de compilação sem arquivo de projeto ao lado, ou não ignorada pelo Git), `ja_nao_existe` (o item sumiu entre a análise e a limpeza; não é erro e não soma bytes) e `lixeira_recusou` (o Windows não aceitou mandar para a Lixeira, ex.: caminho com mais de 259 caracteres; o item fica onde estava e nunca é apagado de vez no lugar).
+`em_uso`, `recente`, `atalho_para_fora`, `mudou_desde_analise`, `sem_permissao`, `admin_negado`, `navegador_aberto`, `cancelado`, `nao_eh_de_projeto`, `ja_nao_existe`, `lixeira_recusou`, `nao_cabe_na_lixeira`. Os que só existem em código: `recente` (arquivo mexido há pouco), `atalho_para_fora` (atalho/junção que aponta para fora da pasta analisada) e `nao_eh_de_projeto` (pasta de compilação sem arquivo de projeto ao lado, ou não ignorada pelo Git), `ja_nao_existe` (o item sumiu entre a análise e a limpeza; não é erro e não soma bytes) e `lixeira_recusou` (o Windows não aceitou mandar para a Lixeira, ex.: caminho com mais de 259 caracteres; o item fica onde estava e nunca é apagado de vez no lugar) e `nao_cabe_na_lixeira` (o item, medido inteiro sem seguir atalhos, passa de 90% da capacidade da Lixeira do volume, ou a capacidade não pôde ser lida: o motor não envia, para o Windows não apagar de vez; o item fica onde estava).
 
 ## Lixeira e espaço liberado
 

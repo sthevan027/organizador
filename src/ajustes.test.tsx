@@ -82,6 +82,7 @@ describe("plurais e itens que ficaram de fora", () => {
     itens_apagados: apagados,
     itens_pulados: pulados,
     itens_com_erro: erros,
+    itens_sem_lixeira: 0,
   });
 
   it("histórico: singular quando é 1", () => {

@@ -29,6 +29,8 @@ struct Apagado {
     arquivos_apagados: u64,
     bytes_liberados: u64,
     bytes_enviados_lixeira: u64,
+    #[serde(default)]
+    sem_lixeira: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,6 +92,7 @@ impl Guardada {
                     arquivos_apagados: a.arquivos_apagados,
                     bytes_liberados: a.bytes_liberados,
                     bytes_enviados_lixeira: a.bytes_enviados_lixeira,
+                    sem_lixeira: a.sem_lixeira,
                 })
                 .collect(),
             pulados: r
@@ -127,6 +130,10 @@ impl Guardada {
             itens_apagados: u32::try_from(self.apagados.len()).unwrap_or(u32::MAX),
             itens_pulados: u32::try_from(self.pulados.len()).unwrap_or(u32::MAX),
             itens_com_erro: u32::try_from(self.erros.len()).unwrap_or(u32::MAX),
+            itens_sem_lixeira: u32::try_from(
+                self.apagados.iter().filter(|a| a.sem_lixeira).count(),
+            )
+            .unwrap_or(u32::MAX),
         }
     }
 
@@ -158,6 +165,7 @@ impl Guardada {
                     arquivos_apagados: a.arquivos_apagados,
                     bytes_liberados: a.bytes_liberados,
                     bytes_enviados_lixeira: a.bytes_enviados_lixeira,
+                    sem_lixeira: a.sem_lixeira,
                 })
                 .collect(),
             pulados: self

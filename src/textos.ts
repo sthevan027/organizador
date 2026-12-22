@@ -44,6 +44,8 @@ export const TEXTO_PULO: Record<MotivoPulo, string> = {
   nao_eh_de_projeto: "Não parece ser de um projeto: pulamos por segurança.",
   ja_nao_existe: "Já não estava mais lá: nada a fazer.",
   lixeira_recusou: "O Windows não aceitou mandar para a Lixeira. O item ficou onde estava.",
+  nao_cabe_na_lixeira:
+    "Grande demais para a Lixeira. Não apagamos para não perder o item. Ele ficou onde estava.",
 };
 
 export const TEXTO_MOTIVO_LISTAGEM: Record<MotivoListagem, string> = {

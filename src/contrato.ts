@@ -179,7 +179,8 @@ export type MotivoPulo =
   | "cancelado"
   | "nao_eh_de_projeto"
   | "ja_nao_existe"
-  | "lixeira_recusou";
+  | "lixeira_recusou"
+  | "nao_cabe_na_lixeira";
 
 /** O mesmo código pode estar em `apagados` e em `pulados` (item limpo em parte). */
 export interface ItemApagado {
@@ -191,6 +192,8 @@ export interface ItemApagado {
   arquivos_apagados: number;
   bytes_liberados: number;
   bytes_enviados_lixeira: number;
+  /** `true` só quando o plano era a Lixeira e o item sumiu sem chegar lá. Exige `destino` "definitivo"; os bytes entram em `bytes_liberados`. */
+  sem_lixeira: boolean;
 }
 export interface ItemPulado {
   codigo: CodigoItem;
@@ -241,6 +244,8 @@ export interface ResumoLimpeza {
   itens_apagados: number;
   itens_pulados: number;
   itens_com_erro: number;
+  /** Itens apagados sem passar pela Lixeira (`sem_lixeira`). */
+  itens_sem_lixeira: number;
 }
 export type LocalHistorico = "d" | "pasta_do_app";
 export interface PaginaHistorico {
@@ -423,6 +428,7 @@ const MOTIVOS: readonly MotivoPulo[] = [
   "nao_eh_de_projeto",
   "ja_nao_existe",
   "lixeira_recusou",
+  "nao_cabe_na_lixeira",
 ];
 const DIAS: readonly DiaSemana[] = [
   "segunda",
@@ -653,6 +659,8 @@ export function ehResultadoLimpeza(v: unknown): v is ResultadoLimpeza {
           ehNumero(x.arquivos_apagados) &&
           ehNumero(x.bytes_liberados) &&
           ehNumero(x.bytes_enviados_lixeira) &&
+          typeof x.sem_lixeira === "boolean" &&
+          (x.sem_lixeira ? x.destino === "definitivo" : true) &&
           (x.destino === "lixeira" ? x.bytes_liberados === 0 : x.bytes_enviados_lixeira === 0),
       ) &&
       listaDe(
@@ -711,7 +719,8 @@ export function ehPaginaHistorico(v: unknown): v is PaginaHistorico {
         ehNumero(x.bytes_enviados_lixeira) &&
         ehNumero(x.itens_apagados) &&
         ehNumero(x.itens_pulados) &&
-        ehNumero(x.itens_com_erro),
+        ehNumero(x.itens_com_erro) &&
+        ehNumero(x.itens_sem_lixeira),
     )
   );
 }

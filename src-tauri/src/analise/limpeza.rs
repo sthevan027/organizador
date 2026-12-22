@@ -12,7 +12,7 @@ use super::itens::{
     abertos_agora, chave_de_pasta, envolve_o_path, projeto_parado, tem_arquivo,
     tem_arquivo_com_extensao, tem_executavel, Alvo, ProgramasAbertos, TipoAlvo, Verif,
 };
-use super::lixeira::Lixeira;
+use super::lixeira::{cabe_na_lixeira, Lixeira};
 use super::raizes::Raizes;
 use super::sistema::Sistema;
 use super::varredura::{
@@ -366,6 +366,9 @@ pub struct Acum {
     pub erro: Option<CodigoErro>,
     pub bytes_erro: u64,
     pub cancelado: bool,
+    /// O item sumiu sem chegar à Lixeira: `apagados`/`bytes` valem, mas como
+    /// apagado de vez (`sem_lixeira`).
+    pub sem_lixeira: bool,
 }
 
 impl Acum {
@@ -747,7 +750,12 @@ struct Pedaco<'a> {
 
 fn lancar(res: &mut ResultadoLimpeza, p: Pedaco, sem_apagado: bool) {
     if !sem_apagado {
-        let (liberados, enviados) = match p.destino {
+        let destino = if p.ac.sem_lixeira {
+            Destino::Definitivo
+        } else {
+            p.destino
+        };
+        let (liberados, enviados) = match destino {
             Destino::Lixeira => (0, p.ac.bytes),
             Destino::Definitivo => (p.ac.bytes, 0),
         };
@@ -755,7 +763,8 @@ fn lancar(res: &mut ResultadoLimpeza, p: Pedaco, sem_apagado: bool) {
             codigo: p.codigo.clone(),
             item_pai: p.item_pai.clone(),
             nome: p.nome.clone(),
-            destino: p.destino,
+            destino,
+            sem_lixeira: p.ac.sem_lixeira,
             arquivos_apagados: p.ac.apagados,
             bytes_liberados: liberados,
             bytes_enviados_lixeira: enviados,
@@ -1027,18 +1036,30 @@ fn enviar(alvo: &Alvo, dep: &Dependencias, apagador: &Apagador, ac: &mut Acum) {
         MotivoPulo::Recente
     } else if !apagador.limites.raiz_permitida(caminho) {
         MotivoPulo::AtalhoParaFora
+    } else if cabe_na_lixeira(dep.lixeira, caminho, m.bytes).is_err() {
+        // Grande demais, ou sem como saber: o Windows apagaria de vez.
+        // Na dúvida, não envia.
+        MotivoPulo::NaoCabeNaLixeira
     } else {
         // `Ok` só vem quando o Windows confirmou que o item foi parar na
         // Lixeira; sumir do lugar não basta para contar como enviado. O
         // sumiço continua conferido como segunda trava.
-        let enviado = dep.lixeira.enviar(caminho).is_ok()
-            && matches!(
-                fs::symlink_metadata(caminho_longo(caminho)),
-                Err(ref e) if e.kind() == io::ErrorKind::NotFound
-            );
-        if enviado {
+        let aceitou = dep.lixeira.enviar(caminho).is_ok();
+        let sumiu = matches!(
+            fs::symlink_metadata(caminho_longo(caminho)),
+            Err(ref e) if e.kind() == io::ErrorKind::NotFound
+        );
+        if aceitou && sumiu {
             ac.apagados = m.arquivos;
             ac.bytes = m.bytes;
+            return;
+        }
+        if sumiu {
+            // A Lixeira não confirmou, mas o item sumiu: foi apagado sem
+            // passar por ela. Nunca dizer que "ficou onde estava".
+            ac.apagados = m.arquivos;
+            ac.bytes = m.bytes;
+            ac.sem_lixeira = true;
             return;
         }
         // A Lixeira recusou: nunca se apaga de vez no lugar.
