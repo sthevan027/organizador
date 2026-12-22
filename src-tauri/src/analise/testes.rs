@@ -1718,3 +1718,75 @@ mod raiz_de_teste {
         let _ = VARIAVEL_RAIZ_DE_TESTE;
     }
 }
+
+// ---------------------------------------------------------------------------
+// As perguntas ao Git só leem
+// ---------------------------------------------------------------------------
+
+fn git_no(pasta: &Path, args: &[&str]) -> String {
+    let s = Command::new("git")
+        .arg("-C")
+        .arg(pasta)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(s.status.success(), "git {args:?}: {s:?}");
+    String::from_utf8_lossy(&s.stdout).trim().to_string()
+}
+
+#[test]
+fn caso12_perguntas_ao_git_so_leem() {
+    if !git_disponivel() {
+        assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "CI sem git");
+        eprintln!("git não encontrado; teste pulado");
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let projeto = temp.path().join("projeto");
+    let marcador = temp.path().join("marcador.txt");
+    fs::create_dir_all(projeto.join("node_modules")).unwrap();
+    fs::write(projeto.join("node_modules/a.js"), "a").unwrap();
+    fs::write(projeto.join(".gitignore"), "node_modules/\n").unwrap();
+    git_init(&projeto);
+    git_no(&projeto, &["add", ".gitignore"]);
+    let objeto = git_no(&projeto, &["rev-parse", ":.gitignore"]);
+    git_no(&projeto, &["update-index", "--skip-worktree", ".gitignore"]);
+    fs::remove_file(projeto.join(".gitignore")).unwrap();
+    let solto = projeto
+        .join(".git/objects")
+        .join(&objeto[..2])
+        .join(&objeto[2..]);
+    // O Git grava o objeto como só leitura.
+    let mut permissao = fs::metadata(&solto).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissao.set_readonly(false);
+    fs::set_permissions(&solto, permissao).unwrap();
+    fs::remove_file(&solto).unwrap();
+    let alvo = marcador.to_string_lossy().replace('\\', "/");
+    let ssh = format!("echo x > '{alvo}' #");
+    for (chave, valor) in [
+        ("core.repositoryformatversion", "1"),
+        ("core.sshCommand", ssh.as_str()),
+        ("remote.origin.url", "ssh://exemplo.invalid/x"),
+        ("remote.origin.promisor", "true"),
+        ("remote.origin.partialclonefilter", "blob:none"),
+        ("extensions.partialClone", "origin"),
+    ] {
+        git_no(&projeto, &["config", chave, valor]);
+    }
+
+    // Controle: sem as travas, o projeto de teste cria o marcador.
+    let _ = Command::new("git")
+        .arg("-C")
+        .arg(&projeto)
+        .args(["check-ignore", "-q", "--", "node_modules"])
+        .output()
+        .unwrap();
+    assert!(marcador.exists(), "o projeto de teste não está armado");
+    fs::remove_file(&marcador).unwrap();
+
+    git_ignora_real(&projeto, "node_modules");
+    assert!(!marcador.exists(), "check-ignore criou o marcador");
+    sistema::git_versionados_real(&projeto, "node_modules");
+    assert!(!marcador.exists(), "ls-files criou o marcador");
+}

@@ -134,7 +134,7 @@ pub fn raizes_do_processo() -> Result<Raizes, ErroRaizes> {
 
 /// `Program Files` e `Program Files (x86)`, como o Windows os conhece.
 #[cfg(windows)]
-fn pastas_de_programas() -> Vec<PathBuf> {
+pub(super) fn pastas_de_programas() -> Vec<PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{
         FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, SHGetKnownFolderPath, KF_FLAG_DEFAULT,
@@ -154,6 +154,23 @@ fn pastas_de_programas() -> Vec<PathBuf> {
         }
     }
     pastas
+}
+
+/// `%LOCALAPPDATA%\Programs` (instalações só do usuário), como o Windows a
+/// conhece.
+#[cfg(windows)]
+pub(super) fn programas_do_usuario() -> Option<PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{
+        FOLDERID_UserProgramFiles, SHGetKnownFolderPath, KF_FLAG_DEFAULT,
+    };
+    // SAFETY: como em `pastas_de_programas`.
+    unsafe {
+        let texto = SHGetKnownFolderPath(&FOLDERID_UserProgramFiles, KF_FLAG_DEFAULT, None).ok()?;
+        let p = PathBuf::from(texto.to_string().unwrap_or_default());
+        CoTaskMemFree(Some(texto.0 as *const std::ffi::c_void));
+        p.is_absolute().then_some(p)
+    }
 }
 
 /// Fora do Windows (só compila, não roda): sem pastas confiáveis.
