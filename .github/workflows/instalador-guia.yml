@@ -1,0 +1,37 @@
+name: Instalador - guia
+
+# O comando do guia de instalacao, com o instalador ja construido pela execucao das contas.
+on:
+  push:
+    branches: [claude/qa-instalador]
+    paths: ['.github/workflows/instalador-guia.yml', 'scripts/qa/guia.ps1']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  guia:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: qa-instalador-contas
+          path: ${{ runner.temp }}/instaladores
+          run-id: 51445314463
+          github-token: ${{ github.token }}
+      - name: comando do guia
+        shell: pwsh
+        env:
+          QA_ARTEFATOS: ${{ runner.temp }}\instaladores
+        run: ./scripts/qa/guia.ps1 -Instalador "$env:QA_ARTEFATOS\atual-setup.exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-resultado-guia
+          path: ${{ runner.temp }}/resultado
+          retention-days: 14
