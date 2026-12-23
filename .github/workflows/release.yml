@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: publicacao-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   ENSAIO: ${{ github.event_name != 'push' }}
