@@ -12,6 +12,8 @@ export interface ConfirmacaoProps {
   previa: PreviaLimpeza | null;
   erro: CodigoErro | null;
   enviando: boolean;
+  /** Quantas vezes a prévia foi refeita porque a lista mudou. */
+  refeita?: number;
   /** Fim da validade da análise (`valida_ate`). Sem ele, a tela não fala de prazo. */
   validaAte?: string;
   agora?: Date;
@@ -35,6 +37,7 @@ export function Confirmacao({
   previa,
   erro,
   enviando,
+  refeita,
   validaAte,
   agora = new Date(),
   onVoltar,
@@ -52,6 +55,10 @@ export function Confirmacao({
       main.querySelector("h1")?.focus({ preventScroll: true });
     } else voltar.current?.focus();
   }, []);
+  // Depois do efeito acima: quando a lista mudou, o foco fica na mensagem que explica isso.
+  useEffect(() => {
+    if (refeita) voltar.current?.closest("main")?.querySelector<HTMLElement>("[data-foco]")?.focus();
+  }, [refeita]);
   const expirou = (quando: Date) => validaAte !== undefined && analiseExpirou({ valida_ate: validaAte }, quando);
   const velha =
     venceuNoClique ||
@@ -120,6 +127,12 @@ export function Confirmacao({
           Esta análise vale por mais {contar(minutosRestantes(validaAte, agora), "minuto", "minutos")} e serve para uma
           limpeza só. Só uma limpeza roda de cada vez.
         </p>
+      ) : null}
+
+      {refeita ? (
+        <Caixa tipo="atencao" papel="alert" foco>
+          {textoErro("previa_invalida")}
+        </Caixa>
       ) : null}
 
       {erro ? (

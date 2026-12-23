@@ -65,6 +65,7 @@ describe("exemplos compartilhados com o Rust", () => {
       "analise_id",
       "codigos",
       "confirmacao",
+    "previa_id",
     ]);
   });
 });
