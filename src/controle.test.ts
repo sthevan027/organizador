@@ -398,7 +398,10 @@ describe("pedido de limpeza", () => {
     const m2 = await montar({
       previaLimpeza: async () => previa,
       limpar: async (pedido) => {
-        const r = await (mesa as unknown as Mesa).base.limpar(pedido);
+        // A prévia mostrada foi adulterada: o motor de exemplo precisa ter visto os mesmos códigos.
+        const base = (mesa as unknown as Mesa).base;
+        const { previa_id } = await base.previaLimpeza({ analise_id: pedido.analise_id, codigos: pedido.codigos });
+        const r = await base.limpar({ ...pedido, previa_id });
         id = r.limpeza_id;
         return r;
       },

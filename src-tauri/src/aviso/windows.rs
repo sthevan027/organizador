@@ -14,13 +14,12 @@ use super::{
     criar_com_desfazer, Agendador, Falhou, Notificador, PassosDoAgendamento, ARG_ABRIR_ANALISE,
     ARG_SO_ANALISAR, NOME_TAREFA,
 };
+use crate::analise::raizes::pasta_do_windows;
 use crate::contrato::{ConfigAvisoSemanal, DiaSemana};
-use std::ffi::OsString;
-use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
@@ -29,24 +28,14 @@ const SEM_JANELA: u32 = 0x0800_0000;
 pub const AUMID: &str = "com.sthevandev.organizador";
 const PROTOCOLO: &str = "organizador-aviso";
 
-/// A pasta System32 informada pelo Windows, sem depender de variável de ambiente.
-fn pasta_do_sistema() -> PathBuf {
-    let mut texto = [0u16; 260];
-    // SAFETY: o tamanho vai junto com o buffer.
-    let n = unsafe { GetSystemDirectoryW(Some(&mut texto)) } as usize;
-    if n == 0 || n >= texto.len() {
-        return PathBuf::from("C:\\Windows\\System32");
-    }
-    PathBuf::from(OsString::from_wide(&texto[..n]))
-}
-
-fn do_sistema(subpasta: &[&str], nome: &str) -> PathBuf {
-    let mut p = pasta_do_sistema();
+fn do_sistema(subpasta: &[&str], nome: &str) -> Result<PathBuf, Falhou> {
+    let mut p = pasta_do_windows().ok_or(Falhou)?;
+    p.push("System32");
     for s in subpasta {
         p.push(s);
     }
     p.push(nome);
-    p
+    Ok(p)
 }
 
 fn comando(programa: &Path) -> Command {
@@ -155,8 +144,8 @@ impl AgendadorWindows {
         }
     }
 
-    fn schtasks(&self) -> Command {
-        comando(&do_sistema(&[], "schtasks.exe"))
+    fn schtasks(&self) -> Result<Command, Falhou> {
+        Ok(comando(&do_sistema(&[], "schtasks.exe")?))
     }
 
     fn registrar_notificacao(&self) -> Result<(), Falhou> {
@@ -220,7 +209,7 @@ impl AgendadorWindows {
         ));
         std::fs::write(&arquivo, bytes).map_err(|_| Falhou)?;
         let saida = self
-            .schtasks()
+            .schtasks()?
             .args(["/Create", "/F", "/TN", &self.nome, "/XML"])
             .arg(&arquivo)
             .status();
@@ -260,7 +249,7 @@ impl Agendador for AgendadorWindows {
     fn remover(&self) -> Result<(), Falhou> {
         if self.existe() {
             let s = self
-                .schtasks()
+                .schtasks()?
                 .args(["/Delete", "/F", "/TN", &self.nome])
                 .status()
                 .map_err(|_| Falhou)?;
@@ -272,11 +261,11 @@ impl Agendador for AgendadorWindows {
     }
 
     fn existe(&self) -> bool {
-        self.schtasks()
-            .args(["/Query", "/TN", &self.nome])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
+        self.schtasks().is_ok_and(|mut c| {
+            c.args(["/Query", "/TN", &self.nome])
+                .status()
+                .is_ok_and(|s| s.success())
+        })
     }
 }
 
@@ -307,7 +296,7 @@ impl Notificador for NotificadorWindows {
         let s = comando(&do_sistema(
             &["WindowsPowerShell", "v1.0"],
             "powershell.exe",
-        ))
+        )?)
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -440,7 +429,7 @@ mod testes {
 
     impl AgendadorWindows {
         pub(super) fn schtasks_com_saida(&self, args: &[&str]) -> Option<String> {
-            let mut c = Command::new(do_sistema(&[], "schtasks.exe"));
+            let mut c = Command::new(do_sistema(&[], "schtasks.exe").ok()?);
             c.args(args).creation_flags(SEM_JANELA);
             let o = c.output().ok()?;
             o.status

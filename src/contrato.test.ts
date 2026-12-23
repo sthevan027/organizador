@@ -25,9 +25,6 @@ import {
 const exemplo = (nome: string): unknown =>
   JSON.parse(readFileSync(new URL(`../contrato/exemplos/${nome}.json`, import.meta.url), "utf8"));
 
-/** O exemplo compartilhado com o motor ganha `previa_id` junto com o lado Rust; o que vier no arquivo vale. */
-const comPreviaId = (nome: string): object => ({ previa_id: "previa-de-teste", ...(exemplo(nome) as object) });
-
 describe("exemplos compartilhados com o Rust", () => {
   it("analise", () => expect(ehAnalise(exemplo("analise"))).toBe(true));
   it("progresso da análise", () =>
@@ -35,8 +32,8 @@ describe("exemplos compartilhados com o Rust", () => {
   it("progresso da limpeza", () =>
     expect(ehProgressoLimpeza(exemplo("progresso_limpeza"))).toBe(true));
   it("operação atual", () => expect(ehOperacaoAtual(exemplo("operacao_atual"))).toBe(true));
-  it("prévia da limpeza", () => expect(ehPreviaLimpeza(comPreviaId("previa_limpeza"))).toBe(true));
-  it("pedido de limpeza", () => expect(ehPedidoLimpeza(comPreviaId("pedido_limpeza"))).toBe(true));
+  it("prévia da limpeza", () => expect(ehPreviaLimpeza(exemplo("previa_limpeza"))).toBe(true));
+  it("pedido de limpeza", () => expect(ehPedidoLimpeza(exemplo("pedido_limpeza"))).toBe(true));
   it("resultado de limpeza", () =>
     expect(ehResultadoLimpeza(exemplo("resultado_limpeza"))).toBe(true));
   it("pagina de historico", () =>
@@ -64,7 +61,7 @@ describe("exemplos compartilhados com o Rust", () => {
     }
   });
   it("o pedido nunca tem campo de caminho", () => {
-    expect(Object.keys(comPreviaId("pedido_limpeza")).sort()).toEqual([
+    expect(Object.keys(exemplo("pedido_limpeza") as object).sort()).toEqual([
       "analise_id",
       "codigos",
       "confirmacao",
@@ -133,7 +130,7 @@ describe("guardas recusam dados fora do contrato", () => {
     expect(ehResultadoLimpeza({ ...r, bytes_nao_apagados: r.bytes_nao_apagados + 1 })).toBe(false);
   });
   it("item que será pulado fica fora de bytes_total e entra em bytes_pulados", () => {
-    const p = comPreviaId("previa_limpeza") as {
+    const p = exemplo("previa_limpeza") as {
       bytes_total: number;
       bytes_definitivos: number;
       bytes_pulados: number;
@@ -151,11 +148,11 @@ describe("guardas recusam dados fora do contrato", () => {
     expect(ehPreviaLimpeza(somado)).toBe(false);
   });
   it("o pedido de limpeza leva só os códigos que a prévia não pula", () => {
-    const p = comPreviaId("previa_limpeza") as {
+    const p = exemplo("previa_limpeza") as {
       bytes_total: number;
       itens: { codigo: string; sera_pulado: string | null }[];
     };
-    const pedido = comPreviaId("pedido_limpeza") as {
+    const pedido = exemplo("pedido_limpeza") as {
       codigos: string[];
       confirmacao: { bytes_exibidos: number };
     };
@@ -163,7 +160,7 @@ describe("guardas recusam dados fora do contrato", () => {
     expect(pedido.confirmacao.bytes_exibidos).toBe(p.bytes_total);
   });
   it("prévia cuja soma não fecha é recusada", () => {
-    const p = comPreviaId("previa_limpeza") as object;
+    const p = exemplo("previa_limpeza") as object;
     expect(ehPreviaLimpeza({ ...p, bytes_total: 1 })).toBe(false);
   });
   it("hora do aviso fora de 0 a 23 é recusada", () => {

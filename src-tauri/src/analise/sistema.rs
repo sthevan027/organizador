@@ -53,9 +53,12 @@ fn comando(programa: &std::ffi::OsStr) -> Command {
 
 /// `C:\Windows\System32\<nome>`, sem depender do PATH.
 #[cfg(windows)]
-fn do_sistema(nome: &str) -> std::path::PathBuf {
-    let base = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    Path::new(&base).join("System32").join(nome)
+fn do_sistema(nome: &str) -> Option<std::path::PathBuf> {
+    Some(
+        super::raizes::pasta_do_windows()?
+            .join("System32")
+            .join(nome),
+    )
 }
 
 /// Prazo de cada pergunta ao Git.
@@ -374,7 +377,7 @@ pub fn git_versionados_real(projeto: &Path, alvo: &str) -> Option<bool> {
 impl Sistema for SistemaReal {
     #[cfg(windows)]
     fn processos(&self) -> Option<Vec<String>> {
-        let saida = comando(do_sistema("tasklist.exe").as_os_str())
+        let saida = comando(do_sistema("tasklist.exe")?.as_os_str())
             .args(["/NH", "/FO", "CSV"])
             .stderr(Stdio::null())
             .output()
@@ -403,7 +406,7 @@ impl Sistema for SistemaReal {
 
     #[cfg(windows)]
     fn caminhos_de_processos(&self) -> Option<Vec<PathBuf>> {
-        let powershell = do_sistema("WindowsPowerShell")
+        let powershell = do_sistema("WindowsPowerShell")?
             .join("v1.0")
             .join("powershell.exe");
         let saida = comando(powershell.as_os_str())
@@ -581,7 +584,7 @@ mod testes_do_prazo {
     use super::*;
 
     fn cmd(linha: &[&str]) -> Command {
-        let mut c = comando(do_sistema("cmd.exe").as_os_str());
+        let mut c = comando(do_sistema("cmd.exe").unwrap().as_os_str());
         c.arg("/c").args(linha);
         c
     }
@@ -596,7 +599,7 @@ mod testes_do_prazo {
 
     #[test]
     fn passou_do_prazo_nao_ha_resposta() {
-        let mut demorado = comando(do_sistema("ping.exe").as_os_str());
+        let mut demorado = comando(do_sistema("ping.exe").unwrap().as_os_str());
         demorado.args(["-n", "30", "127.0.0.1"]);
         let antes = Instant::now();
         assert_eq!(esperar(demorado, Duration::from_millis(300)), None);

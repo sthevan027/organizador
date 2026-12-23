@@ -224,8 +224,8 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
   let contador = 0;
   const analises = new Map<IdOperacao, Analise>();
   const usadas = new Set<IdOperacao>();
-  /** Código da última prévia de cada análise: só ele vale, e uma vez. */
-  const previas = new Map<IdOperacao, string>();
+  /** A última prévia de cada análise: só ela vale, uma vez e com exatamente os códigos dela. */
+  const previas = new Map<IdOperacao, { id: string; codigos: string }>();
   /** No cenário "lista_mudou": análises em que a lista já mudou uma vez. */
   const mudaram = new Set<IdOperacao>();
   const resultados = new Map<IdOperacao, ResultadoLimpeza>();
@@ -494,7 +494,8 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
     async previaLimpeza(pedido) {
       const p = calcular(pedido);
       const previa_id = novoId("previa");
-      previas.set(pedido.analise_id, previa_id);
+      const codigos = p.itens.filter((i) => i.sera_pulado === null).map((i) => i.codigo);
+      previas.set(pedido.analise_id, { id: previa_id, codigos: codigos.sort().join() });
       return { ...p, previa_id };
     },
     async limpar(pedido) {
@@ -506,7 +507,8 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
         previas.delete(pedido.analise_id);
       }
       // Recusado aqui, nada é apagado e a análise continua valendo.
-      if (previas.get(pedido.analise_id) !== pedido.previa_id) throw erro("previa_invalida");
+      const vista = previas.get(pedido.analise_id);
+      if (vista?.id !== pedido.previa_id || vista?.codigos !== [...pedido.codigos].sort().join()) throw erro("previa_invalida");
       if (pedido.confirmacao.bytes_exibidos !== p.bytes_total) throw erro("confirmacao_divergente");
       usadas.add(pedido.analise_id);
       previas.delete(pedido.analise_id);
