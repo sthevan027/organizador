@@ -9,7 +9,6 @@ export const EVENTO_PROGRESSO_ANALISE = "analise:progresso";
 export const EVENTO_PROGRESSO_LIMPEZA = "limpeza:progresso";
 /** Sem payload: o app já estava aberto e a pessoa clicou no aviso semanal. */
 export const EVENTO_ABERTO_PELO_AVISO = "aberto_pelo_aviso";
-export const EVENTO_PROGRESSO_ATUALIZACAO = "progresso_atualizacao";
 
 export type IdOperacao = string;
 export type CodigoItem = string;
@@ -317,34 +316,16 @@ export type CodigoErro =
   | "pagina_invalida"
   | "configuracao_invalida"
   | "agendamento_falhou"
-  | "nao_implementado"
   | "atualizacao_bloqueada_por_operacao"
   | "atualizacao_em_andamento"
   | "atualizacao_indisponivel"
   | "atualizacao_recusada"
+  | "nao_implementado"
   | "interno";
 
 export interface ErroContrato {
   codigo: CodigoErro;
   item: CodigoItem | null;
-}
-
-// ---------------------------------------------------------------------------
-// Atualização do app
-// ---------------------------------------------------------------------------
-
-export interface EstadoAtualizacao {
-  situacao: "em_dia" | "disponivel" | "erro";
-  versao_atual: string;
-  /** Só em `disponivel`. */
-  versao_nova?: string | null;
-  /** Só em `disponivel`. Texto de fora do app: mostrar sempre como texto puro. */
-  novidades?: string | null;
-}
-
-export interface ProgressoAtualizacao {
-  baixado: number;
-  total: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -498,11 +479,11 @@ export const CODIGOS_ERRO: readonly CodigoErro[] = [
   "pagina_invalida",
   "configuracao_invalida",
   "agendamento_falhou",
-  "nao_implementado",
   "atualizacao_bloqueada_por_operacao",
   "atualizacao_em_andamento",
   "atualizacao_indisponivel",
   "atualizacao_recusada",
+  "nao_implementado",
   "interno",
 ];
 
@@ -788,6 +769,24 @@ export function ehEstadoAvisoSemanal(v: unknown): v is EstadoAvisoSemanal {
 
 export function ehErroContrato(v: unknown): v is ErroContrato {
   return ehObj(v) && emLista(CODIGOS_ERRO, v.codigo) && textoOuNulo(v.item);
+}
+
+// Atualização do app. O plugin de atualização só é usado pelo Rust.
+export const EVENTO_PROGRESSO_ATUALIZACAO = "progresso_atualizacao";
+
+export type SituacaoAtualizacao = "em_dia" | "disponivel" | "erro";
+
+export interface EstadoAtualizacao {
+  situacao: SituacaoAtualizacao;
+  versao_atual: string;
+  versao_nova?: string;
+  /** Texto puro: mostrar sem interpretar HTML nem Markdown. */
+  novidades?: string;
+}
+
+export interface ProgressoAtualizacao {
+  baixado: number;
+  total: number | null;
 }
 
 export function ehEstadoAtualizacao(v: unknown): v is EstadoAtualizacao {

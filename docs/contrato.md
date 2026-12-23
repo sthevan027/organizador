@@ -189,7 +189,7 @@ Cobertos: todos os P1 e os P2 da seção 6 de `organizador-telas.md`, com `valid
 - **Limites conhecidos da limpeza de `Windows\Temp` com administrador:** (a) uma pasta que outro programa mantém aberta sem permitir apagar/renomear (sem `FILE_SHARE_DELETE`) é pulada junto com o conteúdo velho dela; fica para a próxima limpeza. (b) Um nome com UTF-16 inválido (par substituto solto) nunca é apagado, porque o caminho é convertido com perda. Nos dois casos o erro é para o lado seguro: nada é apagado a mais.
 - **CI:** o job `sondagem-windows` só informa admin, UAC, unidades C: e D: e `LongPathsEnabled` do runner, sem variáveis de ambiente.
 
-## Atualização do app (proposta, ainda não implementada)
+## Atualização do app
 
 A tela não fala com a internet nem com o plugin de atualização: só com os dois comandos e o evento abaixo.
 

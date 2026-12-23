@@ -16,10 +16,15 @@ use std::thread;
 use std::time::Duration;
 
 /// O mesmo `identifier` do `tauri.conf.json`: nome das pastas do navegador embutido.
-const IDENTIFICADOR: &str = "com.sthevandev.varrebit";
+pub(crate) const IDENTIFICADOR: &str = "com.sthevandev.varrebit";
 
 /// Arquivos que o app cria na pasta "Varrebit", além dos provisórios.
-const CONHECIDOS: [&str; 3] = ["aviso.json", "historico.json", "historico.corrompido.json"];
+const CONHECIDOS: [&str; 4] = [
+    "aviso.json",
+    "historico.json",
+    "historico.corrompido.json",
+    crate::atualizacao::ARQUIVO_DA_CONSULTA,
+];
 
 /// O navegador embutido pode levar uns segundos para soltar os arquivos.
 const TENTATIVAS: u32 = 16;
@@ -185,6 +190,7 @@ mod testes {
                 "historico.json",
                 "historico.json.3.tmp",
                 "historico.corrompido.json",
+                "atualizacao.json",
                 "meu.txt",
             ],
         );
