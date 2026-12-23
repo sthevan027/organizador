@@ -244,7 +244,7 @@ impl RepositorioVazio {
         static PROXIMO: AtomicU64 = AtomicU64::new(0);
         let agora = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
         let pasta = std::env::temp_dir().join(format!(
-            "organizador-git-{}-{}-{}",
+            "varrebit-git-{}-{}-{}",
             std::process::id(),
             agora.as_nanos(),
             PROXIMO.fetch_add(1, Ordering::Relaxed)

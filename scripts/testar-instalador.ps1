@@ -33,11 +33,11 @@ if (-not $env:GITHUB_ACTIONS) {
   exit 2
 }
 
-$pasta = Join-Path $env:ProgramFiles 'Organizador'
-$exe = Join-Path $pasta 'organizador.exe'
-$ajudante = Join-Path $pasta 'organizador-ajudante.exe'
-$tarefa = 'Organizador - Aviso semanal'
-$dados = Join-Path $env:LOCALAPPDATA 'Organizador'
+$pasta = Join-Path $env:ProgramFiles 'Varrebit'
+$exe = Join-Path $pasta 'varrebit.exe'
+$ajudante = Join-Path $pasta 'varrebit-ajudante.exe'
+$tarefa = 'Varrebit - Aviso semanal'
+$dados = Join-Path $env:LOCALAPPDATA 'Varrebit'
 $erros = New-Object System.Collections.Generic.List[string]
 function Erro([string]$m) { Write-Host "FALHOU: $m"; $erros.Add($m) }
 
@@ -51,7 +51,7 @@ function ChavesDeProgramas {
     if (Test-Path $b) {
       Get-ChildItem $b | ForEach-Object {
         $p = Get-ItemProperty $_.PSPath
-        if ($p.DisplayName -eq 'Organizador') { $_ }
+        if ($p.DisplayName -eq 'Varrebit') { $_ }
       }
     }
   }
@@ -61,7 +61,7 @@ function Atalhos {
   $pastas = @('CommonPrograms', 'Programs', 'CommonDesktopDirectory', 'Desktop') |
     ForEach-Object { [Environment]::GetFolderPath($_) } | Where-Object { $_ -and (Test-Path $_) }
   foreach ($p in $pastas) {
-    Get-ChildItem $p -Filter 'Organizador*.lnk' -Recurse -ErrorAction SilentlyContinue
+    Get-ChildItem $p -Filter 'Varrebit*.lnk' -Recurse -ErrorAction SilentlyContinue
   }
 }
 
@@ -72,8 +72,8 @@ function TarefaExiste {
 
 function ChavesDoAviso {
   foreach ($k in @(
-      'HKCU:\Software\Classes\organizador-aviso',
-      'HKCU:\Software\Classes\AppUserModelId\com.sthevandev.organizador')) {
+      'HKCU:\Software\Classes\varrebit-aviso',
+      'HKCU:\Software\Classes\AppUserModelId\com.sthevandev.varrebit')) {
     if (Test-Path $k) { $k }
   }
 }
@@ -81,7 +81,7 @@ function ChavesDoAviso {
 function ChaveDoInstalador {
   foreach ($base in @('HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node', 'HKCU:\SOFTWARE')) {
     Get-ChildItem $base -ErrorAction SilentlyContinue | ForEach-Object {
-      $sub = Join-Path $_.PSPath 'Organizador'
+      $sub = Join-Path $_.PSPath 'Varrebit'
       if (Test-Path $sub) { $sub }
     }
   }
@@ -118,7 +118,7 @@ public static class Aviso {
 '@
 
 
-$doNavegador = @("$env:APPDATA\com.sthevandev.organizador", "$env:LOCALAPPDATA\com.sthevandev.organizador")
+$doNavegador = @("$env:APPDATA\com.sthevandev.varrebit", "$env:LOCALAPPDATA\com.sthevandev.varrebit")
 # Pasta redirecionada -> para onde ela aponta.
 $n = 0
 $redirecionadas = foreach ($link in @($dados) + $doNavegador) {
@@ -129,11 +129,11 @@ $guardados = @('aviso.json', 'historico.json', 'outro.txt', 'sub\outro.txt')
 
 switch ($Passo) {
   'recusa' {
-    $fora = 'C:\organizador-fora'
+    $fora = 'C:\varrebit-fora'
     $p = Start-Process -FilePath $Instalador -ArgumentList '/S', "/D=$fora" -Wait -PassThru
     Write-Host "instalador saiu com codigo $($p.ExitCode)"
     if ($p.ExitCode -eq 0) { Erro 'o instalador aceitou uma pasta fora de Program Files' }
-    if (Test-Path (Join-Path $fora 'organizador.exe')) { Erro 'arquivos foram copiados para fora de Program Files' }
+    if (Test-Path (Join-Path $fora 'varrebit.exe')) { Erro 'arquivos foram copiados para fora de Program Files' }
     if (@(ChavesDeProgramas).Count -gt 0) { Erro 'ficou entrada em Programas instalados' }
   }
   'semear' {
@@ -185,7 +185,7 @@ switch ($Passo) {
   }
   # O app de verdade, sem administrador, e ele mesmo com um arquivo preso.
   'usuario-comum' {
-    $nome = 'orgteste'
+    $nome = 'varteste'
     $senha = ConvertTo-SecureString ('Aa1!' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
     New-LocalUser -Name $nome -Password $senha | Out-Null
     $perfil = Join-Path $env:SystemDrive "Users\$nome"
@@ -209,7 +209,7 @@ switch ($Passo) {
     try {
       (ComoUsuario "$env:SystemRoot\System32\cmd.exe" '/c exit').WaitForExit()
       $local = Join-Path $perfil 'AppData\Local'
-      $pastas = @((Join-Path $local 'Organizador'), (Join-Path $local 'com.sthevandev.organizador'), (Join-Path $perfil 'AppData\Roaming\com.sthevandev.organizador'))
+      $pastas = @((Join-Path $local 'Varrebit'), (Join-Path $local 'com.sthevandev.varrebit'), (Join-Path $perfil 'AppData\Roaming\com.sthevandev.varrebit'))
       $historico = Join-Path $pastas[0] 'historico.json'
       function Semear {
         foreach ($d in $pastas) { New-Item -ItemType Directory -Force $d | Out-Null; Set-Content (Join-Path $d 'historico.json') '{}' }
@@ -236,7 +236,7 @@ switch ($Passo) {
         while (-not $app.HasExited) {
           try {
             $m = $null
-            if ([Threading.Mutex]::TryOpenExisting('Local\organizador-dados-ficaram', [ref]$m)) { $sinal = $true; $m.Dispose() }
+            if ([Threading.Mutex]::TryOpenExisting('Local\varrebit-dados-ficaram', [ref]$m)) { $sinal = $true; $m.Dispose() }
           } catch [UnauthorizedAccessException] { $sinal = $true }
           Start-Sleep -Milliseconds 200
         }
@@ -257,7 +257,7 @@ switch ($Passo) {
       $app = Start-Process -FilePath $exe -PassThru
       Start-Sleep -Seconds 20
       if ($app.HasExited) { Erro "o app nao ficou aberto (codigo $($app.ExitCode))"; break }
-      $webview = Join-Path $env:LOCALAPPDATA 'com.sthevandev.organizador\EBWebView'
+      $webview = Join-Path $env:LOCALAPPDATA 'com.sthevandev.varrebit\EBWebView'
       if (-not (Test-Path $webview)) { Erro 'o navegador embutido nao abriu' ; break }
     }
     if ($SemApp) { Remove-Item $exe }
@@ -282,7 +282,7 @@ switch ($Passo) {
     foreach ($a in Atalhos) { Erro "atalho ficou: $($a.FullName)" }
     if (TarefaExiste) { Erro "a tarefa '$tarefa' ficou" }
     foreach ($k in ChavesDoAviso) { Erro "chave do aviso ficou: $k" }
-    Get-Process -Name 'organizador*' -ErrorAction SilentlyContinue | ForEach-Object { Erro "processo ficou: $($_.Name)" }
+    Get-Process -Name 'varrebit*' -ErrorAction SilentlyContinue | ForEach-Object { Erro "processo ficou: $($_.Name)" }
     $chaveInst = @(ChaveDoInstalador)
     if ($SemApp -or $ApagarDados) {
       # Sem o app, ou com o app recusando rodar com administrador: os dados ficam.

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "organizador",
+      "name": "varrebit",
       "dependencies": {
         "@tauri-apps/api": "^2.12.2",
         "react": "^19.1.0",

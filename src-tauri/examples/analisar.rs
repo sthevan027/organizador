@@ -3,11 +3,11 @@
 //! Serve para medir o tempo e para provar que o app final não aceita raiz de
 //! teste. Nunca imprime nome de arquivo, pasta ou programa.
 
-use organizador_lib::analise::analisar;
-use organizador_lib::analise::raizes::raizes_do_processo;
-use organizador_lib::analise::sistema::SistemaReal;
 use std::sync::atomic::AtomicBool;
 use std::time::{Instant, SystemTime};
+use varrebit_lib::analise::analisar;
+use varrebit_lib::analise::raizes::raizes_do_processo;
+use varrebit_lib::analise::sistema::SistemaReal;
 
 fn main() {
     // App final: este programa não aceita nenhum argumento.
