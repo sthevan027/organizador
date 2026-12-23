@@ -1,20 +1,20 @@
 [package]
-name = "organizador"
-version = "2.0.0-beta.1"
+name = "varrebit"
+version = "2.0.0"
 description = "Limpeza profunda do Windows: analisa, mostra o que está parado e só apaga o que você aprovar"
 authors = ["Sthevan Santos"]
 edition = "2021"
 rust-version = "1.100"
-default-run = "organizador"
+default-run = "varrebit"
 
 [lib]
-name = "organizador_lib"
+name = "varrebit_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 # O ajudante com administrador (tarefa 8): programa separado, aberto só quando preciso.
 [[bin]]
-name = "organizador-ajudante"
-path = "src/bin/organizador-ajudante.rs"
+name = "varrebit-ajudante"
+path = "src/bin/varrebit-ajudante.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

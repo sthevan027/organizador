@@ -71,7 +71,7 @@ impl Raizes {
 #[cfg(feature = "raiz-de-teste")]
 pub const ARGUMENTO_RAIZ_DE_TESTE: &str = "--raiz-de-teste";
 #[cfg(feature = "raiz-de-teste")]
-pub const VARIAVEL_RAIZ_DE_TESTE: &str = "ORGANIZADOR_RAIZ_DE_TESTE";
+pub const VARIAVEL_RAIZ_DE_TESTE: &str = "VARREBIT_RAIZ_DE_TESTE";
 
 /// Decide as raízes a partir dos argumentos e da variável de ambiente.
 ///
@@ -235,7 +235,7 @@ mod testes_windows {
 
     #[test]
     fn as_bases_nao_mudam_com_as_variaveis_de_ambiente() {
-        const FILHO: &str = "ORGANIZADOR_TESTE_BASES";
+        const FILHO: &str = "VARREBIT_TESTE_BASES";
         if std::env::var_os(FILHO).is_some() {
             println!("BASES={:?}", Raizes::reais());
             return;

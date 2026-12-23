@@ -15,35 +15,39 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked
 
 ## Instalador (NSIS)
 
-O instalador é por máquina (`installMode: perMachine`): vai para `C:\Program Files\Organizador`,
+**Nome antigo.** O app se chamava Organizador. A versão 2.0 nunca foi publicada com esse nome, então
+nada é migrado: quem tiver um instalador de teste do Organizador remove o programa antes. Os dois
+usam pastas, tarefa e chaves diferentes.
+
+O instalador é por máquina (`installMode: perMachine`): vai para `C:\Program Files\Varrebit`,
 onde o app aceita o ajudante com administrador. O ajudante entra como "sidecar" (`externalBin`)
-e é instalado ao lado do app como `organizador-ajudante.exe` (sem o sufixo do alvo).
+e é instalado ao lado do app como `varrebit-ajudante.exe` (sem o sufixo do alvo).
 O ajudante só entra num arquivo de configuração à parte (`src-tauri/tauri.instalador.conf.json`),
 para `cargo test` e `tauri dev` não precisarem dele.
 
 ```sh
-cargo build --manifest-path src-tauri/Cargo.toml --release --bin organizador-ajudante
+cargo build --manifest-path src-tauri/Cargo.toml --release --bin varrebit-ajudante
 mkdir -p src-tauri/binaries
-cp src-tauri/target/release/organizador-ajudante.exe src-tauri/binaries/organizador-ajudante-x86_64-pc-windows-msvc.exe
+cp src-tauri/target/release/varrebit-ajudante.exe src-tauri/binaries/varrebit-ajudante-x86_64-pc-windows-msvc.exe
 bun run tauri build --config src-tauri/tauri.instalador.conf.json --bundles nsis
 ```
 
 O instalador sai em `src-tauri/target/release/bundle/nsis/`. **Não instale nem desinstale no
 seu computador para testar**: o teste de instalar e desinstalar roda só no CI (job `instalador`
 de `.github/workflows/app.yml`, com `scripts/testar-instalador.ps1`, que se recusa a rodar fora
-do GitHub Actions). O CI também guarda o instalador como artefato (`organizador-instalador-teste`);
+do GitHub Actions). O CI também guarda o instalador como artefato (`varrebit-instalador-teste`);
 nada é publicado.
 
 Ganchos em `src-tauri/windows/hooks.nsh`:
 
 - instalar: só aceita pasta dentro de Program Files (vale também para `/D=`);
 - antes de apagar os arquivos: fecha o app (macro `CheckIfAppIsRunning` do Tauri) e roda
-  `organizador.exe --remover-aviso` como usuário comum (tira a tarefa "Organizador - Aviso semanal"
+  `varrebit.exe --remover-aviso` como usuário comum (tira a tarefa "Varrebit - Aviso semanal"
   e as chaves do usuário). Se não houver área de trabalho aberta, a tarefa e as chaves saem pelas
   ferramentas do Windows e o `aviso.json` fica como estava;
 - com "apagar dados do aplicativo" marcado: a mesma chamada leva `--apagar-dados`
-  (`src/apagar_dados.rs`: `%LOCALAPPDATA%\Organizador` só com os arquivos que o app cria, e as duas
-  pastas `com.sthevandev.organizador`; pasta que é atalho ou junção fica como está). O gancho zera
+  (`src/apagar_dados.rs`: `%LOCALAPPDATA%\Varrebit` só com os arquivos que o app cria, e as duas
+  pastas `com.sthevandev.varrebit`; pasta que é atalho ou junção fica como está). O gancho zera
   `$DeleteAppDataCheckboxState`, para o modelo do Tauri não apagar nada nas pastas do usuário, e
   repete depois só a limpeza das chaves do instalador. Sem área de trabalho aberta, os dados ficam.
   Ao atualizar a versão do `tauri-cli`, confira se o `installer.nsi` ainda lê essa variável só
@@ -62,7 +66,7 @@ pasta (junction e link simbólico) não são seguidos.
 
 - **Raiz de teste.** Os testes rodam o motor numa pasta temporária no lugar do
   disco real. Esse caminho só existe com a feature `raiz-de-teste`
-  (`--raiz-de-teste <pasta>` ou a variável `ORGANIZADOR_RAIZ_DE_TESTE`); sem a
+  (`--raiz-de-teste <pasta>` ou a variável `VARREBIT_RAIZ_DE_TESTE`); sem a
   pasta, o programa aborta. O build final não tem a feature: ele recusa o
   argumento e ignora a variável, e esses textos não existem no binário. O CI
   confere isso (passo "E24").
