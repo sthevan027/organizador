@@ -48,10 +48,10 @@ function Chaves([string]$nome) {
     if ($LASTEXITCODE) { throw "nao consegui ler o registro de $nome" }
     $carregado = $true
   }
-  $n = 0
-  foreach ($k in "$($N.Protocolo)", "AppUserModelId\$($N.Identificador)") { & reg.exe query "$base\$k" *> $null; if (-not $LASTEXITCODE) { $n++ } }
+  $quantas = 0
+  foreach ($k in "$($N.Protocolo)", "AppUserModelId\$($N.Identificador)") { & reg.exe query "$base\$k" *> $null; if (-not $LASTEXITCODE) { $quantas++ } }
   if ($carregado) { & reg.exe unload $base *> $null }
-  $n
+  $quantas
 }
 function Retrato([string]$nome) {
   $dados = "$($U[$nome].Perfil)\AppData\Local\$($N.PastaDados)"
