@@ -1,0 +1,59 @@
+name: Instalador - casos
+
+on:
+  push:
+    branches: [claude/qa-instalador]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sonda:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        uac: [como-esta, ligado]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Como a máquina está
+        shell: pwsh
+        run: |
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' | Select-Object EnableLUA, ConsentPromptBehaviorAdmin, FilterAdministratorToken | Format-List
+          "sessao deste passo: $((Get-Process -Id $PID).SessionId)"
+          Get-Process explorer -IncludeUserName -ErrorAction SilentlyContinue | Format-Table Id, SessionId, UserName
+          query.exe session
+
+      - name: Ligar o controle de conta (sem reiniciar)
+        if: matrix.uac == 'ligado'
+        shell: pwsh
+        run: Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' EnableLUA 1
+
+      - name: Sessão com área de trabalho (conta administradora e conta comum)
+        shell: pwsh
+        run: |
+          foreach ($u in 'qaadmin', 'qacomum') {
+            $senha = 'Aa1!' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+            New-LocalUser -Name $u -Password (ConvertTo-SecureString $senha -AsPlainText -Force) | Out-Null
+            Add-LocalGroupMember -Group 'Users' -Member $u -ErrorAction SilentlyContinue
+            if ($u -eq 'qaadmin') { Add-LocalGroupMember -Group 'Administrators' -Member $u }
+            ./scripts/qa/sessao.ps1 -Usuario $u -Senha $senha
+          }
+          Start-Sleep 20
+          query.exe session
+          Get-Process explorer -IncludeUserName | Format-Table Id, SessionId, UserName
+          Invoke-WebRequest https://live.sysinternals.com/PsExec64.exe -OutFile "$env:RUNNER_TEMP\psexec.exe"
+          foreach ($p in Get-Process explorer -IncludeUserName | Where-Object UserName -like '*\qa*') {
+            "--- $($p.UserName) sessao $($p.SessionId)"
+            $saida = "C:\Users\Public\token-$($p.SessionId).txt"
+            # Lanca um comando dentro da sessao, pelo token do proprio shell (tarefa interativa).
+            $acao = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c whoami /all > $saida"
+            $quem = New-ScheduledTaskPrincipal -UserId $p.UserName -LogonType Interactive
+            Register-ScheduledTask -TaskName "qa-$($p.SessionId)" -Action $acao -Principal $quem | Out-Null
+            Start-ScheduledTask -TaskName "qa-$($p.SessionId)"
+            Start-Sleep 8
+            Get-Content $saida | Select-String 'Mandatory Label|Administrators'
+          }
