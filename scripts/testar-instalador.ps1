@@ -190,13 +190,26 @@ switch ($Passo) {
     $nome = 'orgteste'
     $senha = ConvertTo-SecureString ('Aa1!' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
     New-LocalUser -Name $nome -Password $senha | Out-Null
-    $cred = New-Object System.Management.Automation.PSCredential($nome, $senha)
+    $perfil = Join-Path $env:SystemDrive "Users\$nome"
+    # Sem isto o processo novo herda as variaveis de quem roda o teste.
     function ComoUsuario([string]$programa, [string]$argumentos) {
-      Start-Process -FilePath $programa -ArgumentList $argumentos -Credential $cred -LoadUserProfile -WorkingDirectory $env:SystemRoot -PassThru
+      $i = [Diagnostics.ProcessStartInfo]::new($programa, $argumentos)
+      $i.UserName = $nome
+      $i.Password = $senha
+      $i.Domain = $env:COMPUTERNAME
+      $i.LoadUserProfile = $true
+      $i.UseShellExecute = $false
+      $i.WorkingDirectory = $env:SystemRoot
+      $i.Environment['USERNAME'] = $nome
+      $i.Environment['USERPROFILE'] = $perfil
+      $i.Environment['LOCALAPPDATA'] = Join-Path $perfil 'AppData\Local'
+      $i.Environment['APPDATA'] = Join-Path $perfil 'AppData\Roaming'
+      $i.Environment['TEMP'] = Join-Path $perfil 'AppData\Local\Temp'
+      $i.Environment['TMP'] = Join-Path $perfil 'AppData\Local\Temp'
+      [Diagnostics.Process]::Start($i)
     }
     try {
       (ComoUsuario "$env:SystemRoot\System32\cmd.exe" '/c exit').WaitForExit()
-      $perfil = Join-Path $env:SystemDrive "Users\$nome"
       $local = Join-Path $perfil 'AppData\Local'
       $pastas = @((Join-Path $local 'Organizador'), (Join-Path $local 'com.sthevandev.organizador'), (Join-Path $perfil 'AppData\Roaming\com.sthevandev.organizador'))
       $historico = Join-Path $pastas[0] 'historico.json'
