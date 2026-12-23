@@ -72,7 +72,8 @@ Só depois do seu "sim" o app limpa. No fim ele mostra o que saiu e o que ficou.
   vão para a Lixeira. **Todo o resto é apagado de vez**, e a tela avisa antes.
 - **Nunca usa administrador no dia a dia.** A permissão do Windows é pedida só em 3 itens:
   temporários do Windows, componentes antigos do Windows e hibernação.
-- **Não manda nada para a internet**, não coleta dados e não fica rodando em segundo plano.
+- **Não envia nenhum dado seu.** Só consulta o GitHub para saber se há versão nova.
+  Não fica rodando em segundo plano.
 - **Não segue atalhos de pasta** para fora do que analisou.
 
 Detalhes em [Instalar, desinstalar e limites](docs/instalacao.md).
