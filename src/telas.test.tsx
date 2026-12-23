@@ -50,18 +50,32 @@ function lista(analise: Analise, extra: Partial<Parameters<typeof Lista>[0]> = {
 
 const PROIBIDO = /não é usado|nao e usado|não usa mais|nunca usou/i;
 
+describe("leitor de tela na lista", () => {
+  it("descreve a caixa com o destino, o estimado e a permissão do Windows", async () => {
+    const { analise } = await analisar();
+    const itens = analise.itens.map((i) => ({ ...i, tamanho_estimado: true, precisa_admin: true }));
+    const html = lista({ ...analise, itens });
+    const [, codigo, ids] = html.match(/id="marca-([\w-]+)"[^>]*?aria-describedby="([^"]+)"/)!;
+    expect(ids.split(" ")).toEqual([`desc-${codigo}`, `est-${codigo}`, `adm-${codigo}`]);
+    for (const id of ids.split(" ")) expect(html).toContain(`id="${id}"`);
+  });
+});
+
 describe("tela de resultado da análise", () => {
   it("mostra os três grupos e deixa marcado só o Seguro", async () => {
     const { analise } = await analisar();
-    const html = lista(analise);
-    expect(html).toContain("grupo-seguro");
-    expect(html).toContain("grupo-voce_decide");
-    expect(html).toContain("grupo-so_para_saber");
-    const bloqueado = html.match(/<li class="item bloqueado"[\s\S]*?<\/li>/)![0];
+    // A tela mostra um grupo por vez: cada um é conferido aberto.
+    const grupos = (["seguro", "voce_decide", "so_para_saber"] as const).map((g) => lista(analise, { grupoInicial: g }));
+    expect(grupos[0]).toContain("grupo-seguro");
+    expect(grupos[1]).toContain("grupo-voce_decide");
+    expect(grupos[2]).toContain("grupo-so_para_saber");
+    const bloqueado = grupos[1]!.match(/<li class="item bloqueado"[\s\S]*?<\/li>/)![0];
     expect(bloqueado).toMatch(/<input[^>]*disabled/);
     expect(bloqueado).not.toMatch(/checked/);
-    expect(html).not.toMatch(PROIBIDO);
-    expect(html).not.toMatch(/\b0 arquivos/);
+    for (const html of grupos) {
+      expect(html).not.toMatch(PROIBIDO);
+      expect(html).not.toMatch(/\b0 arquivos/);
+    }
   });
 
   it("mostra o que será liberado e o que vai para a Lixeira em separado", async () => {

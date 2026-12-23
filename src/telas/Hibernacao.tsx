@@ -1,5 +1,8 @@
 // Botão "Religar hibernação". O comando é lento e o Windows pede permissão antes.
+import { useRef, useState } from "react";
 import type { CodigoErro } from "../contrato";
+import { useResgatarFoco } from "../foco";
+import { JanelaPermissao } from "../JanelaPermissao";
 import { textoErro } from "../textos";
 import { Caixa } from "./comum";
 
@@ -18,23 +21,44 @@ export const TEXTO_RELIGAR_AVISO = "O Windows vai pedir sua permissão para liga
 export const TEXTO_RELIGAR_ESPERANDO = "Esperando a permissão do Windows…";
 export const TEXTO_RELIGAR_OK = "Hibernação ligada de novo.";
 
+/** "Nada mudou" só quando a permissão foi negada: se o comando falhou ou demorou, não dá para saber. */
+export function textoErroReligar(codigo: CodigoErro | null): string {
+  const fim = codigo === "admin_negado" ? "Nada mudou." : "Não conseguimos confirmar se a hibernação foi ligada.";
+  return `${textoErro(codigo)} ${fim}`;
+}
+
 export function ReligarHibernacao({ estado, onReligar }: { estado: EstadoReligar; onReligar(): void }) {
   const esperando = estado.t === "esperando";
+  const [janela, setJanela] = useState(false);
+  const grupo = useRef<HTMLDivElement>(null);
+  useResgatarFoco(estado.t, () => grupo.current?.querySelector<HTMLElement>("[data-foco]"));
   return (
-    <div className="religar" role="group" aria-label="Religar hibernação">
+    <div ref={grupo} className="religar" role="group" aria-label="Religar hibernação">
       <p className="suave">{TEXTO_RELIGAR_AVISO}</p>
       <p>
-        <button type="button" onClick={onReligar} disabled={esperando || estado.t === "ok"} aria-busy={esperando}>
+        <button type="button" className="botao" onClick={() => setJanela(true)} disabled={esperando || estado.t === "ok"} aria-busy={esperando}>
           {esperando ? "Esperando..." : "Religar hibernação"}
         </button>
       </p>
-      {esperando ? (
-        <p role="status">{TEXTO_RELIGAR_ESPERANDO}</p>
+      {janela && estado.t !== "esperando" && estado.t !== "ok" ? (
+        <JanelaPermissao
+          classeContinuar="primario"
+          onVoltar={() => setJanela(false)}
+          onContinuar={() => {
+            setJanela(false);
+            onReligar();
+          }}
+        >
+          <p>Para ligar a hibernação de novo, o Windows precisa da sua permissão. Se você disser Não, nada muda.</p>
+        </JanelaPermissao>
       ) : null}
-      {estado.t === "ok" ? <Caixa tipo="info" papel="status">{TEXTO_RELIGAR_OK}</Caixa> : null}
+      {esperando ? (
+        <p role="status" tabIndex={-1} data-foco>{TEXTO_RELIGAR_ESPERANDO}</p>
+      ) : null}
+      {estado.t === "ok" ? <Caixa tipo="info" papel="status" foco>{TEXTO_RELIGAR_OK}</Caixa> : null}
       {estado.t === "erro" ? (
-        <Caixa tipo="erro" papel="alert">
-          {textoErro(estado.codigo)} Nada mudou.
+        <Caixa tipo="erro" papel="alert" foco>
+          {textoErroReligar(estado.codigo)}
         </Caixa>
       ) : null}
     </div>
