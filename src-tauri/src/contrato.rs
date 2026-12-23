@@ -674,16 +674,6 @@ pub struct ResumoLimpeza {
     pub itens_sem_lixeira: u32,
 }
 
-/// Onde o histórico está guardado.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LocalHistorico {
-    /// No disco D:.
-    D,
-    /// Na pasta do app, porque não há outro disco.
-    PastaDoApp,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaginaHistorico {
     pub pagina: u32,
@@ -691,7 +681,6 @@ pub struct PaginaHistorico {
     /// Total de limpezas guardadas (todas as páginas).
     pub total: u64,
     pub total_paginas: u32,
-    pub local: LocalHistorico,
     pub limpezas: Vec<ResumoLimpeza>,
 }
 

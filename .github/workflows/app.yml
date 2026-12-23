@@ -287,6 +287,34 @@ jobs:
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo restos -SemApp
 
+      # Ciclo 6: duas contas do mesmo computador, cada uma com o seu aviso.
+      - name: Instalar para o sexto ciclo
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo instalar -Instalador "${{ steps.setup.outputs.caminho }}"
+
+      - name: Ligar o aviso na primeira conta
+        shell: pwsh
+        env:
+          VARREBIT_EXE_INSTALADO: C:\Program Files\Varrebit\varrebit.exe
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked real_instalacao_liga_o_aviso -- --include-ignored --nocapture
+
+      - name: A segunda conta liga o próprio aviso
+        shell: pwsh
+        env:
+          VARREBIT_EXE_INSTALADO: C:\Program Files\Varrebit\varrebit.exe
+        run: |
+          $saida = cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --no-run --message-format=json
+          $teste = $saida | ConvertFrom-Json | Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.profile.test } | Select-Object -Last 1 -ExpandProperty executable
+          ./scripts/testar-instalador.ps1 -Passo duas-contas -Teste $teste
+
+      - name: Desinstalar pela primeira conta
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo desinstalar
+
+      - name: A tarefa da outra conta continua
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo conferir-contas
+
   # A atualização de ponta a ponta, com chaves de teste: a versão instalada
   # recebe a seguinte, e o que não confere é recusado. O app é compilado só para
   # o ensaio (feature ensaio-atualizacao); nada disso é publicado.
