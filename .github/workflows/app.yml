@@ -286,3 +286,52 @@ jobs:
       - name: Os dados ficam e nada prende o desinstalador
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo restos -SemApp
+
+  # A atualização de ponta a ponta, com chaves de teste: a versão instalada
+  # recebe a seguinte, e o que não confere é recusado. O app é compilado só para
+  # o ensaio (feature ensaio-atualizacao); nada disso é publicado.
+  atualizacao:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+
+      - run: bun install --frozen-lockfile
+
+      - name: Ajudante com administrador (para o instalador)
+        shell: bash
+        run: |
+          cargo build --manifest-path src-tauri/Cargo.toml --release --locked --bin varrebit-ajudante
+          alvo=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p src-tauri/binaries
+          cp src-tauri/target/release/varrebit-ajudante.exe "src-tauri/binaries/varrebit-ajudante-$alvo.exe"
+
+      - name: Instaladores de ensaio (instalada, seguinte e antiga)
+        shell: pwsh
+        run: ./scripts/ensaio-atualizacao.ps1 -Passo construir
+
+      - name: Instalar a versão de partida
+        shell: pwsh
+        run: ./scripts/ensaio-atualizacao.ps1 -Passo instalar
+
+      - name: Ligar o aviso semanal
+        shell: pwsh
+        env:
+          VARREBIT_EXE_INSTALADO: C:\Program Files\Varrebit\varrebit.exe
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked real_instalacao_liga_o_aviso -- --include-ignored --nocapture
+
+      - name: Recusas e atualização
+        shell: pwsh
+        run: ./scripts/ensaio-atualizacao.ps1 -Passo ensaiar

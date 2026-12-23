@@ -7,9 +7,11 @@
 pub mod ajudante;
 pub mod analise;
 pub mod apagar_dados;
+pub mod atualizacao;
 pub mod aviso;
 pub mod contrato;
 
+use analise::raizes::Raizes;
 use analise::sistema::SistemaReal;
 use analise::{Emissor, Motor};
 use contrato::*;
@@ -216,6 +218,29 @@ async fn religar_hibernacao(motor: State<'_, Motor>) -> Result<(), ErroContrato>
         .unwrap_or_else(|_| Err(ErroContrato::novo(CodigoErro::Interno)))
 }
 
+/// Procura versão nova. Nunca falha: sem internet, a situação é `erro`.
+#[tauri::command]
+async fn procurar_atualizacao(
+    app: AppHandle,
+    raizes: State<'_, Raizes>,
+    automatica: bool,
+) -> Result<EstadoAtualizacao, ErroContrato> {
+    let raizes = raizes.inner().clone();
+    Ok(atualizacao::procurar(&app, &raizes, automatica).await)
+}
+
+/// Só chamado depois do clique da pessoa. Em caso de sucesso o app fecha.
+#[tauri::command]
+async fn instalar_atualizacao(
+    app: AppHandle,
+    motor: State<'_, Motor>,
+    raizes: State<'_, Raizes>,
+) -> Result<(), ErroContrato> {
+    let motor = motor.inner().clone();
+    let raizes = raizes.inner().clone();
+    atualizacao::instalar(app, motor, raizes).await
+}
+
 pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let modo = aviso::modo_dos_argumentos(&args);
@@ -247,9 +272,29 @@ pub fn run() {
             let _ = app.emit(EVENTO_ABERTO_PELO_AVISO, ());
         }
     }));
+    #[allow(unused_mut)]
+    let mut contexto = tauri::generate_context!();
+    #[cfg(feature = "ensaio-atualizacao")]
+    let ensaio = atualizacao::arquivo_do_ensaio(&args);
+    #[cfg(feature = "ensaio-atualizacao")]
+    if ensaio.is_some() {
+        contexto.config_mut().app.windows.clear();
+    }
     builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
+            atualizacao::limpar_restos(&raizes);
+            app.manage(raizes.clone());
             app.manage(Motor::novo(raizes, Arc::new(SistemaReal)));
+            #[cfg(feature = "ensaio-atualizacao")]
+            if let Some(arquivo) = ensaio {
+                tauri::async_runtime::spawn(atualizacao::ensaiar(
+                    app.handle().clone(),
+                    app.state::<Motor>().inner().clone(),
+                    app.state::<Raizes>().inner().clone(),
+                    arquivo,
+                ));
+            }
             Ok(())
         })
         .manage(servico_aviso)
@@ -269,7 +314,9 @@ pub fn run() {
             aberto_pelo_aviso,
             executar_acao_item,
             religar_hibernacao,
+            procurar_atualizacao,
+            instalar_atualizacao,
         ])
-        .run(tauri::generate_context!())
+        .run(contexto)
         .expect("erro ao iniciar o Varrebit");
 }

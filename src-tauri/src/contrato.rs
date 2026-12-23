@@ -788,6 +788,13 @@ pub enum CodigoErro {
     PaginaInvalida,
     ConfiguracaoInvalida,
     AgendamentoFalhou,
+    /// Atualização recusada: há análise, limpeza ou religar em andamento.
+    AtualizacaoBloqueadaPorOperacao,
+    AtualizacaoEmAndamento,
+    /// Não há versão maior, ou não deu para consultar ou baixar.
+    AtualizacaoIndisponivel,
+    /// O arquivo baixado não passou nas conferências: nada foi executado.
+    AtualizacaoRecusada,
     /// Comando existe no contrato, mas o motor ainda não o implementa.
     NaoImplementado,
     Interno,
@@ -813,6 +820,36 @@ impl ErroContrato {
             item: Some(item.clone()),
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Atualização do app
+// ---------------------------------------------------------------------------
+
+pub const EVENTO_PROGRESSO_ATUALIZACAO: &str = "progresso_atualizacao";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SituacaoAtualizacao {
+    EmDia,
+    Disponivel,
+    Erro,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EstadoAtualizacao {
+    pub situacao: SituacaoAtualizacao,
+    pub versao_atual: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub versao_nova: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub novidades: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgressoAtualizacao {
+    pub baixado: u64,
+    pub total: Option<u64>,
 }
 
 // ---------------------------------------------------------------------------
