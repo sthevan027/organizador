@@ -22,6 +22,7 @@ import {
   type PedidoPrevia,
   type PreviaLimpeza,
   type ProgressoAnalise,
+  type ProgressoAtualizacao,
   type ProgressoLimpeza,
   type ResultadoLimpeza,
   type ResumoLimpeza,
@@ -29,7 +30,8 @@ import {
 } from "./contrato";
 import { PARTES } from "./partes";
 
-export type Cenario = "normal" | "vazio" | "erro_analise" | "analise_velha" | "admin_negado" | "lista_mudou" | "resultado_incerto";
+export type Cenario = "normal" | "vazio" | "erro_analise" | "analise_velha" | "admin_negado" | "lista_mudou" | "resultado_incerto"
+  | "atualizacao" | "atualizacao_sem_internet" | "atualizacao_negada";
 
 export const CENARIOS: readonly { id: Cenario; nome: string }[] = [
   { id: "normal", nome: "Tudo certo" },
@@ -39,6 +41,9 @@ export const CENARIOS: readonly { id: Cenario; nome: string }[] = [
   { id: "admin_negado", nome: "Permissão negada" },
   { id: "lista_mudou", nome: "Lista muda antes de limpar" },
   { id: "resultado_incerto", nome: "Resultado não confirmado" },
+  { id: "atualizacao", nome: "Versão nova disponível" },
+  { id: "atualizacao_sem_internet", nome: "Sem internet para atualizar" },
+  { id: "atualizacao_negada", nome: "Atualização: permissão negada" },
 ];
 
 const MB = 1_000_000;
@@ -235,6 +240,8 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
   const ouvintesAnalise = new Set<(p: ProgressoAnalise) => void>();
   const ouvintesLimpeza = new Set<(p: ProgressoLimpeza) => void>();
   const ouvintesAviso = new Set<() => void>();
+  const ouvintesAtualizacao = new Set<(p: ProgressoAtualizacao) => void>();
+  let atualizando = false;
   let aviso: EstadoAvisoSemanal = {
     config: { ligado: false, dia: "domingo", hora: 18, minuto: 0 },
     agendamento_ativo: false,
@@ -461,11 +468,14 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
     },
     set cenario(c: Cenario) {
       cenario = c;
+      atualizando = false;
     },
     definirCenario(c) {
       cenario = c;
+      atualizando = false;
     },
     async iniciarAnalise() {
+      if (atualizando) throw erro("atualizacao_em_andamento");
       if (atual !== null) throw erro("ja_existe_operacao_em_andamento");
       const id = novoId("analise");
       analises.set(id, montarAnalise(id));
@@ -499,6 +509,7 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
       return { ...p, previa_id };
     },
     async limpar(pedido) {
+      if (atualizando) throw erro("atualizacao_em_andamento");
       if (atual !== null) throw erro("ja_existe_operacao_em_andamento");
       if (!pedido.confirmacao.confirmado) throw erro("confirmacao_ausente");
       const p = calcular({ analise_id: pedido.analise_id, codigos: pedido.codigos });
@@ -564,6 +575,7 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
     },
     async religarHibernacao() {
       // No exemplo, não liga nada. Com a permissão negada, o motor real responde assim.
+      if (atualizando) throw erro("atualizacao_em_andamento");
       if (cenario === "admin_negado") throw erro("admin_negado");
       if (cenario === "resultado_incerto") throw erro("resultado_incerto");
     },
@@ -578,6 +590,40 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
     async ouvirAbertoPeloAviso(cb) {
       ouvintesAviso.add(cb);
       return () => void ouvintesAviso.delete(cb);
+    },
+    // Versões e novidades inventadas. Nada é baixado nem instalado.
+    async procurarAtualizacao() {
+      await espera(passoMs);
+      const versao_atual = "2.0.0";
+      if (cenario === "atualizacao_sem_internet") return { situacao: "erro", versao_atual };
+      if (cenario !== "atualizacao" && cenario !== "atualizacao_negada") return { situacao: "em_dia", versao_atual };
+      return {
+        situacao: "disponivel",
+        versao_atual,
+        versao_nova: "2.1.0",
+        novidades:
+          "Novidades de exemplo:\n- A análise ficou mais rápida.\n- O histórico mostra o total por mês.\n- Correções de texto.",
+      };
+    },
+    async instalarAtualizacao() {
+      if (atualizando) throw erro("atualizacao_em_andamento");
+      if (atual !== null) throw erro("atualizacao_bloqueada_por_operacao");
+      if (cenario !== "atualizacao" && cenario !== "atualizacao_negada") throw erro("atualizacao_indisponivel");
+      atualizando = true;
+      const total = 30 * MB;
+      for (let i = 1; i <= 6; i++) {
+        await espera(passoMs);
+        for (const o of ouvintesAtualizacao) o({ baixado: (total / 6) * i, total });
+      }
+      await espera(passoMs);
+      if (cenario === "atualizacao_negada") {
+        atualizando = false;
+        throw erro("admin_negado");
+      }
+    },
+    async ouvirProgressoAtualizacao(cb) {
+      ouvintesAtualizacao.add(cb);
+      return () => void ouvintesAtualizacao.delete(cb);
     },
     simularAbertoPeloAviso() {
       for (const o of [...ouvintesAviso]) o();

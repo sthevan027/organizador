@@ -9,6 +9,7 @@ export const EVENTO_PROGRESSO_ANALISE = "analise:progresso";
 export const EVENTO_PROGRESSO_LIMPEZA = "limpeza:progresso";
 /** Sem payload: o app já estava aberto e a pessoa clicou no aviso semanal. */
 export const EVENTO_ABERTO_PELO_AVISO = "aberto_pelo_aviso";
+export const EVENTO_PROGRESSO_ATUALIZACAO = "progresso_atualizacao";
 
 export type IdOperacao = string;
 export type CodigoItem = string;
@@ -317,11 +318,33 @@ export type CodigoErro =
   | "configuracao_invalida"
   | "agendamento_falhou"
   | "nao_implementado"
+  | "atualizacao_bloqueada_por_operacao"
+  | "atualizacao_em_andamento"
+  | "atualizacao_indisponivel"
+  | "atualizacao_recusada"
   | "interno";
 
 export interface ErroContrato {
   codigo: CodigoErro;
   item: CodigoItem | null;
+}
+
+// ---------------------------------------------------------------------------
+// Atualização do app
+// ---------------------------------------------------------------------------
+
+export interface EstadoAtualizacao {
+  situacao: "em_dia" | "disponivel" | "erro";
+  versao_atual: string;
+  /** Só em `disponivel`. */
+  versao_nova?: string | null;
+  /** Só em `disponivel`. Texto de fora do app: mostrar sempre como texto puro. */
+  novidades?: string | null;
+}
+
+export interface ProgressoAtualizacao {
+  baixado: number;
+  total: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -476,6 +499,10 @@ export const CODIGOS_ERRO: readonly CodigoErro[] = [
   "configuracao_invalida",
   "agendamento_falhou",
   "nao_implementado",
+  "atualizacao_bloqueada_por_operacao",
+  "atualizacao_em_andamento",
+  "atualizacao_indisponivel",
+  "atualizacao_recusada",
   "interno",
 ];
 
@@ -761,4 +788,11 @@ export function ehEstadoAvisoSemanal(v: unknown): v is EstadoAvisoSemanal {
 
 export function ehErroContrato(v: unknown): v is ErroContrato {
   return ehObj(v) && emLista(CODIGOS_ERRO, v.codigo) && textoOuNulo(v.item);
+}
+
+export function ehEstadoAtualizacao(v: unknown): v is EstadoAtualizacao {
+  if (!ehObj(v) || !ehTexto(v.versao_atual)) return false;
+  if (v.novidades !== undefined && !textoOuNulo(v.novidades)) return false;
+  if (v.situacao === "disponivel") return ehTexto(v.versao_nova);
+  return v.situacao === "em_dia" || v.situacao === "erro";
 }

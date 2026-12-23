@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   EVENTO_PROGRESSO_ANALISE,
+  EVENTO_PROGRESSO_ATUALIZACAO,
   EVENTO_ABERTO_PELO_AVISO,
   EVENTO_PROGRESSO_LIMPEZA,
   ehErroContrato,
@@ -10,6 +11,7 @@ import {
   type CodigoItem,
   type ConfigAvisoSemanal,
   type ErroContrato,
+  type EstadoAtualizacao,
   type EstadoAvisoSemanal,
   type IdOperacao,
   type Item,
@@ -21,6 +23,7 @@ import {
   type PedidoPrevia,
   type PreviaLimpeza,
   type ProgressoAnalise,
+  type ProgressoAtualizacao,
   type ProgressoLimpeza,
   type RespostaCancelar,
   type RespostaIniciarAnalise,
@@ -67,6 +70,16 @@ export const executarAcaoItem = (pedido: PedidoAcaoItem) =>
 /** Liga a hibernação de novo (depois de desligada na limpeza). Pede a permissão do Windows e espera a resposta. */
 export const religarHibernacao = () => chamar<void>("religar_hibernacao");
 
+/** `automatica`: a procura ao abrir o app (o motor limita a uma ida à internet por dia). */
+export const procurarAtualizacao = (automatica: boolean) =>
+  chamar<EstadoAtualizacao>("procurar_atualizacao", { automatica });
+/** Só depois do clique da pessoa: o app fecha, instala e reabre sozinho. */
+export const instalarAtualizacao = () => chamar<void>("instalar_atualizacao");
+
+export function ouvirProgressoAtualizacao(aoReceber: (p: ProgressoAtualizacao) => void): Promise<UnlistenFn> {
+  return listen<ProgressoAtualizacao>(EVENTO_PROGRESSO_ATUALIZACAO, (e) => aoReceber(e.payload));
+}
+
 export function ouvirProgressoAnalise(aoReceber: (p: ProgressoAnalise) => void): Promise<UnlistenFn> {
   return listen<ProgressoAnalise>(EVENTO_PROGRESSO_ANALISE, (e) => aoReceber(e.payload));
 }
@@ -105,6 +118,9 @@ export interface Motor {
   ouvirProgressoAnalise(aoReceber: (p: ProgressoAnalise) => void): Promise<() => void>;
   ouvirProgressoLimpeza(aoReceber: (p: ProgressoLimpeza) => void): Promise<() => void>;
   ouvirAbertoPeloAviso(aoReceber: () => void): Promise<() => void>;
+  procurarAtualizacao(automatica: boolean): Promise<EstadoAtualizacao>;
+  instalarAtualizacao(): Promise<void>;
+  ouvirProgressoAtualizacao(aoReceber: (p: ProgressoAtualizacao) => void): Promise<() => void>;
 }
 
 export const motorReal: Motor = {
@@ -126,4 +142,7 @@ export const motorReal: Motor = {
   ouvirProgressoAnalise,
   ouvirProgressoLimpeza,
   ouvirAbertoPeloAviso,
+  procurarAtualizacao,
+  instalarAtualizacao,
+  ouvirProgressoAtualizacao,
 };

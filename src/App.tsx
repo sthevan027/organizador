@@ -11,8 +11,10 @@ import {
   type ResumoLimpeza,
 } from "./contrato";
 import { nomeDaUnidade } from "./selecao";
+import { Atualizacao, instalandoAtualizacao } from "./atualizacao";
 import { AnaliseVazia, Analisando, ErroTela } from "./telas/Analisando";
 import { AvisoSemanal } from "./telas/Aviso";
+import { AvisoVersao, TelaAtualizacao, VersaoNoPe, type Bloqueio } from "./telas/Atualizacao";
 import { religarAoEntrarNaTela, type EstadoReligar } from "./telas/Hibernacao";
 import { Caixa, Navegacao } from "./telas/comum";
 import { Confirmacao } from "./telas/Confirmacao";
@@ -30,6 +32,8 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     controle.lerEstado,
     controle.lerEstado,
   );
+  const atualizacao = useMemo(() => new Atualizacao(motor), [motor]);
+  const versao = useSyncExternalStore(atualizacao.assinar, atualizacao.lerEstado, atualizacao.lerEstado);
   const [agora, setAgora] = useState(() => new Date());
   const [ultima, setUltima] = useState<ResumoLimpeza | null | undefined>(undefined);
   const [avisoInicio, setAvisoInicio] = useState<EstadoAvisoSemanal | null | undefined>(undefined);
@@ -72,6 +76,13 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     void controle.retomar();
     return desligar;
   }, [controle]);
+
+  // Ao abrir, procura uma vez; sem internet não aparece nada.
+  useEffect(() => {
+    const desligar = atualizacao.conectar();
+    void atualizacao.procurar(true);
+    return desligar;
+  }, [atualizacao]);
 
   // O foco vai para o título da tela nova, a menos que ela já tenha escolhido um botão.
   useEffect(() => {
@@ -213,6 +224,19 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
   }
 
   const irInicio = () => controle.irInicio();
+  const bloqueio: Bloqueio =
+    tela.t === "analisando" ? "analise" : tela.t === "limpando" ? "limpeza" : religar.t === "esperando" ? "religar" : null;
+  const instalando = instalandoAtualizacao(versao.fase);
+  const instalar = () => {
+    if (bloqueio) return;
+    controle.irAtualizacao();
+    void atualizacao.instalar();
+  };
+  const procurar = () => {
+    if (bloqueio) return;
+    controle.irAtualizacao();
+    void atualizacao.procurar(false);
+  };
 
   // A prévia aceita fica guardada para a lista da tela de limpeza.
   if (tela.t === "confirmacao" && tela.previa) previaConfirmada.current = tela.previa;
@@ -229,6 +253,9 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
           onAnalisar={() => void controle.analisar()}
           onHistorico={() => void abrirHistorico()}
           onAviso={() => void abrirAviso()}
+          versaoNova={
+            <AvisoVersao estado={versao} bloqueio={bloqueio} onAtualizar={instalar} onDepois={() => atualizacao.adiar()} />
+          }
         />
       );
       break;
@@ -352,9 +379,13 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
         />
       );
       break;
+    case "atualizacao":
+      corpo = <TelaAtualizacao estado={versao} bloqueio={bloqueio} onProcurar={procurar} onAtualizar={instalar} />;
+      break;
   }
 
-  const nav = SEM_NAV.includes(tela.t) ? null : (
+  // Durante a instalação o motor recusa análise e limpeza: não há para onde ir.
+  const nav = SEM_NAV.includes(tela.t) || instalando ? null : (
     <nav aria-label="Principal" className="b-nav">
       <button type="button" onClick={irInicio} aria-current={tela.t === "inicio" ? "page" : undefined}>
         Início
@@ -372,6 +403,15 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     </nav>
   );
 
+  const pe = (
+    <>
+      {nav}
+      {tela.t === "atualizacao" ? null : (
+        <VersaoNoPe estado={versao} bloqueio={bloqueio} onProcurar={procurar} onVer={() => controle.irAtualizacao()} />
+      )}
+    </>
+  );
+
   return (
     <div className="app">
       {motor.ehExemplo ? (
@@ -380,7 +420,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
         </Caixa>
       ) : null}
       {topo}
-      <Navegacao.Provider value={nav}>{corpo}</Navegacao.Provider>
+      <Navegacao.Provider value={pe}>{corpo}</Navegacao.Provider>
     </div>
   );
 }

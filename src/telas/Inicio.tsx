@@ -1,5 +1,6 @@
 // Tela 2.1: Início.
 import { Mascote } from "../arte";
+import type { ReactNode } from "react";
 import type { CodigoErro, EstadoAvisoSemanal, ResumoLimpeza } from "../contrato";
 import { formatarBytes, formatarDiaHora } from "../formato";
 import { NOME_DIA, textoErro } from "../textos";
@@ -15,6 +16,8 @@ export interface InicioProps {
   onAnalisar(): void;
   onHistorico(): void;
   onAviso(): void;
+  /** Aviso de versão nova, quando houver. */
+  versaoNova?: ReactNode;
 }
 
 export function textoAviso(a: EstadoAvisoSemanal | null | undefined): string {
@@ -80,6 +83,7 @@ export function Inicio(p: InicioProps) {
           </button>
         </p>
         <p className="suave">Analisar só olha. Nada é apagado nesta etapa.</p>
+        {p.versaoNova}
         <Mascote />
       </div>
     </Colunas>
