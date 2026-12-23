@@ -6,7 +6,7 @@
   StrLen $1 "$PROGRAMFILES64\"
   StrCpy $2 "$0" $1
   ${If} $2 != "$PROGRAMFILES64\"
-    MessageBox MB_ICONSTOP "O Organizador s${U+00F3} pode ser instalado dentro de Program Files." /SD IDOK
+    MessageBox MB_ICONSTOP "O Varrebit s${U+00F3} pode ser instalado dentro de Program Files." /SD IDOK
     SetErrorLevel 2
     Abort
   ${EndIf}
@@ -38,7 +38,7 @@ Var DadosPodemTerFicado
     ${If} $ApagarDadosPedido = 1
       StrCpy $3 "--remover-aviso --apagar-dados"
     ${EndIf}
-    nsis_tauri_utils::RunAsUser "$INSTDIR\organizador.exe" "$3"
+    nsis_tauri_utils::RunAsUser "$INSTDIR\varrebit.exe" "$3"
     Pop $0
     ${If} $0 = 0
       ; RunAsUser não espera: aguarda o processo sair (até 30 s).
@@ -47,7 +47,7 @@ Var DadosPodemTerFicado
         Sleep 500
         ; O app avisa que os dados ficaram segurando este mutex. Acesso negado
         ; (5) também quer dizer que ele existe.
-        System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\organizador-dados-ficaram") p .r4 ?e'
+        System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\varrebit-dados-ficaram") p .r4 ?e'
         Pop $5
         ${If} $4 <> 0
         ${OrIf} $5 = 5
@@ -58,7 +58,7 @@ Var DadosPodemTerFicado
             System::Call 'kernel32::CloseHandle(p r4)'
           ${EndIf}
         ${EndIf}
-        nsis_tauri_utils::FindProcess "organizador.exe"
+        nsis_tauri_utils::FindProcess "varrebit.exe"
         Pop $1
         ${If} $1 <> 0
           ${ExitDo}
@@ -74,10 +74,10 @@ Var DadosPodemTerFicado
     ${EndIf}
     ; Garantia para quando não há como rodar como usuário comum (sem área de
     ; trabalho aberta): tira a tarefa e as chaves com ferramentas do Windows.
-    nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN "Organizador - Aviso semanal" /F'
+    nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN "Varrebit - Aviso semanal" /F'
     Pop $0
-    DeleteRegKey HKCU "Software\Classes\organizador-aviso"
-    DeleteRegKey HKCU "Software\Classes\AppUserModelId\com.sthevandev.organizador"
+    DeleteRegKey HKCU "Software\Classes\varrebit-aviso"
+    DeleteRegKey HKCU "Software\Classes\AppUserModelId\com.sthevandev.varrebit"
   ${EndIf}
 !macroend
 
@@ -93,6 +93,6 @@ Var DadosPodemTerFicado
   ; Os nomes vão sem expandir: aqui as variáveis podem ser de outra conta. O
   ; código de saída continua o de sucesso, porque o programa saiu.
   ${If} $DadosPodemTerFicado = 1
-    MessageBox MB_ICONEXCLAMATION "O Organizador foi desinstalado, mas os dados dele podem ter ficado neste computador.$\r$\n$\r$\n%LOCALAPPDATA%\Organizador$\r$\n%LOCALAPPDATA%\com.sthevandev.organizador$\r$\n%APPDATA%\com.sthevandev.organizador" /SD IDOK
+    MessageBox MB_ICONEXCLAMATION "O Varrebit foi desinstalado, mas os dados dele podem ter ficado neste computador.$\r$\n$\r$\n%LOCALAPPDATA%\Varrebit$\r$\n%LOCALAPPDATA%\com.sthevandev.varrebit$\r$\n%APPDATA%\com.sthevandev.varrebit" /SD IDOK
   ${EndIf}
 !macroend

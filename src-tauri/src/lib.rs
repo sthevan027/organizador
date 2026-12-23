@@ -1,4 +1,4 @@
-//! Motor do Organizador (limpeza profunda do Windows).
+//! Motor do Varrebit (limpeza profunda do Windows).
 //!
 //! Etapa 5: motor de análise (só lê o disco) e motor de limpeza sem
 //! administrador, com histórico. Itens que pedem administrador seguem
@@ -271,5 +271,5 @@ pub fn run() {
             religar_hibernacao,
         ])
         .run(tauri::generate_context!())
-        .expect("erro ao iniciar o Organizador");
+        .expect("erro ao iniciar o Varrebit");
 }

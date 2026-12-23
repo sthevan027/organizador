@@ -19,7 +19,7 @@ use std::sync::{Mutex, MutexGuard};
 /// Quantas limpezas o arquivo guarda. As mais antigas saem primeiro.
 const MAX_LIMPEZAS: usize = 1000;
 const NOME_ARQUIVO: &str = "historico.json";
-const NOME_PASTA: &str = "Organizador";
+const NOME_PASTA: &str = "Varrebit";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Apagado {

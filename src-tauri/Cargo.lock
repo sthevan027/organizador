@@ -2203,23 +2203,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "organizador"
-version = "2.0.0-beta.1"
-dependencies = [
- "chrono",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-single-instance",
- "tempfile",
- "uuid",
- "windows",
- "windows-core",
- "winreg 0.55.0",
-]
-
-[[package]]
 name = "pango"
 version = "0.22.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3645,6 +3628,23 @@ dependencies = [
  "js-sys",
  "serde_core",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "varrebit"
+version = "2.0.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-single-instance",
+ "tempfile",
+ "uuid",
+ "windows",
+ "windows-core",
+ "winreg 0.55.0",
 ]
 
 [[package]]
