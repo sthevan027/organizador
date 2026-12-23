@@ -9,17 +9,17 @@ function Fechar {
   Start-Sleep 5
 }
 # Abre o app instalado na sessao do usuario comum, com a porta de depuracao do WebView2.
-function Rodar([string]$cenario, [int]$n = 0) {
+function Rodar([string]$cenario, [int]$qtd = 0) {
   Fechar
   NaSessao comum "`$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9222'; Start-Process `$N.Exe -Wait" -SemEsperar | Out-Null
-  & bun (Join-Path $PSScriptRoot 'historico.mjs') $cenario $n 2>&1 | Tee-Object -FilePath "$Saida\historico.log" -Append | Out-Host
+  & bun (Join-Path $PSScriptRoot 'historico.mjs') $cenario $qtd 2>&1 | Tee-Object -FilePath "$Saida\historico.log" -Append | Out-Host
   if ($LASTEXITCODE) { $script:Falhas++ }
   Fechar
 }
-function GravarHistorico([int]$n) {
+function GravarHistorico([int]$qtd) {
   New-Item -ItemType Directory -Force $PastaHist | Out-Null
   $base = [datetime]::new(2026, 1, 1, 12, 0, 0, [DateTimeKind]::Utc)
-  $lista = 0..($n - 1) | ForEach-Object {
+  $lista = 0..($qtd - 1) | ForEach-Object {
     $b = [int64]($_ + 1) * 1000000
     $q = $base.AddDays($_).ToString('yyyy-MM-ddTHH:mm:ssZ')
     [ordered]@{
@@ -57,7 +57,7 @@ Conferir 'historico gravado pelo app' 'arquivo existe' (Test-Path "$PastaHist\hi
 if (Test-Path "$PastaHist\historico.json") { Copy-Item "$PastaHist\historico.json" "$Saida\historico-da-limpeza.json" }
 Rodar reaberto
 
-foreach ($n in 20, 21, 45) { GravarHistorico $n; Rodar muitas $n }
+foreach ($qtd in 20, 21, 45) { GravarHistorico $qtd; Rodar muitas $qtd }
 
 $script:Linhas | Export-Csv "$Saida\historico.csv" -NoTypeInformation
 $ruins = @($script:Linhas | Where-Object { -not $_.ok }).Count + $script:Falhas

@@ -6,7 +6,7 @@ $Caso = 'atualizacao-app'
 
 $trabalho = Join-Path $env:RUNNER_TEMP 'ensaio-atualizacao'
 $site = Join-Path $trabalho 'site'
-$n = '2.0.0'; $maior = '2.0.1'
+$atual = '2.0.0'; $maior = '2.0.1'
 function Instalador2([string]$v) { Join-Path $trabalho "Varrebit_${v}_x64-setup.exe" }
 function Assinar([string]$arquivo, [string]$chave, [string]$v) {
   $copia = Join-Path $trabalho 'a-assinar.exe'
@@ -30,7 +30,7 @@ function Atualizar([string]$quem, [int]$seg = 180) {
 `$t = Get-Date
 if (-not `$p.WaitForExit($($seg * 1000))) { 'NAO TERMINOU'; Stop-Process -Id `$p.Id -Force }
 `"levou `$([int]((Get-Date) - `$t).TotalSeconds) s`""
-  $script:saida = NaSessao $quem $cod -Segundos ($seg + 60)
+  $script:retorno = NaSessao $quem $cod -Segundos ($seg + 60)
   if (Test-Path "$Raiz\resposta.txt") { (Get-Content "$Raiz\resposta.txt" -Raw).Trim() } else { 'sem resposta' }
 }
 function AppAbre([string]$quem, [string]$rotulo) {
@@ -40,25 +40,25 @@ function AppAbre([string]$quem, [string]$rotulo) {
 function Intacto([string]$rotulo) {
   $e = Estado qaadmin
   $mesmoExe = (Test-Path $N.Exe) -and (Get-FileHash $N.Exe).Hash -eq $script:hashExe
-  Conferir "$rotulo`: instalacao intacta" "versao $n, mesmo executavel" ($mesmoExe) "versao $(VersaoInstalada), igual=$mesmoExe"
+  Conferir "$rotulo`: instalacao intacta" "versao $atual, mesmo executavel" ($mesmoExe) "versao $(VersaoInstalada), igual=$mesmoExe"
   $xml = (Export-ScheduledTask -TaskName $N.Tarefa -ErrorAction SilentlyContinue) -join "`n"
   Conferir "$rotulo`: historico, configuracao e aviso" 'iguais' ($e.Hashes['historico.json'] -eq $antes.Hashes['historico.json'] -and $e.Hashes['aviso.json'] -eq $antes.Hashes['aviso.json'] -and $xml -eq $script:xml -and $e.Chaves -eq 2) "chaves=$($e.Chaves) tarefa='$($e.Tarefa)'"
 }
 function Recusa([string]$rotulo, [string]$esperada, [string]$veio) {
-  Conferir "$rotulo`: resposta do app" $esperada ($veio -eq $esperada) "$veio ($(($script:saida -split "`n" | Where-Object { $_ -match 'levou|NAO' }) -join ' ').Trim()))"
+  Conferir "$rotulo`: resposta do app" $esperada ($veio -eq $esperada) "$veio ($(($script:retorno -split "`n" | Where-Object { $_ -match 'levou|NAO' }) -join ' ').Trim()))"
   Start-Sleep 3
   Intacto $rotulo
 }
 
 $web = $null
 try {
-  Preparar (Instalador2 $n)
+  Preparar (Instalador2 $atual)
   NovoUsuario qaadmin -Admin; AbrirSessao qaadmin
   Semear qaadmin
   $antes = Estado qaadmin
   $script:hashExe = (Get-FileHash $N.Exe).Hash
   $script:xml = (Export-ScheduledTask -TaskName $N.Tarefa) -join "`n"
-  Conferir 'preparo' 'versao de partida, chaves, tarefa' ((VersaoInstalada) -eq $n -and $antes.Chaves -eq 2 -and $antes.Tarefa -ne '') "versao=$(VersaoInstalada) chaves=$($antes.Chaves) tarefa=$($antes.Tarefa)"
+  Conferir 'preparo' 'versao de partida, chaves, tarefa' ((VersaoInstalada) -eq $atual -and $antes.Chaves -eq 2 -and $antes.Tarefa -ne '') "versao=$(VersaoInstalada) chaves=$($antes.Chaves) tarefa=$($antes.Tarefa)"
 
   New-Item -ItemType Directory -Force $site | Out-Null
   Get-ChildItem $site | Remove-Item -Force
@@ -114,7 +114,7 @@ httpd.serve_forever()
   # O app e fechado com o download no meio.
   Anunciar $novo $assinatura 'parado'
   $veio = Atualizar qaadmin 30
-  Conferir 'fechado-no-meio: estava baixando' 'sem resposta apos 30 s' ($veio -eq 'sem resposta' -and $script:saida -cmatch 'NAO TERMINOU') $veio
+  Conferir 'fechado-no-meio: estava baixando' 'sem resposta apos 30 s' ($veio -eq 'sem resposta' -and $script:retorno -cmatch 'NAO TERMINOU') $veio
   Intacto 'fechado-no-meio'
   AppAbre qaadmin 'depois-de-fechar-no-meio'
 
@@ -135,7 +135,7 @@ httpd.serve_forever()
   Conferir 'permissao-negada: resposta do app' 'AdminNegado' ($veio -eq 'AdminNegado') $veio
   Start-Sleep 10
   $mesmoExe = (Get-FileHash $N.Exe).Hash -eq $script:hashExe
-  Conferir 'permissao-negada: instalacao intacta' "versao $n" $mesmoExe "versao $(VersaoInstalada)"
+  Conferir 'permissao-negada: instalacao intacta' "versao $atual" $mesmoExe "versao $(VersaoInstalada)"
   AppAbre qacomum 'depois-de-negar'
   Set-ItemProperty $pol ConsentPromptBehaviorUser $valor
   Get-Process mstsc -ErrorAction SilentlyContinue | Stop-Process -Force
