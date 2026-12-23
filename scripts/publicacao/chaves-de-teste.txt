@@ -1,0 +1,2 @@
+# Chaves PÚBLICAS de teste (o texto de plugins.updater.pubkey), uma por linha.
+# A publicação de verdade recusa o app que ainda usa uma delas.

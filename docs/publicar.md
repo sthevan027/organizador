@@ -1,0 +1,22 @@
+# Publicar uma versão
+
+## Uma vez, antes da primeira versão
+1. Criar o par de chaves do app (só para ele, com senha) e guardar uma cópia fora do GitHub, criptografada, com a senha em outro lugar.
+2. Pôr a chave pública em `plugins.updater.pubkey` no `src-tauri/tauri.conf.json`.
+3. Criar o ambiente `release` no GitHub, com aprovação obrigatória e só para tags `v*`, e guardar nele os segredos `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+4. Proteger as tags `v*`.
+
+## Cada versão
+1. Subir a versão igual em `package.json`, `src-tauri/Cargo.toml` e `src-tauri/tauri.conf.json`, e juntar na `main`.
+2. Esperar a CI da `main` ficar verde.
+3. Criar a tag `vX.Y.Z` nesse commit.
+4. Aprovar o job **Assinar**.
+5. Conferir o rascunho (setup.exe, .sig, latest.json, SHA256SUMS.txt), instalar e testar.
+6. Publicar à mão, como release normal (não "pre-release"), para o `latest.json` ser encontrado.
+
+## Se der errado
+- Antes de publicar: apagar o rascunho e a tag.
+- Depois de publicar: voltar o rascunho tira a versão do `latest`, mas quem já atualizou fica nela. O conserto é publicar uma versão **maior**; nunca repetir um número.
+
+## Ensaio
+Um PR que mexa no `release.yml`, em `scripts/publicacao/` ou neste arquivo percorre o caminho com uma chave descartável, sem criar release.

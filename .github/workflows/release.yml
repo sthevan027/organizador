@@ -1,0 +1,285 @@
+name: Publicação
+
+# Tag vX.Y.Z cria um RASCUNHO de release. PR que mexe aqui roda o ensaio,
+# com chave descartável, sem ambiente, sem segredo e sem criar release.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "scripts/publicacao/**"
+      - "docs/publicar.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publicacao-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ENSAIO: ${{ github.event_name != 'push' }}
+  CLI_URL: https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-x86_64-pc-windows-msvc.zip
+  CLI_SHA256: b4ecddd30c3150e0c9ca829a2b65d8c56e03adfb94bb9bb2437cafb2c0b32f3c
+
+jobs:
+  preparar:
+    name: Conferir
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      versao: ${{ steps.nomes.outputs.versao }}
+      instalador: ${{ steps.nomes.outputs.instalador }}
+      ajudante: ${{ steps.nomes.outputs.ajudante }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tag, versões e configuração do app
+        id: nomes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/publicacao/publicacao.mjs preparar
+
+      - name: O commit está na main e a CI dele passou
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          git merge-base --is-ancestor "$sha" origin/main || { echo "::error::o commit da tag não está na main"; exit 1; }
+          for wf in ci.yml app.yml; do
+            resultado=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/runs?head_sha=$sha&branch=main&event=push&per_page=1" --jq '.workflow_runs[0].conclusion // "sem execução"')
+            echo "$wf: $resultado"
+            [ "$resultado" = success ] || { echo "::error::$wf não passou neste commit da main"; exit 1; }
+          done
+
+  compilar:
+    name: Compilar (sem segredo)
+    needs: preparar
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+          no-cache: true
+
+      - run: bun install --frozen-lockfile
+
+      - name: Testes
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path src-tauri/Cargo.toml --locked
+          cargo test --manifest-path src-tauri/Cargo.toml --release --locked panico_
+          bunx tsc --noEmit
+          bun run test
+
+      # Igual ao job "instalador" do app.yml. A assinatura fica para o outro job,
+      # por isso o Tauri não gera os arquivos de atualização aqui.
+      - name: Instalador NSIS com o ajudante
+        shell: bash
+        env:
+          AJUDANTE: ${{ needs.preparar.outputs.ajudante }}
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path src-tauri/Cargo.toml --release --locked --bin "$AJUDANTE"
+          alvo=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p src-tauri/binaries
+          cp "src-tauri/target/release/$AJUDANTE.exe" "src-tauri/binaries/$AJUDANTE-$alvo.exe"
+          echo '{"bundle":{"createUpdaterArtifacts":false}}' > "$RUNNER_TEMP/sem-assinar.json"
+          bun run tauri build --config src-tauri/tauri.instalador.conf.json --config "$(cygpath -m "$RUNNER_TEMP/sem-assinar.json")" --bundles nsis
+
+      - name: Separar o instalador e anotar o SHA-256
+        id: hash
+        shell: bash
+        env:
+          INSTALADOR: ${{ needs.preparar.outputs.instalador }}
+        run: |
+          set -euo pipefail
+          mkdir compilado
+          cp "src-tauri/target/release/bundle/nsis/$INSTALADOR" compilado/
+          echo "sha256=$(sha256sum "compilado/$INSTALADOR" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compilado
+          path: compilado
+          if-no-files-found: error
+          retention-days: 7
+
+  # Sem checkout: nenhum código nem dependência do projeto roda nestes dois jobs.
+  assinar:
+    name: Assinar
+    if: github.event_name == 'push'
+    needs: [preparar, compilar]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    environment: release
+    permissions: {}
+    steps:
+      - &baixar_instalador
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compilado
+          path: assinado
+
+      - &conferir_e_baixar_cli
+        name: Conferir o instalador e baixar a CLI da Tauri 2.13.1
+        shell: bash
+        env:
+          INSTALADOR: ${{ needs.preparar.outputs.instalador }}
+          SHA256: ${{ needs.compilar.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          echo "$SHA256  assinado/$INSTALADOR" | sha256sum -c -
+          curl -fsSL --proto '=https' -o cli.zip "$CLI_URL"
+          echo "$CLI_SHA256  cli.zip" | sha256sum -c -
+          unzip -q cli.zip -d cli
+
+      - name: Assinar
+        shell: bash
+        env:
+          INSTALADOR: ${{ needs.preparar.outputs.instalador }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ] || { echo "::error::faltam os segredos de assinatura no ambiente release"; exit 1; }
+          ./cli/cargo-tauri.exe signer sign "assinado/$INSTALADOR"
+
+      - &subir_assinado
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: assinado
+          path: assinado
+          if-no-files-found: error
+          retention-days: 7
+
+  assinar-ensaio:
+    name: Assinar (ensaio, chave descartável)
+    if: github.event_name == 'pull_request'
+    needs: [preparar, compilar]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions: {}
+    outputs:
+      publica: ${{ steps.assinar.outputs.publica }}
+    steps:
+      - *baixar_instalador
+      - *conferir_e_baixar_cli
+
+      - name: Criar chave descartável e assinar
+        id: assinar
+        shell: bash
+        env:
+          INSTALADOR: ${{ needs.preparar.outputs.instalador }}
+        run: |
+          set -euo pipefail
+          senha=$(openssl rand -hex 24)
+          chave="$(cygpath -m "$RUNNER_TEMP")/descartavel.key"
+          ./cli/cargo-tauri.exe signer generate --ci -w "$chave" -p "$senha" > /dev/null
+          TAURI_SIGNING_PRIVATE_KEY="$(cat "$chave")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$senha" \
+            ./cli/cargo-tauri.exe signer sign "assinado/$INSTALADOR"
+          echo "publica=$(tr -d '\r\n' < "$chave.pub")" >> "$GITHUB_OUTPUT"
+          rm "$chave"
+
+      - *subir_assinado
+
+  montar:
+    name: Conferir assinatura e montar arquivos
+    needs: [preparar, compilar, assinar, assinar-ensaio]
+    if: >-
+      !cancelled() && needs.compilar.result == 'success' &&
+      (needs.assinar.result == 'success' || needs.assinar-ensaio.result == 'success')
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      PASTA: publicar
+      INSTALADOR: ${{ needs.preparar.outputs.instalador }}
+      CHAVE_PUBLICA_ENSAIO: ${{ needs.assinar-ensaio.outputs.publica }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: assinado
+          path: publicar
+
+      - name: Conferir o .sig e gerar latest.json e SHA-256
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/publicacao/publicacao.mjs montar
+
+      - name: Ensaio - recusar arquivo alterado e tag inválida
+        if: github.event_name == 'pull_request'
+        run: node scripts/publicacao/ensaio.mjs
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: publicar
+          path: publicar
+          if-no-files-found: error
+          retention-days: 7
+
+  rascunho:
+    name: Criar o rascunho
+    needs: [preparar, montar]
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.montar.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: publicar
+          path: publicar
+
+      - name: Release em rascunho, com os quatro arquivos ou nada
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSAO: ${{ needs.preparar.outputs.versao }}
+          INSTALADOR: ${{ needs.preparar.outputs.instalador }}
+        run: |
+          set -euo pipefail
+          cd publicar
+          sha256sum -c SHA256SUMS.txt
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::error::já existe uma release para $TAG; nada foi alterado"; exit 1
+          fi
+          # Se algo falhar daqui em diante, apaga o rascunho criado agora (a tag fica).
+          trap 'gh release delete "$TAG" --yes || true' ERR
+          gh release create "$TAG" --draft --verify-tag --title "$VERSAO" \
+            --notes "Rascunho. Confira os arquivos antes de publicar (docs/publicar.md)." \
+            "$INSTALADOR" "$INSTALADOR.sig" latest.json SHA256SUMS.txt
+          total=$(gh release view "$TAG" --json isDraft,assets --jq 'select(.isDraft) | .assets | length')
+          [ "$total" = 4 ] || false
