@@ -2043,3 +2043,66 @@ fn caso12_git_com_indice_dividido_em_atalho_nao_sabe() {
         Err(e) => assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "{e}"),
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn caso12_git_com_indice_esparso_nao_sabe() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let projeto = temp.path().join("projeto");
+    projeto_com_modulos(&projeto.join("apps"));
+    fs::create_dir(projeto.join("src")).unwrap();
+    fs::write(projeto.join("src/b.js"), "b").unwrap();
+    git_init(&projeto);
+    git_no(
+        &projeto,
+        &[
+            "add",
+            "-f",
+            "apps/node_modules/a.js",
+            "apps/.gitignore",
+            "src/b.js",
+        ],
+    );
+    git_no(
+        &projeto,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t.invalid",
+            "commit",
+            "-qm",
+            "t",
+        ],
+    );
+    git_no(
+        &projeto,
+        &["sparse-checkout", "init", "--cone", "--sparse-index"],
+    );
+    git_no(&projeto, &["sparse-checkout", "set", "src"]);
+    // A pasta fica recolhida no índice, e o arquivo continua no disco.
+    assert!(git_no(&projeto, &["ls-files", "--sparse"])
+        .lines()
+        .any(|l| l == "apps/"));
+    projeto_com_modulos(&projeto.join("apps"));
+
+    let deste_processo = format!("organizador-git-{}-", std::process::id());
+    let temporarias = || -> Vec<PathBuf> {
+        fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .filter_map(|i| i.ok())
+            .filter(|i| i.file_name().to_string_lossy().starts_with(&deste_processo))
+            .map(|i| i.path())
+            .collect()
+    };
+    assert_eq!(respostas(&projeto, "apps/node_modules"), (false, None));
+    // As de outros testes em paralelo somem sozinhas; as que sobrassem, não.
+    let mut restam = temporarias();
+    let fim = Instant::now() + Duration::from_secs(30);
+    while !restam.is_empty() && Instant::now() < fim {
+        std::thread::sleep(Duration::from_millis(50));
+        restam.retain(|p| p.exists());
+    }
+    assert!(restam.is_empty(), "{restam:?}");
+}

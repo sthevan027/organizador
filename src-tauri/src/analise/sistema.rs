@@ -129,17 +129,29 @@ fn git_confiavel() -> Option<PathBuf> {
     .find(|git| git.is_file())
 }
 
-/// Espera o processo até o prazo. Devolve o código de saída e se algo saiu na
-/// saída padrão. A saída é lida à parte, para o processo não parar com ela
-/// cheia. `None` se não rodou ou passou do prazo (o processo é encerrado).
-fn esperar(mut comando: Command, prazo: Duration) -> Option<(Option<i32>, bool)> {
+/// O que um comando devolveu, sem o conteúdo.
+#[derive(Debug, PartialEq)]
+struct Resposta {
+    codigo: Option<i32>,
+    /// Escreveu na saída normal.
+    saiu: bool,
+    /// Escreveu na saída de erro.
+    reclamou: bool,
+}
+
+/// Espera o processo até o prazo. Devolve o código de saída e se algo saiu em
+/// cada saída. As saídas são lidas à parte, para o processo não parar com elas
+/// cheias. `None` se não rodou ou passou do prazo (o processo é encerrado).
+fn esperar(mut comando: Command, prazo: Duration) -> Option<Resposta> {
     let fim = Instant::now() + prazo;
-    let mut filho = comando.stdout(Stdio::piped()).spawn().ok()?;
-    let mut saida = filho.stdout.take()?;
-    let (enviar, receber) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = enviar.send(std::io::copy(&mut saida, &mut std::io::sink()));
-    });
+    let mut filho = comando
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    // As duas saídas são lidas ao mesmo tempo: nenhuma enche e trava o processo.
+    let saida = descartar(filho.stdout.take()?);
+    let erro = descartar(filho.stderr.take()?);
     let status = loop {
         match filho.try_wait() {
             Ok(Some(status)) => break status,
@@ -151,12 +163,26 @@ fn esperar(mut comando: Command, prazo: Duration) -> Option<(Option<i32>, bool)>
             }
         }
     };
-    let resta = fim.saturating_duration_since(Instant::now());
-    let lidos = receber
-        .recv_timeout(resta.max(Duration::from_secs(1)))
-        .ok()?
-        .ok()?;
-    Some((status.code(), lidos > 0))
+    let lidos = |de: mpsc::Receiver<std::io::Result<u64>>| {
+        let resta = fim.saturating_duration_since(Instant::now());
+        de.recv_timeout(resta.max(Duration::from_secs(1)))
+            .ok()?
+            .ok()
+    };
+    Some(Resposta {
+        codigo: status.code(),
+        saiu: lidos(saida)? > 0,
+        reclamou: lidos(erro)? > 0,
+    })
+}
+
+/// Lê tudo em outra linha de execução e devolve só quantos bytes vieram.
+fn descartar(mut de: impl std::io::Read + Send + 'static) -> mpsc::Receiver<std::io::Result<u64>> {
+    let (enviar, receber) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = enviar.send(std::io::copy(&mut de, &mut std::io::sink()));
+    });
+    receber
 }
 
 /// Raiz do repositório de `projeto`, se der para perguntar sobre `alvo`: o
@@ -231,10 +257,9 @@ impl RepositorioVazio {
 
 impl Drop for RepositorioVazio {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(self.0.join("HEAD"));
-        for pasta in [self.0.join("objects"), self.0.join("refs"), self.0.clone()] {
-            let _ = std::fs::remove_dir(pasta);
-        }
+        // Só a pasta que o `novo` criou, com o que o Git tiver gravado nela. Não
+        // segue atalho.
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -251,7 +276,7 @@ fn perguntar_ao_git(
     projeto: &Path,
     alvo: &str,
     pergunta: impl Fn(&str) -> Vec<String>,
-) -> Option<(Option<i32>, bool)> {
+) -> Option<Resposta> {
     let git = git_confiavel()?;
     let raiz = raiz_do_repositorio(projeto, alvo)?;
     let vazio = RepositorioVazio::novo()?;
@@ -290,8 +315,7 @@ fn perguntar_ao_git(
         )
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_ALLOW_PROTOCOL", "none")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stderr(Stdio::null());
+        .env("GIT_OPTIONAL_LOCKS", "0");
     esperar(c, PRAZO_DO_GIT)
 }
 
@@ -330,24 +354,21 @@ pub fn git_ignora_real(projeto: &Path, alvo: &str) -> bool {
             .map(String::from)
             .to_vec()
     };
-    matches!(
-        perguntar_ao_git(projeto, alvo, pergunta),
-        Some((Some(0), _))
-    ) && git_versionados_real(projeto, alvo) == Some(false)
+    perguntar_ao_git(projeto, alvo, pergunta).is_some_and(|r| r.codigo == Some(0))
+        && git_versionados_real(projeto, alvo) == Some(false)
 }
 
 /// Algum arquivo de `alvo` está no índice do Git? Usa `git ls-files`, que só
-/// lê. `None` quando o Git não rodou, deu erro ou demorou demais.
+/// lê. `None` quando o Git não rodou, deu erro, reclamou de algo ou demorou
+/// demais: com reclamação, a lista vazia não vale.
 pub fn git_versionados_real(projeto: &Path, alvo: &str) -> Option<bool> {
     let pergunta = |caminho: &str| {
         let mut args = ["ls-files", "-z", "--"].map(String::from).to_vec();
         args.extend(no_indice(caminho));
         args
     };
-    match perguntar_ao_git(projeto, alvo, pergunta)? {
-        (Some(0), saiu) => Some(saiu),
-        _ => None,
-    }
+    let r = perguntar_ao_git(projeto, alvo, pergunta)?;
+    (r.codigo == Some(0) && !r.reclamou).then_some(r.saiu)
 }
 
 impl Sistema for SistemaReal {
@@ -561,8 +582,16 @@ mod testes_do_prazo {
 
     fn cmd(linha: &[&str]) -> Command {
         let mut c = comando(do_sistema("cmd.exe").as_os_str());
-        c.arg("/c").args(linha).stderr(Stdio::null());
+        c.arg("/c").args(linha);
         c
+    }
+
+    fn resposta(codigo: i32, saiu: bool, reclamou: bool) -> Option<Resposta> {
+        Some(Resposta {
+            codigo: Some(codigo),
+            saiu,
+            reclamou,
+        })
     }
 
     #[test]
@@ -579,11 +608,16 @@ mod testes_do_prazo {
         let muito = cmd(&["for /L %i in (1,1,20000) do @echo linha-de-teste-%i"]);
         assert_eq!(
             esperar(muito, Duration::from_secs(60)),
-            Some((Some(0), true))
+            resposta(0, true, false)
+        );
+        let muito_erro = cmd(&["for /L %i in (1,1,20000) do @echo linha-de-teste-%i 1>&2"]);
+        assert_eq!(
+            esperar(muito_erro, Duration::from_secs(60)),
+            resposta(0, false, true)
         );
         assert_eq!(
             esperar(cmd(&["exit 1"]), PRAZO_DO_GIT),
-            Some((Some(1), false))
+            resposta(1, false, false)
         );
     }
 
