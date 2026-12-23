@@ -3,8 +3,8 @@
 ## Uma vez, antes da primeira versão
 1. Criar o par de chaves do app (só para ele, com senha) e guardar uma cópia fora do GitHub, criptografada, com a senha em outro lugar.
 2. Pôr a chave pública em `plugins.updater.pubkey` no `src-tauri/tauri.conf.json`.
-3. Criar o ambiente `release` no GitHub, com aprovação obrigatória e só para tags `v*`, e guardar nele os segredos `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
-4. Proteger as tags `v*`.
+3. No ambiente `release` do GitHub (aprovação obrigatória, só tags `v*`), guardar os segredos `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+4. Manter as regras de proteção das tags `v*`.
 
 ## Cada versão
 1. Subir a versão igual em `package.json`, `src-tauri/Cargo.toml` e `src-tauri/tauri.conf.json`, e juntar na `main`.

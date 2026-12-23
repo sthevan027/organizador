@@ -164,10 +164,11 @@ jobs:
           INSTALADOR: ${{ needs.preparar.outputs.instalador }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VERSAO: ${{ needs.preparar.outputs.versao }}
         run: |
           set -euo pipefail
           [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ] || { echo "::error::faltam os segredos de assinatura no ambiente release"; exit 1; }
-          ./cli/cargo-tauri.exe signer sign "assinado/$INSTALADOR"
+          ./cli/cargo-tauri.exe signer sign --app-version "$VERSAO" "assinado/$INSTALADOR"
 
       - &subir_assinado
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -195,13 +196,14 @@ jobs:
         shell: bash
         env:
           INSTALADOR: ${{ needs.preparar.outputs.instalador }}
+          VERSAO: ${{ needs.preparar.outputs.versao }}
         run: |
           set -euo pipefail
           senha=$(openssl rand -hex 24)
           chave="$(cygpath -m "$RUNNER_TEMP")/descartavel.key"
           ./cli/cargo-tauri.exe signer generate --ci -w "$chave" -p "$senha" > /dev/null
           TAURI_SIGNING_PRIVATE_KEY="$(cat "$chave")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$senha" \
-            ./cli/cargo-tauri.exe signer sign "assinado/$INSTALADOR"
+            ./cli/cargo-tauri.exe signer sign --app-version "$VERSAO" "assinado/$INSTALADOR"
           echo "publica=$(tr -d '\r\n' < "$chave.pub")" >> "$GITHUB_OUTPUT"
           rm "$chave"
 

@@ -69,7 +69,7 @@ export function chaveDeTeste(publica, lista) {
     .some((l) => chavePublica(l).bruta.equals(bruta));
 }
 
-export function conferirAssinatura(dados, assinatura, publica, nomeEsperado) {
+export function conferirAssinatura(dados, assinatura, publica, nomeEsperado, versao) {
   const { id, bruta } = chavePublica(publica);
   const [, linhaSig, comentario = "", linhaGlobal = ""] = linhas(assinatura);
   const sig = Buffer.from(linhaSig ?? "", "base64");
@@ -91,7 +91,10 @@ export function conferirAssinatura(dados, assinatura, publica, nomeEsperado) {
     verify(null, Buffer.concat([sig.subarray(10), Buffer.from(texto)]), chave, Buffer.from(linhaGlobal, "base64")),
     "o comentário do .sig foi alterado",
   );
-  exigir(texto.split("\t").includes(`file:${nomeEsperado}`), "o .sig é de um arquivo com outro nome");
+  const campos = texto.split("\t");
+  exigir(campos.includes(`file:${nomeEsperado}`), "o .sig é de um arquivo com outro nome");
+  // O app (requireSignedVersion) só aceita a atualização se a versão estiver assinada.
+  exigir(campos.includes(`version:${versao}`), "o .sig não assina esta versão");
 }
 
 export function manifesto({ versao, repositorio, tag, instalador, assinatura, data }) {
@@ -152,7 +155,7 @@ function principal([comando]) {
     }
     const publica = real ? conf().plugins.updater.pubkey : env.CHAVE_PUBLICA_ENSAIO;
     const assinatura = readFileSync(join(pasta, `${instalador}.sig`), "utf8");
-    conferirAssinatura(readFileSync(join(pasta, instalador)), assinatura, publica, instalador);
+    conferirAssinatura(readFileSync(join(pasta, instalador)), assinatura, publica, instalador, versao);
     const m = manifesto({
       versao,
       repositorio: env.GITHUB_REPOSITORY,
