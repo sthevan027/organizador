@@ -1,0 +1,57 @@
+name: Instalador - historico
+
+# Telas do historico no app instalado, em maquina descartavel. Sem segredos.
+on:
+  push:
+    branches: [claude/qa-instalador]
+    paths: ['.github/workflows/instalador-historico.yml', 'scripts/qa/historico.ps1', 'scripts/qa/historico.mjs']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  historico:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      # O ramo do conserto, no commit exato testado.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: 2b7f5eefc26c060986d6884c6ab4819c96491f47
+          path: pr
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: pr/package.json
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: pr/src-tauri
+      - name: Instalador do commit
+        shell: pwsh
+        working-directory: pr
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git rev-parse HEAD
+          bun install --frozen-lockfile
+          cargo build --manifest-path src-tauri/Cargo.toml --release --locked --bin varrebit-ajudante
+          $alvo = (rustc -vV | Select-String '^host: ').Line.Substring(6)
+          New-Item -ItemType Directory -Force src-tauri/binaries, "$env:RUNNER_TEMP/instaladores" | Out-Null
+          Copy-Item src-tauri/target/release/varrebit-ajudante.exe "src-tauri/binaries/varrebit-ajudante-$alvo.exe"
+          bun run tauri build --config src-tauri/tauri.instalador.conf.json --bundles nsis
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe) "$env:RUNNER_TEMP/instaladores/atual-setup.exe"
+      - name: Historico no app instalado
+        shell: pwsh
+        run: |
+          $env:QA_ARTEFATOS = "$env:RUNNER_TEMP\instaladores"
+          ./scripts/qa/historico.ps1 -Instalador "$env:QA_ARTEFATOS\atual-setup.exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-resultado-historico
+          path: ${{ runner.temp }}/resultado
+          retention-days: 14
