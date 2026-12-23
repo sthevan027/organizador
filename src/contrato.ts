@@ -254,13 +254,11 @@ export interface ResumoLimpeza {
   /** Itens apagados sem passar pela Lixeira (`sem_lixeira`). */
   itens_sem_lixeira: number;
 }
-export type LocalHistorico = "d" | "pasta_do_app";
 export interface PaginaHistorico {
   pagina: number;
   por_pagina: number;
   total: number;
   total_paginas: number;
-  local: LocalHistorico;
   limpezas: ResumoLimpeza[];
 }
 
@@ -416,7 +414,6 @@ const MOTIVOS_LISTAGEM: readonly MotivoListagem[] = [
   "pasta_grande",
 ];
 const ACOES: readonly AcaoItem[] = ["abrir_desinstalar"];
-const LOCAIS: readonly LocalHistorico[] = ["d", "pasta_do_app"];
 const TIPOS: readonly TipoOperacao[] = ["analise", "limpeza"];
 const ESTADOS: readonly EstadoOperacao[] = [
   "em_andamento",
@@ -720,7 +717,6 @@ export function ehPaginaHistorico(v: unknown): v is PaginaHistorico {
     ehNumero(v.por_pagina) &&
     ehNumero(v.total) &&
     ehNumero(v.total_paginas) &&
-    emLista(LOCAIS, v.local) &&
     listaDe(
       v.limpezas,
       (x) =>

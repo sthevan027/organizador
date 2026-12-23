@@ -74,7 +74,9 @@ Var DadosPodemTerFicado
     ${EndIf}
     ; Garantia para quando não há como rodar como usuário comum (sem área de
     ; trabalho aberta): tira a tarefa e as chaves com ferramentas do Windows.
-    nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN "Varrebit - Aviso semanal" /F'
+    ; A tarefa tem o SID da conta no nome: sai a de quem está desinstalando. Como
+    ; SYSTEM não há "a conta": saem as de aviso de todas.
+    nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$s = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; if ($$s -eq 'S-1-5-18') { $$s = '*' } else { $$s = ' ' + $$s }; Get-ScheduledTask -TaskPath '\' -TaskName ('Varrebit - Aviso semanal' + $$s) -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$$false"`
     Pop $0
     DeleteRegKey HKCU "Software\Classes\varrebit-aviso"
     DeleteRegKey HKCU "Software\Classes\AppUserModelId\com.sthevandev.varrebit"

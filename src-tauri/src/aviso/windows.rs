@@ -2,7 +2,7 @@
 //! e a notificação. Roda como o usuário atual, sem administrador.
 //!
 //! O que é registrado (e removido ao desligar o aviso ou pelo desinstalador):
-//! - a tarefa `Varrebit - Aviso semanal` no Agendador do usuário;
+//! - a tarefa `Varrebit - Aviso semanal <SID>` no Agendador, uma por conta;
 //! - `HKCU\Software\Classes\AppUserModelId\<id>`: o nome "Varrebit" na
 //!   notificação;
 //! - `HKCU\Software\Classes\varrebit-aviso`: faz o clique na notificação
@@ -20,6 +20,11 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use windows::core::PWSTR;
+use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
+use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+use windows::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
+use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
@@ -121,6 +126,45 @@ pub fn xml_da_tarefa(config: &ConfigAvisoSemanal, exe: &Path, usuario: Option<&s
     )
 }
 
+/// A raiz do Agendador é uma só para o computador inteiro: com um nome fixo, a
+/// primeira conta ocuparia o nome e as outras não ligariam o aviso. O SID
+/// identifica a conta, não muda e não mostra o nome de usuário.
+fn nome_da_tarefa() -> String {
+    match sid_da_conta() {
+        Some(sid) => format!("{NOME_TAREFA} {sid}"),
+        None => NOME_TAREFA.to_string(),
+    }
+}
+
+/// SID da conta que está rodando (ex.: `S-1-5-21-...-1001`).
+fn sid_da_conta() -> Option<String> {
+    // SAFETY: o token é aberto, lido e fechado aqui; `dados` tem o tamanho que o
+    // Windows pediu e o alinhamento de `TOKEN_USER`; o texto devolvido é copiado
+    // antes de ser liberado.
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+        let mut tamanho = 0u32;
+        let _ = GetTokenInformation(token, TokenUser, None, 0, &mut tamanho);
+        let mut dados = vec![0u64; (tamanho as usize).div_ceil(8)];
+        let lido = GetTokenInformation(
+            token,
+            TokenUser,
+            Some(dados.as_mut_ptr().cast()),
+            tamanho,
+            &mut tamanho,
+        );
+        let _ = CloseHandle(token);
+        lido.ok()?;
+        let usuario = &*dados.as_ptr().cast::<TOKEN_USER>();
+        let mut texto = PWSTR::null();
+        ConvertSidToStringSidW(usuario.User.Sid, &mut texto).ok()?;
+        let sid = texto.to_string().ok();
+        let _ = LocalFree(Some(HLOCAL(texto.0.cast())));
+        sid
+    }
+}
+
 /// Agendador de verdade: `schtasks.exe` + as duas chaves do usuário.
 pub struct AgendadorWindows {
     exe: PathBuf,
@@ -131,7 +175,7 @@ impl AgendadorWindows {
     pub fn novo(exe: PathBuf) -> Self {
         Self {
             exe,
-            nome: NOME_TAREFA.to_string(),
+            nome: nome_da_tarefa(),
         }
     }
 
@@ -318,6 +362,16 @@ impl Notificador for NotificadorWindows {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn cada_conta_tem_o_seu_nome_de_tarefa() {
+        let ag = AgendadorWindows::novo(PathBuf::from("varrebit.exe"));
+        assert!(
+            ag.nome.starts_with(&format!("{NOME_TAREFA} S-1-")),
+            "{}",
+            ag.nome
+        );
+    }
 
     fn config() -> ConfigAvisoSemanal {
         ConfigAvisoSemanal {

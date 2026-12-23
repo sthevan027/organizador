@@ -284,6 +284,17 @@ switch ($Passo) {
     $outra = (Get-LocalUser 'varconta2').SID.Value
     $nomes = @(TarefasDoAviso | ForEach-Object TaskName)
     if (($nomes -join '|') -ne "$tarefa $outra") { Erro "esperava so a tarefa da outra conta, achei: $($nomes -join ', ')" }
+    # A garantia do gancho (o comando que esta no hooks.nsh), com uma tarefa
+    # desta conta registrada: sai a dela e a da outra conta fica.
+    $gancho = Get-Content -Raw (Join-Path $PSScriptRoot '..\src-tauri\windows\hooks.nsh')
+    if ($gancho -notmatch 'powershell\.exe" -NoProfile -NonInteractive -Command "([^"]+)"') { Erro 'comando do gancho nao encontrado'; break }
+    $comando = $Matches[1].Replace('$$', '$')
+    $minha = "$tarefa $([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)"
+    $acao = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\cmd.exe" -Argument '/c exit 0'
+    Register-ScheduledTask -TaskPath '\' -TaskName $minha -Action $acao | Out-Null
+    powershell.exe -NoProfile -NonInteractive -Command $comando
+    $nomes = @(TarefasDoAviso | ForEach-Object TaskName)
+    if (($nomes -join '|') -ne "$tarefa $outra") { Erro "o gancho devia tirar so a tarefa desta conta, sobrou: $($nomes -join ', ')" }
     TarefasDoAviso | Unregister-ScheduledTask -Confirm:$false
     Remove-LocalUser 'varconta2'
   }

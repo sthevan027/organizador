@@ -7,8 +7,7 @@
 use super::itens::nome_do_item;
 use crate::contrato::{
     CodigoErro, CodigoItem, Destino, ErroContrato, ErroItem, EstadoOperacao, IdOperacao,
-    ItemApagado, ItemPulado, LocalHistorico, MotivoPulo, PaginaHistorico, ResultadoLimpeza,
-    ResumoLimpeza,
+    ItemApagado, ItemPulado, MotivoPulo, PaginaHistorico, ResultadoLimpeza, ResumoLimpeza,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -19,7 +18,6 @@ use std::sync::{Mutex, MutexGuard};
 /// Quantas limpezas o arquivo guarda. As mais antigas saem primeiro.
 const MAX_LIMPEZAS: usize = 1000;
 const NOME_ARQUIVO: &str = "historico.json";
-const NOME_PASTA: &str = "Varrebit";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Apagado {
@@ -195,30 +193,23 @@ impl Guardada {
     }
 }
 
-/// Onde o histórico mora: no disco D: quando ele existe, senão na pasta do app.
+/// O histórico mora sempre na pasta do app do próprio usuário: cada conta vê só o
+/// dela, e "apagar os dados" o leva junto.
 pub struct Armazenamento {
-    /// Raiz do disco D: (ex.: `D:\`). Só vale se a pasta existir na hora.
-    raiz_d: PathBuf,
-    pasta_do_app: PathBuf,
+    pasta: PathBuf,
     escrita: Mutex<()>,
 }
 
 impl Armazenamento {
-    pub fn novo(raiz_d: PathBuf, pasta_do_app: PathBuf) -> Self {
+    pub fn novo(pasta: PathBuf) -> Self {
         Self {
-            raiz_d,
-            pasta_do_app,
+            pasta,
             escrita: Mutex::new(()),
         }
     }
 
-    /// Pasta onde o histórico está agora, e qual das duas é.
-    pub fn local(&self) -> (LocalHistorico, PathBuf) {
-        if self.raiz_d.is_dir() {
-            (LocalHistorico::D, self.raiz_d.join(NOME_PASTA))
-        } else {
-            (LocalHistorico::PastaDoApp, self.pasta_do_app.clone())
-        }
+    pub fn pasta(&self) -> &Path {
+        &self.pasta
     }
 
     fn travar(&self) -> MutexGuard<'_, ()> {
@@ -235,14 +226,14 @@ impl Armazenamento {
         }
     }
 
-    /// Acrescenta uma limpeza. Devolve onde gravou. Erro aqui nunca deve
-    /// impedir nem desfazer a limpeza: quem chama só registra o código.
-    pub fn gravar(&self, r: &ResultadoLimpeza) -> Result<LocalHistorico, CodigoErro> {
+    /// Acrescenta uma limpeza. Erro aqui nunca deve impedir nem desfazer a
+    /// limpeza: quem chama só registra o código.
+    pub fn gravar(&self, r: &ResultadoLimpeza) -> Result<(), CodigoErro> {
         let _g = self.travar();
-        let (local, pasta) = self.local();
-        fs::create_dir_all(&pasta).map_err(|_| CodigoErro::HistoricoIndisponivel)?;
+        let pasta = self.pasta();
+        fs::create_dir_all(pasta).map_err(|_| CodigoErro::HistoricoIndisponivel)?;
         let arquivo = pasta.join(NOME_ARQUIVO);
-        let mut lista = match Self::ler(&pasta) {
+        let mut lista = match Self::ler(pasta) {
             Ok(l) => l,
             Err(_) => {
                 // Arquivo ilegível: guarda de lado e recomeça, sem perder o que sobrou.
@@ -259,15 +250,14 @@ impl Armazenamento {
         let provisorio = pasta.join(format!("historico.json.{}.tmp", std::process::id()));
         fs::write(&provisorio, texto).map_err(|_| CodigoErro::HistoricoIndisponivel)?;
         fs::rename(&provisorio, &arquivo).map_err(|_| CodigoErro::HistoricoIndisponivel)?;
-        Ok(local)
+        Ok(())
     }
 
     /// Uma página do histórico; a página 1 é a mais recente.
     pub fn pagina(&self, pagina: u32, por_pagina: u32) -> Result<PaginaHistorico, ErroContrato> {
-        let (local, pasta) = self.local();
         let lista = {
             let _g = self.travar();
-            Self::ler(&pasta).map_err(ErroContrato::novo)?
+            Self::ler(self.pasta()).map_err(ErroContrato::novo)?
         };
         let total = lista.len() as u64;
         let total_paginas =
@@ -288,17 +278,15 @@ impl Armazenamento {
             por_pagina,
             total,
             total_paginas,
-            local,
             limpezas,
         })
     }
 
     /// Os detalhes de uma limpeza guardada, ou `None` se não existe.
     pub fn buscar(&self, id: &IdOperacao) -> Result<Option<ResultadoLimpeza>, CodigoErro> {
-        let (_, pasta) = self.local();
         let lista = {
             let _g = self.travar();
-            Self::ler(&pasta)?
+            Self::ler(self.pasta())?
         };
         Ok(lista
             .iter()
