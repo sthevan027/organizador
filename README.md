@@ -21,7 +21,7 @@
 </div>
 
 > [!IMPORTANT]
-> **A versão 2.0 é beta e o instalador novo ainda não foi publicado.**
+> **A versão 2.0 ainda não foi publicada.**
 > A v1.0.0 em Releases é o app antigo, em Python, e não tem nada do que as imagens mostram.
 
 ## O que faz
@@ -43,8 +43,8 @@ As imagens usam dados de exemplo inventados.
 O app lê o disco e separa o que achou em três grupos.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/imagens/lista-escuro.png">
-  <img src="docs/imagens/lista-claro.png" width="700" alt="Lista do grupo Seguro com dois itens já marcados">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/imagens/analisando-escuro.png">
+  <img src="docs/imagens/analisando-claro.png" width="700" alt="Tela de análise em andamento, com o progresso e o que já foi encontrado">
 </picture>
 
 ### 2. Você escolhe
@@ -72,8 +72,7 @@ Só depois do seu "sim" o app limpa. No fim ele mostra o que saiu e o que ficou.
   vão para a Lixeira. **Todo o resto é apagado de vez**, e a tela avisa antes.
 - **Nunca usa administrador no dia a dia.** A permissão do Windows é pedida só em 3 itens:
   temporários do Windows, componentes antigos do Windows e hibernação.
-- **Não envia nenhum dado seu.** Só consulta o GitHub para saber se há versão nova.
-  Não fica rodando em segundo plano.
+- **Não manda nada para a internet**, não coleta dados e não fica rodando em segundo plano.
 - **Não segue atalhos de pasta** para fora do que analisou.
 
 Detalhes em [Instalar, desinstalar e limites](docs/instalacao.md).

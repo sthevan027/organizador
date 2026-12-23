@@ -1,6 +1,6 @@
 # Instalar, desinstalar e limites
 
-Vale para a versão 2.0, que ainda é beta e não foi publicada. A v1.0.0 em Releases
+Vale para a versão 2.0, que ainda não foi publicada. A v1.0.0 em Releases
 é o app antigo, em Python, e não segue este guia.
 
 ## Instalar
