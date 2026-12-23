@@ -27,9 +27,6 @@ Configurações do Windows > Aplicativos > Aplicativos instalados > Varrebit >
 Desinstalar. Isso remove o programa, os atalhos, a entrada em "Aplicativos
 instalados" e o **aviso semanal** (tarefa do Agendador e chaves do seu usuário).
 
-**Se o computador tem disco D:**, o histórico mora em `D:\Varrebit`. O desinstalador
-não mexe nele, nem com a caixa marcada: apague à mão, se quiser.
-
 **O que fica:** o histórico de limpezas e a configuração do aviso, em
 `%LOCALAPPDATA%\Varrebit`, além dos dados do navegador embutido
 (`%APPDATA%\com.sthevandev.varrebit` e `%LOCALAPPDATA%\com.sthevandev.varrebit`)
