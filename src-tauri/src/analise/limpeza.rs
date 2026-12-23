@@ -8,6 +8,10 @@
 //! - Atalhos de pasta (junção, link simbólico) nunca são seguidos.
 //! - Downloads e restos de programas vão para a Lixeira, nunca são apagados de vez.
 
+#[cfg(windows)]
+use super::aberto::{
+    abrir, apagar_pelo_handle, instante, soltar_somente_leitura, Aberto, Erro, DELETE, LISTAR,
+};
 use super::itens::{
     abertos_agora, chave_de_pasta, envolve_o_path, projeto_parado, tem_arquivo,
     tem_arquivo_com_extensao, tem_executavel, Alvo, ProgramasAbertos, TipoAlvo, Verif,
@@ -16,7 +20,7 @@ use super::lixeira::{cabe_na_lixeira, Lixeira};
 use super::raizes::Raizes;
 use super::sistema::Sistema;
 use super::varredura::{
-    caminho_longo, eh_antigo, eh_atalho, mais_velho_que, sem_prefixo, varrer, Contexto, Varrido,
+    caminho_longo, eh_atalho, mais_velho_que, sem_prefixo, varrer, Contexto, Varrido,
 };
 use crate::contrato::{
     Analise, CodigoErro, CodigoItem, Destino, ErroItem, EstadoOperacao, IdOperacao, ItemApagado,
@@ -28,6 +32,11 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
+#[cfg(windows)]
+use windows::Win32::Storage::FileSystem::{
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_READONLY, FILE_READ_ATTRIBUTES,
+    FILE_WRITE_ATTRIBUTES,
+};
 
 /// Fundo máximo de pastas dentro de uma pasta; além disso, pula.
 const FUNDO_MAXIMO: u32 = 400;
@@ -406,15 +415,6 @@ impl Acum {
     }
 }
 
-enum Fim {
-    Apagado,
-    Sumiu,
-    EmUso,
-    SemPermissao,
-    Recusado,
-    Outro,
-}
-
 pub struct Apagador<'a> {
     pub limites: &'a Limites,
     pub agora: SystemTime,
@@ -422,71 +422,20 @@ pub struct Apagador<'a> {
     pub cancelar: &'a AtomicBool,
 }
 
+// Gancho só para os testes: chamado depois de listar uma pasta e antes de
+// mexer nos itens dela.
+#[cfg(test)]
+type Gancho = Box<dyn Fn(&Path)>;
+#[cfg(test)]
+thread_local! {
+    pub(crate) static GANCHO: std::cell::RefCell<Option<Gancho>> = std::cell::RefCell::new(None);
+}
+
+/// Nada é decidido só por caminho: cada pasta e arquivo é aberto sem seguir
+/// atalho, conferido e apagado pelo próprio handle (veja [`super::aberto`]).
+/// A pasta fica presa enquanto é listada, então ninguém a troca no meio.
+#[cfg(windows)]
 impl Apagador<'_> {
-    fn apagar_arquivo(&self, p: &Path) -> Fim {
-        // A última barreira: nada fora das pastas permitidas é apagado.
-        if !self.limites.arquivo_permitido(p) {
-            return Fim::Recusado;
-        }
-        let longo = caminho_longo(p);
-        match fs::remove_file(&longo) {
-            Ok(()) => Fim::Apagado,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Fim::Sumiu,
-            Err(e) if matches!(e.raw_os_error(), Some(32 | 33)) => Fim::EmUso,
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                // Arquivo marcado como "somente leitura": tira a marca e tenta uma vez.
-                if let Ok(m) = fs::symlink_metadata(&longo) {
-                    let mut perm = m.permissions();
-                    if perm.readonly() {
-                        #[allow(clippy::permissions_set_readonly_false)]
-                        perm.set_readonly(false);
-                        let _ = fs::set_permissions(&longo, perm);
-                        return match fs::remove_file(&longo) {
-                            Ok(()) => Fim::Apagado,
-                            Err(e) if e.kind() == io::ErrorKind::NotFound => Fim::Sumiu,
-                            Err(e) if matches!(e.raw_os_error(), Some(32 | 33)) => Fim::EmUso,
-                            Err(_) => Fim::SemPermissao,
-                        };
-                    }
-                }
-                Fim::SemPermissao
-            }
-            Err(_) => Fim::Outro,
-        }
-    }
-
-    fn arquivo(&self, p: &Path, m: &fs::Metadata, idade: Option<Duration>, ac: &mut Acum) {
-        let (Ok(mo), Ok(cr)) = (m.modified(), m.created()) else {
-            return;
-        };
-        let data = mo.max(cr);
-        // Surgiu ou mudou depois da análise: não estava no que a pessoa viu.
-        if data > self.corte {
-            return;
-        }
-        // Recente: nunca foi listado.
-        if let Some(i) = idade {
-            if !mais_velho_que(data, self.agora, i) {
-                return;
-            }
-        }
-        let tamanho = m.len();
-        match self.apagar_arquivo(p) {
-            Fim::Apagado => {
-                ac.apagados += 1;
-                ac.bytes += tamanho;
-            }
-            Fim::Sumiu => {}
-            Fim::EmUso => ac.pular(MotivoPulo::EmUso, 1, tamanho),
-            Fim::SemPermissao => ac.pular(MotivoPulo::SemPermissao, 1, tamanho),
-            Fim::Recusado => ac.pular(MotivoPulo::AtalhoParaFora, 1, tamanho),
-            Fim::Outro => {
-                ac.erro = Some(CodigoErro::Interno);
-                ac.bytes_erro += tamanho;
-            }
-        }
-    }
-
     /// Apaga o conteúdo de `dir`, sem entrar em atalhos. Só remove pasta que
     /// ficou vazia. `manter` deixa a própria pasta de pé.
     pub fn pasta(
@@ -497,28 +446,75 @@ impl Apagador<'_> {
         ac: &mut Acum,
         fundo: u32,
     ) {
+        let Some((aberta, pode_apagar)) = self.abrir_pasta(dir, manter, None, ac) else {
+            return;
+        };
+        // Onde ela deveria estar: o caminho final do ponto confiável mais o
+        // resto. Diferente disso, há um atalho no meio do caminho.
+        if self.lugar_esperado(dir).as_ref() != Some(&aberta.final_) {
+            ac.pular(MotivoPulo::AtalhoParaFora, 0, 0);
+            return;
+        }
+        self.conteudo(dir, &aberta, pode_apagar && !manter, idade, ac, fundo);
+    }
+
+    fn lugar_esperado(&self, dir: &Path) -> Option<String> {
+        let base = self.limites.base_de(dir)?;
+        let resto = partes(dir)?.split_off(partes(base)?.len());
+        // A base é de confiança: aqui o caminho dela é seguido como estiver.
+        let base = fs::canonicalize(base).ok()?;
+        let mut lugar = base.to_string_lossy().to_lowercase();
+        lugar.truncate(lugar.trim_end_matches('\\').len());
+        for parte in resto {
+            lugar.push('\\');
+            lugar.push_str(&parte);
+        }
+        Some(lugar)
+    }
+
+    /// Abre e prende a pasta. `bool`: dá para removê-la depois.
+    fn abrir_pasta(
+        &self,
+        dir: &Path,
+        manter: bool,
+        raiz: Option<&str>,
+        ac: &mut Acum,
+    ) -> Option<(Aberto, bool)> {
         if self.cancelar.load(Ordering::Relaxed) {
             ac.cancelado = true;
-            return;
+            return None;
         }
-        if fundo > FUNDO_MAXIMO {
-            ac.pular(MotivoPulo::SemPermissao, 0, 0);
-            return;
+        let ler = LISTAR | FILE_READ_ATTRIBUTES.0;
+        let mut pode_apagar = !manter;
+        let mut aberta = abrir(dir, if manter { ler } else { ler | DELETE }, true, raiz);
+        // Sem direito (ou sem como) remover a pasta, o conteúdo ainda sai.
+        if pode_apagar && matches!(aberta, Err(Erro::Negado | Erro::EmUso)) {
+            pode_apagar = false;
+            aberta = abrir(dir, ler, true, raiz);
         }
-        let longo = caminho_longo(dir);
-        let meta = match fs::symlink_metadata(&longo) {
-            Ok(m) => m,
-            Err(e) => {
-                if e.kind() != io::ErrorKind::NotFound {
-                    ac.pular(MotivoPulo::SemPermissao, 0, 0);
-                }
-                return;
-            }
-        };
-        if eh_atalho(&meta) || !meta.is_dir() {
-            return;
+        match aberta {
+            Ok(a) => return Some((a, pode_apagar)),
+            Err(Erro::Sumiu) => {}
+            // Atalho desde o começo: fica, sem aviso (nunca foi listado).
+            Err(Erro::Recusado) if raiz.is_none() => {}
+            Err(Erro::Recusado) => ac.pular(MotivoPulo::MudouDesdeAnalise, 0, 0),
+            Err(Erro::EmUso) => ac.pular(MotivoPulo::EmUso, 0, 0),
+            Err(_) => ac.pular(MotivoPulo::SemPermissao, 0, 0),
         }
-        let lista = match fs::read_dir(&longo) {
+        None
+    }
+
+    /// `aberta` é `dir`, presa até o fim.
+    fn conteudo(
+        &self,
+        dir: &Path,
+        aberta: &Aberto,
+        remover: bool,
+        idade: Option<Duration>,
+        ac: &mut Acum,
+        fundo: u32,
+    ) {
+        let lista = match fs::read_dir(caminho_longo(dir)) {
             Ok(l) => l,
             Err(e) => {
                 if e.kind() != io::ErrorKind::NotFound {
@@ -527,20 +523,13 @@ impl Apagador<'_> {
                 return;
             }
         };
-        // Lista tudo primeiro e confere a pasta DE NOVO antes de apagar: se
-        // ela virou atalho entre a primeira conferência e a listagem, a
-        // lista seria a do destino e nada dela é tocado. Sobra só a fresta
-        // entre esta segunda conferência e cada `remove_file` (o Windows não
-        // oferece, na biblioteca padrão, listar e apagar pelo mesmo handle);
-        // por isso cada arquivo ainda passa por `arquivo_permitido` na hora de apagar.
         let entradas: Vec<_> = lista.flatten().collect();
-        match fs::symlink_metadata(&longo) {
-            Ok(m) if m.is_dir() && !eh_atalho(&m) => {}
-            _ => {
-                ac.pular(MotivoPulo::MudouDesdeAnalise, 0, 0);
-                return;
+        #[cfg(test)]
+        GANCHO.with_borrow(|g| {
+            if let Some(g) = g {
+                g(dir);
             }
-        }
+        });
         let antes = ac.apagados;
         let mut subpastas = Vec::new();
         for e in entradas {
@@ -552,23 +541,32 @@ impl Apagador<'_> {
             if eh_atalho(&m) {
                 continue;
             }
+            // O caminho de quem chamou, sem o que `read_dir` acrescenta.
+            let p = dir.join(e.file_name());
             if m.is_dir() {
-                subpastas.push(e.path());
+                subpastas.push(p);
             } else {
-                self.arquivo(&e.path(), &m, idade, ac);
+                self.arquivo(&p, &aberta.final_, &m, idade, ac);
             }
         }
         for s in subpastas {
-            self.pasta(&s, false, idade, ac, fundo + 1);
+            if fundo >= FUNDO_MAXIMO {
+                ac.pular(MotivoPulo::SemPermissao, 0, 0);
+                continue;
+            }
+            if let Some((sub, pode)) = self.abrir_pasta(&s, false, Some(&aberta.final_), ac) {
+                self.conteudo(&s, &sub, pode, idade, ac, fundo + 1);
+            }
             if ac.cancelado {
                 return;
             }
         }
-        if manter {
+        if !remover {
             return;
         }
-        // Pasta que ficou vazia depois da limpeza. Com prazo, só sai a que
-        // também é antiga (vista antes de apagar o que tinha dentro).
+        // Pasta que ficou vazia depois da limpeza (o Windows recusa apagar
+        // pasta com algo dentro). Com prazo, só sai a que também é antiga
+        // (datas lidas ao abrir, antes de apagar o que tinha dentro).
         // `ac.apagados > antes` conta tudo o que saiu desde que esta pasta
         // começou, inclusive de subpastas: basta que algo dentro dela tenha
         // sido apagado, não que ela estivesse vazia por si.
@@ -576,14 +574,87 @@ impl Apagador<'_> {
             None => true,
             Some(i) => {
                 ac.apagados > antes
-                    && eh_antigo(&meta, self.agora, i)
-                    && meta.modified().is_ok_and(|t| t <= self.corte)
+                    && datas(&aberta.info).is_some_and(|(mo, cr)| {
+                        mais_velho_que(mo.max(cr), self.agora, i) && mo <= self.corte
+                    })
             }
         };
         if pode && self.limites.arquivo_permitido(dir) {
-            let _ = fs::remove_dir(&longo);
+            let _ = apagar_pelo_handle(aberta.h);
         }
     }
+
+    /// Surgiu ou mudou depois da análise (não estava no que a pessoa viu), ou é
+    /// recente (nunca foi listado): não entra.
+    fn entra(&self, datas: Option<(SystemTime, SystemTime)>, idade: Option<Duration>) -> bool {
+        let Some((mo, cr)) = datas else { return false };
+        let data = mo.max(cr);
+        data <= self.corte && idade.is_none_or(|i| mais_velho_que(data, self.agora, i))
+    }
+
+    fn arquivo(
+        &self,
+        p: &Path,
+        pasta: &str,
+        listado: &fs::Metadata,
+        idade: Option<Duration>,
+        ac: &mut Acum,
+    ) {
+        if !self.entra(listado.modified().ok().zip(listado.created().ok()), idade) {
+            return;
+        }
+        // A última barreira: nada fora das pastas permitidas é apagado.
+        if !self.limites.arquivo_permitido(p) {
+            ac.pular(MotivoPulo::AtalhoParaFora, 1, listado.len());
+            return;
+        }
+        let acesso = DELETE | FILE_READ_ATTRIBUTES.0;
+        let mut aberto = abrir(p, acesso | FILE_WRITE_ATTRIBUTES.0, false, Some(pasta));
+        if matches!(aberto, Err(Erro::Negado)) {
+            aberto = abrir(p, acesso, false, Some(pasta));
+        }
+        let apagado = aberto.and_then(|a| {
+            // Vale o que o próprio arquivo aberto diz.
+            if !self.entra(datas(&a.info), idade) {
+                return Ok(None);
+            }
+            // "Somente leitura" não deixa apagar: a marca sai pelo mesmo handle.
+            if a.info.dwFileAttributes & FILE_ATTRIBUTE_READONLY.0 != 0 {
+                soltar_somente_leitura(a.h, a.info.dwFileAttributes)?;
+            }
+            apagar_pelo_handle(a.h)?;
+            Ok(Some(
+                (u64::from(a.info.nFileSizeHigh) << 32) | u64::from(a.info.nFileSizeLow),
+            ))
+        });
+        let tamanho = listado.len();
+        match apagado {
+            Ok(Some(bytes)) => {
+                ac.apagados += 1;
+                ac.bytes += bytes;
+            }
+            Ok(None) | Err(Erro::Sumiu) => {}
+            Err(Erro::EmUso) => ac.pular(MotivoPulo::EmUso, 1, tamanho),
+            Err(Erro::Negado) => ac.pular(MotivoPulo::SemPermissao, 1, tamanho),
+            Err(Erro::Recusado) => ac.pular(MotivoPulo::MudouDesdeAnalise, 1, tamanho),
+            Err(Erro::Outro) => {
+                ac.erro = Some(CodigoErro::Interno);
+                ac.bytes_erro += tamanho;
+            }
+        }
+    }
+}
+
+/// (escrita, criação) lidas do handle.
+#[cfg(windows)]
+fn datas(info: &BY_HANDLE_FILE_INFORMATION) -> Option<(SystemTime, SystemTime)> {
+    instante(info.ftLastWriteTime).zip(instante(info.ftCreationTime))
+}
+
+/// Fora do Windows (só compila, não roda): nada é apagado.
+#[cfg(not(windows))]
+impl Apagador<'_> {
+    pub fn pasta(&self, _: &Path, _: bool, _: Option<Duration>, _: &mut Acum, _: u32) {}
 }
 
 /// O que há dentro de uma pasta ou arquivo que vai para a Lixeira.

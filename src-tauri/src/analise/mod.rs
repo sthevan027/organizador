@@ -2,6 +2,8 @@
 //!
 //! Nada aqui apaga, move, cria ou muda arquivo. A limpeza é outra etapa.
 
+#[cfg(windows)]
+pub(crate) mod aberto;
 pub mod historico;
 pub mod itens;
 pub mod limpeza;

@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::analise::historico::Armazenamento;
-use crate::analise::limpeza::{Acum, Admin, AdminIndisponivel, Apagador, Limites, Negado};
+use crate::analise::limpeza::{Acum, Admin, AdminIndisponivel, Apagador, Limites, Negado, GANCHO};
 use crate::analise::lixeira::LixeiraDeTeste;
 use crate::contrato::{
     total_selecionado, Confirmacao, ItemApagado, LocalHistorico, PedidoHistorico, PedidoLimpeza,
@@ -2087,4 +2087,41 @@ fn prova_motor_recusa_alvo_adulterado_fora_da_raiz_de_teste() {
     assert!(pulado(&r, &dl, MotivoPulo::AtalhoParaFora));
     assert_eq!(r.bytes_liberados + r.bytes_enviados_lixeira, 0);
     assert!(amb.lixeira.chamadas.lock().unwrap().is_empty());
+}
+
+/// A pasta que está sendo limpa fica presa: não dá para trocá-la no meio.
+#[test]
+fn pasta_nao_e_trocada_no_meio_da_limpeza() {
+    let dentro = Arvore::nova();
+    let fora = Arvore::nova();
+    let pasta = "usuario/AppData/Local/Temp";
+    dentro.arquivo("usuario/AppData/Local/Temp/grupo/item.tmp", 10);
+    let alheio = fora.arquivo("outro/item.tmp", 10);
+    let limites = Limites::de(&dentro.raizes());
+    let parado = AtomicBool::new(false);
+    let ap = Apagador {
+        limites: &limites,
+        agora: futuro(),
+        corte: SystemTime::now() + DIA,
+        cancelar: &parado,
+    };
+
+    let grupo = dentro.caminho("usuario/AppData/Local/Temp/grupo");
+    let guardado = dentro.caminho("usuario/guardado");
+    let destino = fora.caminho("outro");
+    let trocou = std::rc::Rc::new(std::cell::Cell::new(false));
+    let (alvo, t) = (grupo.clone(), trocou.clone());
+    GANCHO.set(Some(Box::new(move |dir: &Path| {
+        if dir.ends_with("grupo") && std::fs::rename(&alvo, &guardado).is_ok() {
+            t.set(criar_junction(&alvo, &destino));
+        }
+    })));
+    let mut ac = Acum::default();
+    ap.pasta(&dentro.caminho(pasta), true, None, &mut ac, 0);
+    GANCHO.set(None);
+
+    assert!(existe(&alheio), "apagou fora da pasta");
+    assert!(!trocou.get());
+    assert_eq!(ac.apagados, 1);
+    assert!(!existe(&grupo));
 }
