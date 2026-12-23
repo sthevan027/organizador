@@ -1030,17 +1030,14 @@ fn executar_limpeza(interno: &Interno, t: &Tarefa, cancelar: &AtomicBool, emisso
 // Serviços padrão
 // ---------------------------------------------------------------------------
 
-/// No app de verdade: Lixeira do Windows e histórico em `D:`. Com a pasta de
-/// teste (`raiz-de-teste`), nada disso é tocado.
+/// No app de verdade: Lixeira do Windows e histórico na pasta do usuário.
+/// Com a pasta de teste (`raiz-de-teste`), nada disso é tocado.
 #[cfg(not(feature = "raiz-de-teste"))]
 fn servicos_padrao(raizes: &Raizes) -> Servicos {
     Servicos {
         lixeira: Arc::new(lixeira::LixeiraReal),
         admin: admin_do_app(raizes),
-        historico: Arc::new(Armazenamento::novo(
-            std::path::PathBuf::from("D:\\"),
-            raizes.local_appdata.join("Varrebit"),
-        )),
+        historico: Arc::new(Armazenamento::novo(raizes.local_appdata.join("Varrebit"))),
     }
 }
 
@@ -1074,9 +1071,22 @@ fn servicos_de_teste(raizes: &Raizes) -> Servicos {
     Servicos {
         lixeira: Arc::new(lixeira::LixeiraDeTeste::novo(&raizes.disco)),
         admin: Arc::new(limpeza::AdminIndisponivel),
-        historico: Arc::new(Armazenamento::novo(
-            raizes.disco.join("sem-disco-d"),
-            raizes.local_appdata.join("Varrebit"),
-        )),
+        historico: Arc::new(Armazenamento::novo(raizes.local_appdata.join("Varrebit"))),
+    }
+}
+
+#[cfg(all(test, not(feature = "raiz-de-teste")))]
+mod testes_dos_servicos {
+    use super::*;
+
+    #[test]
+    fn historico_do_app_fica_na_pasta_do_usuario() {
+        let tmp = tempfile::tempdir().unwrap();
+        let raizes = Raizes::de_teste(tmp.path()).unwrap();
+        let servicos = servicos_padrao(&raizes);
+        assert_eq!(
+            servicos.historico.pasta(),
+            raizes.local_appdata.join("Varrebit")
+        );
     }
 }

@@ -9,8 +9,8 @@ use crate::analise::limpeza::{
 };
 use crate::analise::lixeira::LixeiraDeTeste;
 use crate::contrato::{
-    total_selecionado, Confirmacao, ItemApagado, LocalHistorico, PedidoHistorico, PedidoLimpeza,
-    PedidoPrevia, ProgressoLimpeza, ResultadoLimpeza,
+    total_selecionado, Confirmacao, ItemApagado, PedidoHistorico, PedidoLimpeza, PedidoPrevia,
+    ProgressoLimpeza, ResultadoLimpeza,
 };
 
 // ---------------------------------------------------------------------------
@@ -84,10 +84,7 @@ impl Amb {
     ) -> Self {
         let hist = tempfile::tempdir().unwrap();
         let lixeira = Arc::new(LixeiraDeTeste::novo(arv.raiz()));
-        let historico = Arc::new(Armazenamento::novo(
-            hist.path().join("sem-d"),
-            hist.path().join("app"),
-        ));
+        let historico = Arc::new(Armazenamento::novo(hist.path().join("app")));
         let motor = Motor::novo_com_dubles(
             arv.raizes(),
             sistema.clone(),
@@ -948,10 +945,7 @@ fn real_lixeira_item_maior_que_a_lixeira_do_volume_nao_e_enviado() {
         relogio_futuro,
         Arc::new(CapacidadeReal(dubla.clone())),
         Arc::new(AdminIndisponivel),
-        Arc::new(Armazenamento::novo(
-            hist.path().join("sem-d"),
-            hist.path().join("app"),
-        )),
+        Arc::new(Armazenamento::novo(hist.path().join("app"))),
     );
     let c = Arc::new(Coletor::default());
     let id = motor.iniciar_analise(c.clone()).unwrap().analise_id;
@@ -1135,7 +1129,7 @@ fn caso9_cancelar_no_meio_para_e_devolve_o_que_foi_feito() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn caso10_sem_d_o_historico_vai_para_a_pasta_do_app_e_diz_onde() {
+fn caso10_o_historico_fica_na_pasta_do_app() {
     let amb = amb_completo();
     let a = amb.analisar();
     amb.limpar(&a, &["temporarios_usuario"]);
@@ -1146,19 +1140,8 @@ fn caso10_sem_d_o_historico_vai_para_a_pasta_do_app_e_diz_onde() {
             por_pagina: None,
         })
         .unwrap();
-    assert_eq!(p.local, LocalHistorico::PastaDoApp);
     assert_eq!(p.total, 1);
     assert!(amb.hist.path().join("app").join("historico.json").is_file());
-    assert!(!amb.hist.path().join("sem-d").exists());
-
-    // Com o disco D: presente, as próximas vão para lá.
-    fs::create_dir_all(amb.hist.path().join("sem-d")).unwrap();
-    let b = amb.analisar();
-    amb.limpar(&b, &["cache_npm"]);
-    let (local, pasta) = amb.historico.local();
-    assert_eq!(local, LocalHistorico::D);
-    assert!(pasta.join("historico.json").is_file());
-    assert!(pasta.starts_with(amb.hist.path().join("sem-d")));
 }
 
 // ---------------------------------------------------------------------------

@@ -109,9 +109,9 @@ function Esperar([scriptblock]$condicao, [string]$oque) {
 }
 
 function TarefaExiste {
-  $PSNativeCommandUseErrorActionPreference = $false
-  & schtasks.exe /Query /TN $tarefa *> $null
-  return ($LASTEXITCODE -eq 0)
+  # O nome leva o SID da conta: uma tarefa por conta.
+  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  return [bool](Get-ScheduledTask -TaskPath '\' -TaskName "$tarefa $sid" -ErrorAction SilentlyContinue)
 }
 
 function Ensaiar {

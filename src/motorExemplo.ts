@@ -545,13 +545,15 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
     },
     async historico(pedido): Promise<PaginaHistorico> {
       const por = pedido.por_pagina ?? 20;
-      const inicio = pedido.pagina * por;
+      const paginas = Math.ceil(historicoLista.length / por);
+      // Mesmas recusas do motor: a primeira página é a 1.
+      if (pedido.pagina === 0 || por === 0 || por > 100 || pedido.pagina > Math.max(1, paginas)) throw erro("pagina_invalida");
+      const inicio = (pedido.pagina - 1) * por;
       return {
         pagina: pedido.pagina,
         por_pagina: por,
         total: historicoLista.length,
-        total_paginas: Math.max(1, Math.ceil(historicoLista.length / por)),
-        local: "pasta_do_app",
+        total_paginas: paginas,
         limpezas: historicoLista.slice(inicio, inicio + por),
       };
     },

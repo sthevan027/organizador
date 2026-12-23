@@ -2,7 +2,7 @@
 //! e a notificação. Roda como o usuário atual, sem administrador.
 //!
 //! O que é registrado (e removido ao desligar o aviso ou pelo desinstalador):
-//! - a tarefa `Varrebit - Aviso semanal` no Agendador do usuário;
+//! - a tarefa `Varrebit - Aviso semanal <SID>` no Agendador, uma por conta;
 //! - `HKCU\Software\Classes\AppUserModelId\<id>`: o nome "Varrebit" na
 //!   notificação;
 //! - `HKCU\Software\Classes\varrebit-aviso`: faz o clique na notificação
@@ -20,6 +20,11 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use windows::core::PWSTR;
+use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
+use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+use windows::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
+use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
@@ -121,17 +126,54 @@ pub fn xml_da_tarefa(config: &ConfigAvisoSemanal, exe: &Path, usuario: Option<&s
     )
 }
 
+/// A raiz do Agendador é uma só para o computador inteiro: com um nome fixo, a
+/// primeira conta ocuparia o nome e as outras não ligariam o aviso. O SID
+/// identifica a conta, não muda e não mostra o nome de usuário. Sem SID não há
+/// nome: o desinstalador não removeria uma tarefa criada com outro.
+fn nome_da_tarefa(sid: Option<String>) -> Option<String> {
+    sid.map(|sid| format!("{NOME_TAREFA} {sid}"))
+}
+
+/// SID da conta que está rodando (ex.: `S-1-5-21-...-1001`).
+fn sid_da_conta() -> Option<String> {
+    // SAFETY: o token é aberto, lido e fechado aqui; `dados` tem o tamanho que o
+    // Windows pediu e o alinhamento de `TOKEN_USER`; o texto devolvido é copiado
+    // antes de ser liberado.
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+        let mut tamanho = 0u32;
+        let _ = GetTokenInformation(token, TokenUser, None, 0, &mut tamanho);
+        let mut dados = vec![0u64; (tamanho as usize).div_ceil(8)];
+        let lido = GetTokenInformation(
+            token,
+            TokenUser,
+            Some(dados.as_mut_ptr().cast()),
+            tamanho,
+            &mut tamanho,
+        );
+        let _ = CloseHandle(token);
+        lido.ok()?;
+        let usuario = &*dados.as_ptr().cast::<TOKEN_USER>();
+        let mut texto = PWSTR::null();
+        ConvertSidToStringSidW(usuario.User.Sid, &mut texto).ok()?;
+        let sid = texto.to_string().ok();
+        let _ = LocalFree(Some(HLOCAL(texto.0.cast())));
+        sid
+    }
+}
+
 /// Agendador de verdade: `schtasks.exe` + as duas chaves do usuário.
 pub struct AgendadorWindows {
     exe: PathBuf,
-    nome: String,
+    nome: Option<String>,
 }
 
 impl AgendadorWindows {
     pub fn novo(exe: PathBuf) -> Self {
         Self {
             exe,
-            nome: NOME_TAREFA.to_string(),
+            nome: nome_da_tarefa(sid_da_conta()),
         }
     }
 
@@ -140,8 +182,12 @@ impl AgendadorWindows {
     pub fn com_nome(exe: PathBuf, nome: &str) -> Self {
         Self {
             exe,
-            nome: nome.to_string(),
+            nome: Some(nome.to_string()),
         }
+    }
+
+    fn nome(&self) -> Result<&str, Falhou> {
+        self.nome.as_deref().ok_or(Falhou)
     }
 
     fn schtasks(&self) -> Result<Command, Falhou> {
@@ -208,7 +254,7 @@ impl AgendadorWindows {
         std::fs::write(&arquivo, bytes).map_err(|_| Falhou)?;
         let saida = self
             .schtasks()?
-            .args(["/Create", "/F", "/TN", &self.nome, "/XML"])
+            .args(["/Create", "/F", "/TN", self.nome()?, "/XML"])
             .arg(&arquivo)
             .status();
         let _ = std::fs::remove_file(&arquivo);
@@ -241,14 +287,17 @@ impl PassosDoAgendamento for Passos<'_> {
 
 impl Agendador for AgendadorWindows {
     fn criar(&self, config: &ConfigAvisoSemanal) -> Result<(), Falhou> {
+        // Sem nome, nem chega a registrar a notificação.
+        self.nome()?;
         criar_com_desfazer(&Passos { ag: self, config })
     }
 
     fn remover(&self) -> Result<(), Falhou> {
+        let nome = self.nome()?;
         if self.existe() {
             let s = self
                 .schtasks()?
-                .args(["/Delete", "/F", "/TN", &self.nome])
+                .args(["/Delete", "/F", "/TN", nome])
                 .status()
                 .map_err(|_| Falhou)?;
             if !s.success() && self.existe() {
@@ -259,11 +308,12 @@ impl Agendador for AgendadorWindows {
     }
 
     fn existe(&self) -> bool {
-        self.schtasks().is_ok_and(|mut c| {
-            c.args(["/Query", "/TN", &self.nome])
-                .status()
-                .is_ok_and(|s| s.success())
-        })
+        let (Ok(nome), Ok(mut c)) = (self.nome(), self.schtasks()) else {
+            return false;
+        };
+        c.args(["/Query", "/TN", nome])
+            .status()
+            .is_ok_and(|s| s.success())
     }
 }
 
@@ -318,6 +368,18 @@ impl Notificador for NotificadorWindows {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn cada_conta_tem_o_seu_nome_de_tarefa() {
+        let ag = AgendadorWindows::novo(PathBuf::from("varrebit.exe"));
+        let nome = ag.nome().expect("a conta tem SID");
+        assert!(nome.starts_with(&format!("{NOME_TAREFA} S-1-")), "{nome}");
+    }
+
+    #[test]
+    fn sem_sid_nao_ha_nome_de_tarefa() {
+        assert_eq!(nome_da_tarefa(None), None);
+    }
 
     fn config() -> ConfigAvisoSemanal {
         ConfigAvisoSemanal {
@@ -374,7 +436,7 @@ mod testes {
             assert!(ag.existe());
             // O XML guardado pelo Windows tem o novo dia e o modo "só analisar".
             let saida = ag
-                .schtasks_com_saida(&["/Query", "/TN", &ag.nome, "/XML"])
+                .schtasks_com_saida(&["/Query", "/TN", ag.nome().unwrap(), "/XML"])
                 .expect("consulta do XML");
             assert!(
                 saida.contains("Sunday"),
