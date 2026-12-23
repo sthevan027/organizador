@@ -20,6 +20,8 @@ concurrency:
 
 env:
   ENSAIO: ${{ github.event_name != 'push' }}
+  # Artefatos do ensaio são de teste: nunca instalar como se fossem a versão oficial.
+  PREFIXO: ${{ github.event_name != 'push' && 'TESTE-nao-publicar-' || '' }}
   CLI_URL: https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-x86_64-pc-windows-msvc.zip
   CLI_SHA256: b4ecddd30c3150e0c9ca829a2b65d8c56e03adfb94bb9bb2437cafb2c0b32f3c
 
@@ -124,7 +126,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: compilado
+          name: ${{ env.PREFIXO }}compilado
           path: compilado
           if-no-files-found: error
           retention-days: 7
@@ -142,7 +144,7 @@ jobs:
       - &baixar_instalador
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: compilado
+          name: ${{ env.PREFIXO }}compilado
           path: assinado
 
       - &conferir_e_baixar_cli
@@ -173,7 +175,7 @@ jobs:
       - &subir_assinado
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: assinado
+          name: ${{ env.PREFIXO }}assinado
           path: assinado
           if-no-files-found: error
           retention-days: 7
@@ -230,7 +232,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: assinado
+          name: ${{ env.PREFIXO }}assinado
           path: publicar
 
       - name: Conferir o .sig e gerar latest.json e SHA-256
@@ -244,7 +246,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: publicar
+          name: ${{ env.PREFIXO }}publicar
           path: publicar
           if-no-files-found: error
           retention-days: 7
@@ -260,7 +262,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: publicar
+          name: ${{ env.PREFIXO }}publicar
           path: publicar
 
       - name: Release em rascunho, com os quatro arquivos ou nada
