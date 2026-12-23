@@ -98,6 +98,11 @@ jobs:
           bunx tsc --noEmit
           bun run test
 
+      # Falha enquanto o app ainda usar a chave pública de teste.
+      - name: Trava da chave de teste
+        if: github.event_name == 'push'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --test publicacao -- --ignored
+
       # Igual ao job "instalador" do app.yml. A assinatura fica para o outro job,
       # por isso o Tauri não gera os arquivos de atualização aqui.
       - name: Instalador NSIS com o ajudante
