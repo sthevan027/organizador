@@ -1,6 +1,7 @@
 //! "Apagar os dados do aplicativo" na desinstalação. O desinstalador chama o app
 //! como usuário comum (`--remover-aviso --apagar-dados`): quem tem administrador
-//! não apaga nada em pasta do usuário.
+//! não apaga nada em pasta do usuário. Se mesmo assim o app abrir com
+//! administrador, ele sai sem gravar nem apagar nada.
 //!
 //! Lista fixa de três pastas. Uma pasta que seja atalho ou junção fica como está,
 //! e nada dentro delas é seguido para fora.
@@ -23,16 +24,74 @@ const CONHECIDOS: [&str; 3] = ["aviso.json", "historico.json", "historico.corrom
 /// O navegador embutido pode levar uns segundos para soltar os arquivos.
 const TENTATIVAS: u32 = 16;
 
+/// Código de saída quando o app abre com administrador na desinstalação.
+pub const COM_ADMINISTRADOR: i32 = 3;
+
+/// Sinal que o desinstalador (`hooks.nsh`) procura: os dados ficaram. O
+/// `RunAsUser` não devolve o código de saída, e um mutex não grava nada em disco.
+const SINAL: &str = "Local\\organizador-dados-ficaram";
+
+/// Na dúvida (o Windows não informou), vale como administrador.
+#[cfg(windows)]
+pub fn com_administrador() -> bool {
+    crate::ajudante::windows::elevacao() != Some(false)
+}
+
+#[cfg(not(windows))]
+pub fn com_administrador() -> bool {
+    false
+}
+
+/// Os modos chamados pelo desinstalador. `rodar` faz o trabalho e devolve os
+/// códigos do aviso e dos dados; com administrador ele nem é chamado.
+pub fn na_desinstalacao(
+    elevado: bool,
+    com_dados: bool,
+    rodar: impl FnOnce() -> (i32, i32),
+    avisar: impl FnOnce(),
+) -> i32 {
+    let (codigo, ficaram) = if elevado {
+        (COM_ADMINISTRADOR, true)
+    } else {
+        let (aviso, dados) = rodar();
+        (aviso.max(dados), dados != 0)
+    };
+    if com_dados && ficaram {
+        avisar();
+    }
+    codigo
+}
+
+/// Mantém o sinal de pé tempo bastante para o desinstalador ver (ele olha a
+/// cada meio segundo).
+#[cfg(windows)]
+pub fn avisar_que_ficaram() {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::CreateMutexW;
+    // SAFETY: o mutex é criado e fechado aqui mesmo.
+    unsafe {
+        if let Ok(mutex) = CreateMutexW(None, false, &HSTRING::from(SINAL)) {
+            thread::sleep(Duration::from_secs(3));
+            let _ = CloseHandle(mutex);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn avisar_que_ficaram() {}
+
 /// Apaga os dados do usuário atual. Devolve o código de saída do processo.
 pub fn apagar_dados(raizes: &Raizes) -> i32 {
-    apagar_conhecidos(&pasta_do_aviso(raizes));
+    let conhecidos = pasta_do_aviso(raizes);
     let pastas = [
         raizes.appdata.join(IDENTIFICADOR),
         raizes.local_appdata.join(IDENTIFICADOR),
     ];
     for _ in 0..TENTATIVAS {
-        // As duas são tentadas mesmo se a primeira falhar.
-        if pastas.each_ref().map(|p| apagar_pasta(p)) == [true; 2] {
+        // Todas são tentadas mesmo se uma falhar.
+        let proprios = apagar_conhecidos(&conhecidos);
+        if pastas.each_ref().map(|p| apagar_pasta(p)) == [true; 2] && proprios {
             return 0;
         }
         thread::sleep(Duration::from_millis(500));
@@ -41,19 +100,32 @@ pub fn apagar_dados(raizes: &Raizes) -> i32 {
 }
 
 /// Na pasta "Organizador" saem só os arquivos do app; a pasta, só se esvaziar.
-fn apagar_conhecidos(pasta: &Path) {
-    if !fs::symlink_metadata(pasta).is_ok_and(|m| m.is_dir() && !eh_atalho(&m)) {
-        return;
+/// `false` quando um arquivo do app pode ter ficado.
+fn apagar_conhecidos(pasta: &Path) -> bool {
+    match fs::symlink_metadata(pasta) {
+        Err(e) => return e.kind() == ErrorKind::NotFound,
+        // Atalho ou junção fica de propósito.
+        Ok(m) if !m.is_dir() || eh_atalho(&m) => return true,
+        Ok(_) => {}
     }
     let Ok(itens) = fs::read_dir(pasta) else {
-        return;
+        return false;
     };
-    for item in itens.flatten() {
+    let mut tudo = true;
+    for item in itens {
+        let Ok(item) = item else {
+            tudo = false;
+            continue;
+        };
         if item.file_name().to_str().is_some_and(eh_do_app) {
-            let _ = fs::remove_file(item.path());
+            tudo &= match fs::remove_file(item.path()) {
+                Ok(()) => true,
+                Err(e) => e.kind() == ErrorKind::NotFound,
+            };
         }
     }
     let _ = fs::remove_dir(pasta);
+    tudo
 }
 
 fn eh_do_app(nome: &str) -> bool {
@@ -159,6 +231,62 @@ mod testes {
             assert!(l.exists());
         }
         assert_eq!(fs::read_dir(&fora).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn arquivo_do_app_preso_nao_vale_como_apagado() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let r = Raizes::de_teste(tmp.path()).unwrap();
+        let dados = pasta_do_aviso(&r);
+        criar(&dados, &["historico.json"]);
+        let preso = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dados.join("historico.json"))
+            .unwrap();
+
+        assert_eq!(apagar_dados(&r), 1);
+
+        drop(preso);
+        assert_eq!(apagar_dados(&r), 0);
+        assert!(!dados.exists());
+    }
+
+    #[test]
+    fn com_administrador_nada_roda_e_o_aviso_sai() {
+        let mut avisou = false;
+        let codigo = na_desinstalacao(true, true, || unreachable!(), || avisou = true);
+        assert_eq!(codigo, COM_ADMINISTRADOR);
+        assert!(avisou);
+        // Sem pedido de apagar os dados, não há do que avisar.
+        let codigo = na_desinstalacao(true, false, || unreachable!(), || unreachable!());
+        assert_eq!(codigo, COM_ADMINISTRADOR);
+    }
+
+    #[test]
+    fn sem_administrador_apaga_e_so_avisa_se_ficou() {
+        let tmp = tempfile::tempdir().unwrap();
+        let r = Raizes::de_teste(tmp.path()).unwrap();
+        let dados = pasta_do_aviso(&r);
+        criar(&dados, &["historico.json"]);
+
+        let codigo = na_desinstalacao(false, true, || (0, apagar_dados(&r)), || unreachable!());
+
+        assert_eq!(codigo, 0);
+        assert!(!dados.exists());
+        let mut avisou = false;
+        assert_eq!(
+            na_desinstalacao(false, true, || (0, 1), || avisou = true),
+            1
+        );
+        assert!(avisou);
+    }
+
+    #[test]
+    fn o_sinal_e_o_que_o_desinstalador_procura() {
+        let hooks = include_str!("../windows/hooks.nsh");
+        assert!(hooks.contains(&format!("w \"{SINAL}\"")));
     }
 
     #[test]

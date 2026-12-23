@@ -224,11 +224,15 @@ jobs:
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo semear
 
-      - name: Desinstalar apagando os dados (/S /DELETEAPPDATA)
+      - name: Usuário comum apaga os dados pelo app instalado
         shell: pwsh
-        run: ./scripts/testar-instalador.ps1 -Passo desinstalar -ApagarDados
+        run: ./scripts/testar-instalador.ps1 -Passo usuario-comum
 
-      - name: Nada sobra, nem os dados
+      - name: Desinstalar com administrador, pedindo para apagar os dados (o aviso aparece)
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo desinstalar -ApagarDados -Janela
+
+      - name: O programa sai e os dados ficam
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo restos -ApagarDados
 
@@ -262,7 +266,7 @@ jobs:
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo desinstalar -ApagarDados -ComAppAberto
 
-      - name: Nada sobra depois do app aberto
+      - name: O programa sai depois do app aberto e os dados ficam
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo restos -ApagarDados
 

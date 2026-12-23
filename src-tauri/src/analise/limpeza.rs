@@ -978,8 +978,12 @@ pub fn rodar(
                     ac.bytes = bytes;
                     ac.apagados = 1;
                 }
-                Err(_) => {
-                    ac.pular(MotivoPulo::AdminNegado, arquivos_u, bytes_u);
+                Err(falha) => {
+                    let motivo = match falha {
+                        FalhaAdmin::Negado => MotivoPulo::AdminNegado,
+                        FalhaAdmin::Incerto => MotivoPulo::ResultadoIncerto,
+                    };
+                    ac.pular(motivo, arquivos_u, bytes_u);
                     sem_apagado = true;
                 }
             }

@@ -14,7 +14,7 @@
 
 ; 1 quando a pessoa pediu para apagar os dados (caixa marcada ou /DELETEAPPDATA).
 Var ApagarDadosPedido
-; 1 quando foi pedido e o app não abriu ou não terminou no prazo.
+; 1 quando foi pedido e o app não abriu, não terminou no prazo ou não apagou.
 Var DadosPodemTerFicado
 
 ; Antes de apagar os arquivos: o app tira o aviso semanal (tarefa do Agendador
@@ -45,6 +45,19 @@ Var DadosPodemTerFicado
       StrCpy $2 0
       ${DoWhile} $2 < 60
         Sleep 500
+        ; O app avisa que os dados ficaram segurando este mutex. Acesso negado
+        ; (5) também quer dizer que ele existe.
+        System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\organizador-dados-ficaram") p .r4 ?e'
+        Pop $5
+        ${If} $4 <> 0
+        ${OrIf} $5 = 5
+          ${If} $ApagarDadosPedido = 1
+            StrCpy $DadosPodemTerFicado 1
+          ${EndIf}
+          ${If} $4 <> 0
+            System::Call 'kernel32::CloseHandle(p r4)'
+          ${EndIf}
+        ${EndIf}
         nsis_tauri_utils::FindProcess "organizador.exe"
         Pop $1
         ${If} $1 <> 0

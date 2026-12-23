@@ -103,27 +103,30 @@ fn rodar_com_prazo(
     }
 }
 
+/// O processo está com administrador? `None` quando o Windows não informa.
+pub fn elevacao() -> Option<bool> {
+    // SAFETY: o token é aberto, lido e fechado aqui mesmo.
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+        let mut info = TOKEN_ELEVATION::default();
+        let mut devolvido = 0u32;
+        let ok = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some(std::ptr::addr_of_mut!(info).cast()),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut devolvido,
+        )
+        .is_ok();
+        let _ = CloseHandle(token);
+        ok.then_some(info.TokenIsElevated != 0)
+    }
+}
+
 impl Ambiente for AmbienteReal {
     fn elevado(&self) -> bool {
-        // SAFETY: o token é aberto, lido e fechado aqui mesmo.
-        unsafe {
-            let mut token = HANDLE::default();
-            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
-                return false;
-            }
-            let mut info = TOKEN_ELEVATION::default();
-            let mut devolvido = 0u32;
-            let ok = GetTokenInformation(
-                token,
-                TokenElevation,
-                Some(std::ptr::addr_of_mut!(info).cast()),
-                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
-                &mut devolvido,
-            )
-            .is_ok();
-            let _ = CloseHandle(token);
-            ok && info.TokenIsElevated != 0
-        }
+        elevacao() == Some(true)
     }
 
     fn bases(&self) -> Bases {
