@@ -4,6 +4,7 @@ name: Instalador - casos
 on:
   push:
     branches: [claude/qa-instalador]
+    paths-ignore: ['.github/workflows/instalador-atualizacao.yml', 'scripts/qa/atualizacao.ps1']
   workflow_dispatch:
 
 permissions:
