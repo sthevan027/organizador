@@ -146,7 +146,8 @@ switch ($Passo) {
   }
   'redirecionar' {
     foreach ($r in $redirecionadas) {
-      if (Test-Path $r.Link) { Erro "a pasta ja existia: $($r.Link)"; continue }
+      # As pastas que o ciclo anterior deixou (com administrador o app nao apaga).
+      if (Test-Path $r.Link) { Remove-Item -Recurse -Force $r.Link }
       New-Item -ItemType Directory -Force (Join-Path $r.Destino 'sub') | Out-Null
       foreach ($f in $guardados) { Set-Content (Join-Path $r.Destino $f) '{}' }
       New-Item -ItemType Junction -Path $r.Link -Target $r.Destino | Out-Null
