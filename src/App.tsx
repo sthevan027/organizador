@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { comoErroContrato, type Motor } from "./comandos";
 import type { PreviaLimpeza } from "./contrato";
+import { paginaDoHistorico, temMaisPaginas, ultimaLimpeza } from "./historico";
 import { Controle, SEM_NAV } from "./controle";
 import {
   ehEstadoAvisoSemanal,
-  ehPaginaHistorico,
   type CodigoErro,
   type ConfigAvisoSemanal,
   type EstadoAvisoSemanal,
@@ -84,12 +84,10 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     if (tela.t !== "inicio") return;
     let vivo = true;
     setLeituraFalhou(false);
-    motor
-      .historico({ pagina: 0, por_pagina: 1 })
-      .then((pg) => {
+    ultimaLimpeza(motor)
+      .then((l) => {
         if (!vivo) return;
-        if (!ehPaginaHistorico(pg)) throw INVALIDA;
-        setUltima(pg.limpezas[0] ?? null);
+        setUltima(l);
       })
       .catch(() => {
         if (!vivo) return;
@@ -110,8 +108,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     setHist({ limpezas: null, pagina: 0, totalPaginas: 0, carregandoMais: false, erro: null });
     controle.irHistorico();
     try {
-      const pg = await motor.historico({ pagina: 0, por_pagina: null });
-      if (!ehPaginaHistorico(pg)) throw INVALIDA;
+      const pg = await paginaDoHistorico(motor, 1);
       if (meu !== pedidoHist.current) return;
       setHist({
         limpezas: pg.limpezas,
@@ -130,8 +127,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     const meu = pedidoHist.current;
     setHist((h) => ({ ...h, carregandoMais: true, erro: null }));
     try {
-      const pg = await motor.historico({ pagina: hist.pagina + 1, por_pagina: null });
-      if (!ehPaginaHistorico(pg)) throw INVALIDA;
+      const pg = await paginaDoHistorico(motor, hist.pagina + 1);
       if (meu !== pedidoHist.current) return;
       setHist((h) => ({
         limpezas: [...(h.limpezas ?? []), ...pg.limpezas],
@@ -326,7 +322,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
       corpo = (
         <Historico
           limpezas={hist.limpezas}
-          temMais={hist.limpezas !== null && hist.pagina + 1 < hist.totalPaginas}
+          temMais={hist.limpezas !== null && temMaisPaginas(hist.pagina, hist.totalPaginas)}
           carregandoMais={hist.carregandoMais}
           erro={hist.erro}
           onCarregarMais={() => void carregarMais()}
