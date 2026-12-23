@@ -21,6 +21,8 @@ pub struct Medida {
     pub estimado: bool,
     /// Data mais nova (alteração ou criação) entre os arquivos contados.
     pub ultimo: Option<SystemTime>,
+    /// Há uma entrada `.git` (pasta ou arquivo) em algum nível.
+    pub tem_git: bool,
 }
 
 impl Medida {
@@ -28,6 +30,7 @@ impl Medida {
         self.bytes = self.bytes.saturating_add(outra.bytes);
         self.arquivos = self.arquivos.saturating_add(outra.arquivos);
         self.estimado |= outra.estimado;
+        self.tem_git |= outra.tem_git;
         self.ultimo = self.ultimo.max(outra.ultimo);
     }
 }
@@ -229,6 +232,7 @@ pub fn varrer(
                 medida.estimado = true;
                 continue;
             };
+            medida.tem_git |= entrada.file_name().eq_ignore_ascii_case(".git");
             let Ok(meta) = entrada.metadata() else {
                 medida.estimado = true;
                 continue;

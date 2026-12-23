@@ -1,11 +1,11 @@
 //! O lado do app: pede ao ajudante uma ação da lista, por código.
 //!
-//! O app nunca manda caminho, só o código. Se o Windows negar a permissão (ou
-//! qualquer coisa falhar), a resposta é `Negado`: o app segue funcionando e os
-//! itens que não pedem administrador não mudam.
+//! O app nunca manda caminho, só o código. Se a ação não começar, a resposta é
+//! `Negado`; se começar e não der para saber o resultado, é `Incerto`. Nos dois
+//! casos o app segue funcionando e os itens sem administrador não mudam.
 
 use super::{caminho_do_ajudante, Acao, Saida};
-use crate::analise::limpeza::{dentro, partes, Admin, Negado};
+use crate::analise::limpeza::{dentro, partes, Admin, FalhaAdmin};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -16,6 +16,8 @@ pub enum Lancamento {
     Negado,
     /// O Windows não conseguiu abrir o ajudante.
     Falhou,
+    /// O ajudante foi aberto, mas não há resposta dele.
+    SemResposta,
 }
 
 /// Abre o ajudante com administrador e devolve o código de saída dele.
@@ -71,15 +73,22 @@ impl Admin for AdminDoAjudante {
         self.ajudante_confiavel().is_some()
     }
 
-    fn executar(&self, codigo: &str) -> Result<u64, Negado> {
+    fn executar(&self, codigo: &str) -> Result<u64, FalhaAdmin> {
         // Só a lista fixa; qualquer outra coisa nem chega a abrir o ajudante.
-        let acao = Acao::do_codigo(codigo).ok_or(Negado)?;
-        let programa = self.ajudante_confiavel().ok_or(Negado)?;
+        let acao = Acao::do_codigo(codigo).ok_or(FalhaAdmin::Negado)?;
+        let programa = self.ajudante_confiavel().ok_or(FalhaAdmin::Negado)?;
         let saida = self
             .lancador
             .rodar_elevado(&programa, acao.codigo())
             .map(Saida::do_codigo)
-            .map_err(|_| Negado)?;
-        saida.bytes().ok_or(Negado)
+            .map_err(|e| match e {
+                Lancamento::Negado | Lancamento::Falhou => FalhaAdmin::Negado,
+                Lancamento::SemResposta => FalhaAdmin::Incerto,
+            })?;
+        match saida {
+            // Recusou antes de fazer qualquer coisa.
+            Saida::ForaDaLista | Saida::SemAdmin => Err(FalhaAdmin::Negado),
+            s => s.bytes().ok_or(FalhaAdmin::Incerto),
+        }
     }
 }

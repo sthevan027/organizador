@@ -34,13 +34,20 @@ de `.github/workflows/app.yml`, com `scripts/testar-instalador.ps1`, que se recu
 do GitHub Actions). O CI também guarda o instalador como artefato (`organizador-instalador-teste`);
 nada é publicado.
 
-Ganchos do desinstalador em `src-tauri/windows/hooks.nsh`: antes de apagar os arquivos chama
-`organizador.exe --remover-aviso` (tira a tarefa "Organizador - Aviso semanal" e as chaves do
-usuário); com "apagar dados do aplicativo" marcado, apaga também `%LOCALAPPDATA%\Organizador`
-(histórico e `aviso.json`), pois o Tauri só apaga as pastas com o identificador do app.
-O aviso é do usuário atual (HKCU e o Agendador): se outro administrador rodar o desinstalador,
-a tarefa do usuário original fica (inofensiva); remova com
-`schtasks /Delete /TN "Organizador - Aviso semanal" /F` como esse usuário.
+Ganchos em `src-tauri/windows/hooks.nsh`:
+
+- instalar: só aceita pasta dentro de Program Files (vale também para `/D=`);
+- antes de apagar os arquivos: fecha o app (macro `CheckIfAppIsRunning` do Tauri) e roda
+  `organizador.exe --remover-aviso` como usuário comum (tira a tarefa "Organizador - Aviso semanal"
+  e as chaves do usuário). Se não houver área de trabalho aberta, a tarefa e as chaves saem pelas
+  ferramentas do Windows e o `aviso.json` fica como estava;
+- com "apagar dados do aplicativo" marcado: a mesma chamada leva `--apagar-dados`
+  (`src/apagar_dados.rs`: `%LOCALAPPDATA%\Organizador` só com os arquivos que o app cria, e as duas
+  pastas `com.sthevandev.organizador`; pasta que é atalho ou junção fica como está). O gancho zera
+  `$DeleteAppDataCheckboxState`, para o modelo do Tauri não apagar nada nas pastas do usuário, e
+  repete depois só a limpeza das chaves do instalador. Sem área de trabalho aberta, os dados ficam.
+  Ao atualizar a versão do `tauri-cli`, confira se o `installer.nsi` ainda lê essa variável só
+  depois do gancho.
 
 A pasta `src-tauri/target` fica grande (vários GB). Apague com
 `cargo clean --manifest-path src-tauri/Cargo.toml` quando não precisar.

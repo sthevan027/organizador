@@ -38,16 +38,20 @@ const VALIDADE_PROGRAMAS: Duration = Duration::from_secs(3);
 // Ajudante com administrador (Tarefa 8). Aqui só o contrato.
 // ---------------------------------------------------------------------------
 
-/// O Windows negou o administrador, ou a limpeza com ele falhou.
-#[derive(Debug, Clone, Copy)]
-pub struct Negado;
+/// Por que a ação com administrador não deu certo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FalhaAdmin {
+    /// A ação não começou: nada mudou.
+    Negado,
+    /// A ação começou e falhou ou demorou demais: não dá para confirmar.
+    Incerto,
+}
 
 pub trait Admin: Send + Sync {
     /// O ajudante com administrador existe e pode ser chamado?
     fn disponivel(&self) -> bool;
-    /// Limpa o item (por código) e devolve os bytes liberados. `Err` = o
-    /// Windows negou o administrador ou a limpeza falhou.
-    fn executar(&self, codigo: &str) -> Result<u64, Negado>;
+    /// Limpa o item (por código) e devolve os bytes liberados.
+    fn executar(&self, codigo: &str) -> Result<u64, FalhaAdmin>;
 }
 
 /// Ainda não existe: itens que pedem administrador são recusados.
@@ -57,8 +61,8 @@ impl Admin for AdminIndisponivel {
     fn disponivel(&self) -> bool {
         false
     }
-    fn executar(&self, _codigo: &str) -> Result<u64, Negado> {
-        Err(Negado)
+    fn executar(&self, _codigo: &str) -> Result<u64, FalhaAdmin> {
+        Err(FalhaAdmin::Negado)
     }
 }
 
@@ -319,8 +323,8 @@ impl<'a> Conferidor<'a> {
     }
 
     /// Pasta de compilação ou `node_modules`: arquivo do projeto ao lado, o
-    /// Git ignora e nenhum arquivo dela está versionado. Sem resposta do Git,
-    /// não se apaga.
+    /// Git ignora, nenhum arquivo dela está versionado e não há `.git` dentro.
+    /// Sem resposta do Git, ou sem ler a pasta toda, não se apaga.
     fn conferir_projeto(&mut self, alvo: &Alvo) -> Veredito {
         let nao = Veredito::Pula(MotivoPulo::NaoEhDeProjeto);
         let (Some(projeto), Some(pasta)) = (alvo.projeto.as_ref(), alvo.caminhos.first()) else {
@@ -355,13 +359,19 @@ impl<'a> Conferidor<'a> {
         if alvo.tipo == TipoAlvo::NodeModules {
             let mut ctx = Contexto::novo(self.cancelar, self.agora);
             let (mut visitados, mut mais_novo) = (0, None);
-            return match projeto_parado(projeto, &mut ctx, 0, &mut visitados, &mut mais_novo) {
-                Ok(true) => Veredito::Segue,
-                Ok(false) => Veredito::Pula(MotivoPulo::Recente),
-                Err(_) => Veredito::Pula(MotivoPulo::Cancelado),
-            };
+            match projeto_parado(projeto, &mut ctx, 0, &mut visitados, &mut mais_novo) {
+                Ok(true) => {}
+                Ok(false) => return Veredito::Pula(MotivoPulo::Recente),
+                Err(_) => return Veredito::Pula(MotivoPulo::Cancelado),
+            }
         }
-        Veredito::Segue
+        // A pasta inteira é olhada antes de apagar o primeiro arquivo.
+        let mut ctx = Contexto::novo(self.cancelar, self.agora);
+        match varrer(pasta, None, &mut ctx) {
+            Ok(Varrido::Medido(m)) if !m.tem_git && !m.estimado => Veredito::Segue,
+            Ok(_) => nao,
+            Err(_) => Veredito::Pula(MotivoPulo::Cancelado),
+        }
     }
 }
 
@@ -896,7 +906,7 @@ pub fn rodar(
                     ac.bytes = bytes;
                     ac.apagados = 1;
                 }
-                Err(Negado) => {
+                Err(_) => {
                     ac.pular(MotivoPulo::AdminNegado, arquivos_u, bytes_u);
                     sem_apagado = true;
                 }

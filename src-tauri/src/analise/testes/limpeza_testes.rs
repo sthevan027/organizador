@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::analise::historico::Armazenamento;
-use crate::analise::limpeza::{Acum, Admin, AdminIndisponivel, Apagador, Limites, Negado};
+use crate::analise::limpeza::{Acum, Admin, AdminIndisponivel, Apagador, FalhaAdmin, Limites};
 use crate::analise::lixeira::LixeiraDeTeste;
 use crate::contrato::{
     total_selecionado, Confirmacao, ItemApagado, LocalHistorico, PedidoHistorico, PedidoLimpeza,
@@ -45,7 +45,7 @@ impl ColetorL {
 /// Ajudante com administrador de mentira.
 struct AdminDeTeste {
     disponivel: bool,
-    resposta: Result<u64, Negado>,
+    resposta: Result<u64, FalhaAdmin>,
     chamadas: Mutex<Vec<String>>,
 }
 
@@ -54,7 +54,7 @@ impl Admin for AdminDeTeste {
         self.disponivel
     }
 
-    fn executar(&self, codigo: &str) -> Result<u64, Negado> {
+    fn executar(&self, codigo: &str) -> Result<u64, FalhaAdmin> {
         self.chamadas.lock().unwrap().push(codigo.to_string());
         self.resposta
     }
@@ -508,7 +508,7 @@ fn caso7_item_de_admin_sem_ajudante_e_recusado_e_com_uac_negado_e_pulado() {
     // Com ajudante, mas o Windows nega o administrador (UAC recusado).
     let admin = Arc::new(AdminDeTeste {
         disponivel: true,
-        resposta: Err(Negado),
+        resposta: Err(FalhaAdmin::Negado),
         chamadas: Mutex::new(Vec::new()),
     });
     let amb = Amb::completo(tudo(), Falso::novo(), admin.clone(), relogio_futuro);
@@ -538,7 +538,7 @@ impl Admin for AdminQueCancela {
         true
     }
 
-    fn executar(&self, codigo: &str) -> Result<u64, Negado> {
+    fn executar(&self, codigo: &str) -> Result<u64, FalhaAdmin> {
         self.chamadas.lock().unwrap().push(codigo.to_string());
         let limite = Instant::now() + Duration::from_secs(10);
         let id = loop {
@@ -637,7 +637,7 @@ fn caso7_religar_hibernacao_so_pede_o_codigo_da_lista_e_negado_vira_admin_negado
     // Permissão negada: admin_negado, e dá para tentar de novo.
     let admin = Arc::new(AdminDeTeste {
         disponivel: true,
-        resposta: Err(Negado),
+        resposta: Err(FalhaAdmin::Negado),
         chamadas: Mutex::new(Vec::new()),
     });
     let amb = Amb::completo(
@@ -651,13 +651,22 @@ fn caso7_religar_hibernacao_so_pede_o_codigo_da_lista_e_negado_vira_admin_negado
         assert_eq!(e.codigo, CodigoErro::AdminNegado);
     }
     assert_eq!(admin.chamadas.lock().unwrap().len(), 2);
+    // Começou e não dá para confirmar: resultado_incerto.
+    let admin = Arc::new(AdminDeTeste {
+        disponivel: true,
+        resposta: Err(FalhaAdmin::Incerto),
+        chamadas: Mutex::new(Vec::new()),
+    });
+    let amb = Amb::completo(arvore_completa(), Falso::novo(), admin, relogio_futuro);
+    let e = amb.motor.religar_hibernacao().unwrap_err();
+    assert_eq!(e.codigo, CodigoErro::ResultadoIncerto);
 }
 
 /// Dublê do ajudante que, durante o religar, tenta começar outras operações.
 struct AdminReentrante {
     motor: Mutex<Option<Motor>>,
     pedido: Mutex<Option<PedidoLimpeza>>,
-    resposta: Result<u64, Negado>,
+    resposta: Result<u64, FalhaAdmin>,
     vistos: Mutex<Vec<CodigoErro>>,
 }
 
@@ -666,7 +675,7 @@ impl Admin for AdminReentrante {
         true
     }
 
-    fn executar(&self, _codigo: &str) -> Result<u64, Negado> {
+    fn executar(&self, _codigo: &str) -> Result<u64, FalhaAdmin> {
         let motor = self.motor.lock().unwrap().clone().unwrap();
         let mut v = self.vistos.lock().unwrap();
         // Um segundo religar e uma análise nova, no meio do primeiro.
@@ -687,7 +696,7 @@ impl Admin for AdminReentrante {
 
 #[test]
 fn caso7_religar_hibernacao_reserva_a_vaga_e_solta_no_fim_mesmo_com_erro() {
-    for resposta in [Ok(0), Err(Negado)] {
+    for resposta in [Ok(0), Err(FalhaAdmin::Negado)] {
         let admin = Arc::new(AdminReentrante {
             motor: Mutex::new(None),
             pedido: Mutex::new(None),
@@ -1238,10 +1247,7 @@ fn caso12_compilacao_com_projeto_e_git_ignorando_e_apagada() {
 
 #[test]
 fn caso12_arquivo_versionado_dentro_da_pasta_com_git_de_verdade() {
-    if !git_disponivel() {
-        eprintln!("git não encontrado; teste pulado");
-        return;
-    }
+    precisa_de_git!();
     let amb = Amb::novo(Arvore::nova(), Falso::com_git(Git::Real));
     amb.arv.arquivo("usuario/Documents/pg_um/Cargo.toml", 30);
     amb.arv.arquivo("usuario/Documents/pg_um/.gitignore", 8);
@@ -1292,6 +1298,91 @@ fn caso12_node_modules_de_projeto_mexido_depois_da_analise_fica() {
     assert!(pulado(&r, &codigo, MotivoPulo::Recente));
     assert!(existe(&modulo));
     assert_eq!(r.bytes_liberados, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Caso 12: quais pastas de projeto entram na lista
+// ---------------------------------------------------------------------------
+
+/// Um projeto Rust em `pc` e um JavaScript parado em `js`, mais `extras`.
+fn amb_selecao(extras: &[&str]) -> (Amb, Analise) {
+    let amb = Amb::novo(
+        Arvore::nova(),
+        Falso::com_git(Git::Lista(vec!["target".into(), "node_modules".into()])),
+    );
+    for f in [
+        "pc/Cargo.toml",
+        "pc/target/x.bin",
+        "js/package.json",
+        "js/node_modules/m/i.js",
+    ]
+    .iter()
+    .chain(extras)
+    {
+        amb.arv.arquivo(&format!("usuario/Documents/{f}"), 100);
+    }
+    let a = amb.analisar();
+    (amb, a)
+}
+
+fn na_lista(a: &Analise, item: &str, projeto: &str) -> bool {
+    achar(&a.itens, item).is_some_and(|i| i.sub_itens.iter().any(|s| s.nome.contains(projeto)))
+}
+
+#[test]
+fn caso12_selecao_git_pasta_na_raiz() {
+    let (_amb, a) = amb_selecao(&["pc/target/.git/HEAD", "js/node_modules/.git/HEAD"]);
+    assert!(!na_lista(&a, "pastas_compilacao", "pc"));
+    assert!(!na_lista(&a, "node_modules_parados", "js"));
+}
+
+#[test]
+fn caso12_selecao_git_pasta_em_pacote() {
+    let (_amb, a) = amb_selecao(&["js/node_modules/@e/p/.git/HEAD"]);
+    assert!(!na_lista(&a, "node_modules_parados", "js"));
+    assert!(na_lista(&a, "pastas_compilacao", "pc"));
+}
+
+#[test]
+fn caso12_selecao_git_arquivo() {
+    let (_amb, a) = amb_selecao(&["pc/target/a/b/.GIT", "js/node_modules/m/.git"]);
+    assert!(!na_lista(&a, "pastas_compilacao", "pc"));
+    assert!(!na_lista(&a, "node_modules_parados", "js"));
+}
+
+#[test]
+fn caso12_selecao_conferida_de_novo_na_limpeza() {
+    for extra in [
+        ["pc/target/z/.git/HEAD", "js/node_modules/m/z/.git/HEAD"],
+        ["pc/target/z/.git", "js/node_modules/m/.Git"],
+    ] {
+        let (amb, a) = amb_selecao(&[]);
+        let pc = sub(&a, "pastas_compilacao", "pc");
+        let js = sub(&a, "node_modules_parados", "js");
+        // Entra depois da análise.
+        for f in extra {
+            amb.arv.arquivo(&format!("usuario/Documents/{f}"), 10);
+        }
+        let docs = amb.arv.caminho("usuario/Documents");
+        let antes = hash_arvore(&docs);
+        let r = amb.limpar(&a, &[&pc, &js]);
+        assert!(pulado(&r, &pc, MotivoPulo::NaoEhDeProjeto));
+        assert!(pulado(&r, &js, MotivoPulo::NaoEhDeProjeto));
+        assert_eq!(hash_arvore(&docs), antes);
+        assert_eq!(r.bytes_liberados, 0);
+    }
+}
+
+#[test]
+fn caso12_selecao_pastas_comuns() {
+    let (amb, a) = amb_selecao(&["js/node_modules/m/.gitignore", "pc/target/.github/x"]);
+    let pc = sub(&a, "pastas_compilacao", "pc");
+    let js = sub(&a, "node_modules_parados", "js");
+    amb.limpar(&a, &[&pc, &js]);
+    assert!(!existe(&amb.arv.caminho("usuario/Documents/pc/target")));
+    assert!(!existe(
+        &amb.arv.caminho("usuario/Documents/js/node_modules")
+    ));
 }
 
 // ---------------------------------------------------------------------------
