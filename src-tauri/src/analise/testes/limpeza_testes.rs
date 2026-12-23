@@ -112,16 +112,21 @@ impl Amb {
         a
     }
 
+    /// Pedido com uma prévia registrada para exatamente estes itens.
+    fn confirmado(&self, a: &Analise, codigos: &[&str]) -> PedidoLimpeza {
+        let mut p = pedido(a, codigos);
+        self.motor.previa_de_teste(&mut p);
+        p
+    }
+
     fn comecar(
         &self,
         a: &Analise,
         codigos: &[&str],
     ) -> (Result<IdOperacao, ErroContrato>, Arc<ColetorL>) {
+        let p = self.confirmado(a, codigos);
         let c = Arc::new(ColetorL::default());
-        let r = self
-            .motor
-            .limpar(&pedido(a, codigos), c.clone())
-            .map(|r| r.limpeza_id);
+        let r = self.motor.limpar(&p, c.clone()).map(|r| r.limpeza_id);
         (r, c)
     }
 
@@ -162,6 +167,7 @@ fn pedido(a: &Analise, codigos: &[&str]) -> PedidoLimpeza {
         .collect();
     PedidoLimpeza {
         analise_id: a.analise_id.clone(),
+        previa_id: Default::default(),
         confirmacao: Confirmacao {
             confirmado: true,
             bytes_exibidos: total_selecionado(a, &cs),
@@ -579,7 +585,7 @@ fn caso9_cancelar_durante_o_passo_com_admin_termina_o_passo_e_nao_comeca_o_proxi
     let id = amb
         .motor
         .limpar(
-            &pedido(
+            &amb.confirmado(
                 &a,
                 &["temporarios_windows", "cache_chrome", "temporarios_usuario"],
             ),
@@ -702,7 +708,7 @@ fn caso7_religar_hibernacao_reserva_a_vaga_e_solta_no_fim_mesmo_com_erro() {
         );
         *admin.motor.lock().unwrap() = Some(amb.motor.clone());
         let a = amb.analisar();
-        *admin.pedido.lock().unwrap() = Some(pedido(&a, &["temporarios_usuario"]));
+        *admin.pedido.lock().unwrap() = Some(amb.confirmado(&a, &["temporarios_usuario"]));
         let r = amb.motor.religar_hibernacao();
         assert_eq!(r.is_ok(), resposta.is_ok());
         assert_eq!(
@@ -924,10 +930,9 @@ fn real_lixeira_item_maior_que_a_lixeira_do_volume_nao_e_enviado() {
     c.esperar_final();
     let grande_cod = sub(&a, "downloads_antigos", "grande_demais");
     let cl = Arc::new(ColetorL::default());
-    let lid = motor
-        .limpar(&pedido(&a, &[&grande_cod]), cl.clone())
-        .unwrap()
-        .limpeza_id;
+    let mut confirmado = pedido(&a, &[&grande_cod]);
+    motor.previa_de_teste(&mut confirmado);
+    let lid = motor.limpar(&confirmado, cl.clone()).unwrap().limpeza_id;
     cl.esperar_final();
     let r = motor.resultado_limpeza(&lid).unwrap();
 
@@ -1068,7 +1073,7 @@ fn caso9_cancelar_no_meio_para_e_devolve_o_que_foi_feito() {
     let id = amb
         .motor
         .limpar(
-            &pedido(&a, &["temporarios_usuario", "cache_chrome"]),
+            &amb.confirmado(&a, &["temporarios_usuario", "cache_chrome"]),
             c.clone(),
         )
         .unwrap()
@@ -2124,4 +2129,62 @@ fn pasta_nao_e_trocada_no_meio_da_limpeza() {
     assert!(!trocou.get());
     assert_eq!(ac.apagados, 1);
     assert!(!existe(&grupo));
+}
+
+#[test]
+fn so_limpa_o_que_a_ultima_previa_mostrou() {
+    let dentro = Arvore::nova();
+    dentro.arquivo("usuario/AppData/Local/Temp/a.tmp", 100);
+    dentro.arquivo("usuario/AppData/Local/npm-cache/_cacache/b", 50);
+    let amb = Amb::novo(dentro, Falso::novo());
+    let a = amb.analisar();
+    let outra = amb.analisar();
+    let previa = |analise: &Analise, codigos: &[&str]| {
+        let codigos = codigos.iter().map(|c| CodigoItem((*c).into())).collect();
+        amb.motor
+            .previa_limpeza(&PedidoPrevia {
+                analise_id: analise.analise_id.clone(),
+                codigos,
+            })
+            .unwrap()
+    };
+    let recusa = |p: &PedidoLimpeza| {
+        let r = amb.motor.limpar(p, Arc::new(ColetorL::default()));
+        assert_eq!(r.unwrap_err().codigo, CodigoErro::PreviaInvalida, "{p:?}");
+        assert!(existe(&amb.arv.caminho("usuario/AppData/Local/Temp/a.tmp")));
+    };
+    let dois = ["temporarios_usuario", "cache_npm"];
+
+    // Sem prévia, e com código inventado.
+    let mut p = pedido(&a, &dois);
+    recusa(&p);
+    p.previa_id = IdOperacao("inventado".into());
+    recusa(&p);
+    // De outra análise.
+    p.previa_id = previa(&outra, &dois).previa_id;
+    recusa(&p);
+    // Uma prévia nova invalida a anterior.
+    let velha = previa(&a, &dois);
+    let nova = previa(&a, &dois);
+    assert_ne!(velha.previa_id, nova.previa_id);
+    p.previa_id = velha.previa_id;
+    recusa(&p);
+    // Itens que não são os da prévia: menos, repetidos.
+    for codigos in [
+        &["temporarios_usuario"][..],
+        &["temporarios_usuario", "cache_npm", "cache_npm"][..],
+    ] {
+        let mut errado = pedido(&a, codigos);
+        errado.previa_id = nova.previa_id.clone();
+        recusa(&errado);
+    }
+    // Nada disso gastou a análise nem a prévia; a ordem dos códigos não importa.
+    let mut certo = pedido(&a, &["cache_npm", "temporarios_usuario"]);
+    certo.previa_id = nova.previa_id;
+    let c = Arc::new(ColetorL::default());
+    amb.motor.limpar(&certo, c.clone()).unwrap();
+    c.esperar_final();
+    // Vale uma vez.
+    let r = amb.motor.limpar(&certo, Arc::new(ColetorL::default()));
+    assert_eq!(r.unwrap_err().codigo, CodigoErro::AnaliseJaUsada);
 }

@@ -39,7 +39,7 @@ pub const EVENTO_PROGRESSO_LIMPEZA: &str = "limpeza:progresso";
 
 /// Identificador de uma análise, de uma limpeza ou de qualquer operação.
 /// Texto opaco para a tela (o motor usa UUID v4).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct IdOperacao(pub String);
 
@@ -429,6 +429,9 @@ pub struct Confirmacao {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PedidoLimpeza {
     pub analise_id: IdOperacao,
+    /// [`PreviaLimpeza::previa_id`] da tela que a pessoa confirmou. Vale uma vez.
+    #[serde(default)]
+    pub previa_id: IdOperacao,
     pub codigos: Vec<CodigoItem>,
     pub confirmacao: Confirmacao,
 }
@@ -459,6 +462,8 @@ pub struct ItemPrevia {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreviaLimpeza {
     pub analise_id: IdOperacao,
+    /// Novo a cada chamada. Vai em [`PedidoLimpeza::previa_id`].
+    pub previa_id: IdOperacao,
     /// Soma só do que NÃO será pulado. É o valor de `confirmacao.bytes_exibidos`.
     /// A tela manda em `limpar` só os códigos sem `sera_pulado`.
     pub bytes_total: u64,
@@ -749,6 +754,8 @@ pub enum CodigoErro {
     AnaliseEmAndamento,
     /// Cada análise serve para uma única limpeza.
     AnaliseJaUsada,
+    /// `previa_id` que não é o da última prévia desta análise, ou itens diferentes dos dela.
+    PreviaInvalida,
     OperacaoNaoEncontrada,
     /// A operação foi cancelada e não deixou resultado para esse pedido.
     OperacaoCancelada,
@@ -971,6 +978,7 @@ mod testes {
     fn pedido(codigos: &[&str], bytes: u64) -> PedidoLimpeza {
         PedidoLimpeza {
             analise_id: analise().analise_id,
+            previa_id: IdOperacao::default(),
             codigos: codigos.iter().map(|c| cod(c)).collect(),
             confirmacao: Confirmacao {
                 confirmado: true,

@@ -227,6 +227,8 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
   let contador = 0;
   const analises = new Map<IdOperacao, Analise>();
   const usadas = new Set<IdOperacao>();
+  /** A última prévia de cada análise: a única que `limpar` aceita. */
+  const previas = new Map<IdOperacao, PreviaLimpeza>();
   const resultados = new Map<IdOperacao, ResultadoLimpeza>();
   const historicoLista: ResumoLimpeza[] = historicoInicial();
   let atual: OperacaoAtual | null = null;
@@ -339,6 +341,7 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
     const definitivo = soma(false, "definitivo");
     return {
       analise_id: pedido.analise_id,
+      previa_id: novoId("previa"),
       bytes_total: lixeira + definitivo,
       bytes_para_lixeira: lixeira,
       bytes_definitivos: definitivo,
@@ -487,13 +490,21 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
       return u.item;
     },
     async previaLimpeza(pedido) {
-      return previa(pedido);
+      const p = previa(pedido);
+      previas.set(pedido.analise_id, p);
+      return p;
     },
     async limpar(pedido) {
       if (atual !== null) throw erro("ja_existe_operacao_em_andamento");
       if (!pedido.confirmacao.confirmado) throw erro("confirmacao_ausente");
       const p = previa({ analise_id: pedido.analise_id, codigos: pedido.codigos });
       if (pedido.confirmacao.bytes_exibidos !== p.bytes_total) throw erro("confirmacao_divergente");
+      const vista = previas.get(pedido.analise_id);
+      const liberados = vista?.itens.filter((i) => i.sera_pulado === null).map((i) => i.codigo) ?? [];
+      if (vista?.previa_id !== pedido.previa_id || [...liberados].sort().join() !== [...pedido.codigos].sort().join()) {
+        throw erro("previa_invalida");
+      }
+      previas.delete(pedido.analise_id);
       usadas.add(pedido.analise_id);
       const id = novoId("limpeza");
       atual = { operacao_id: id, tipo: "limpeza", estado: "em_andamento", analise_id: pedido.analise_id };

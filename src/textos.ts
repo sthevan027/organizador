@@ -77,6 +77,7 @@ export const TEXTO_ERRO: Record<CodigoErro, string> = {
   nenhum_item_selecionado: "Marque pelo menos um item.",
   confirmacao_ausente: RECUSADO,
   confirmacao_divergente: "O total mudou. Volte e confira a lista de novo.",
+  previa_invalida: "Essa confirmação não vale mais. Volte e confira a lista de novo.",
   item_desconhecido: RECUSADO,
   item_nao_limpavel: RECUSADO,
   item_tem_sub_itens: RECUSADO,

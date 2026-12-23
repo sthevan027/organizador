@@ -99,7 +99,8 @@ describe("motor de exemplo", () => {
     expect(ehPreviaLimpeza(previa)).toBe(true);
     const { limpeza_id } = await motor.limpar({
       analise_id: analise.analise_id,
-      codigos: marcados,
+      previa_id: previa.previa_id,
+      codigos: previa.itens.filter((i) => i.sera_pulado === null).map((i) => i.codigo),
       confirmacao: { confirmado: true, bytes_exibidos: previa.bytes_total },
     });
     let r;
@@ -113,6 +114,26 @@ describe("motor de exemplo", () => {
     expect(ehResultadoLimpeza(r)).toBe(true);
   });
 
+  it("só aceita os itens e o código da última prévia", async () => {
+    const { motor, analise } = await analisar();
+    const codigos = [...marcarGrupoSeguro(analise, new Set())];
+    const outro = analise.itens.flatMap((i) => unidadesMarcaveis(analise, i)).find((c) => !codigos.includes(c))!;
+    const deOutro = await motor.previaLimpeza({ analise_id: analise.analise_id, codigos: [outro] });
+    const antiga = await motor.previaLimpeza({ analise_id: analise.analise_id, codigos });
+    const nova = await motor.previaLimpeza({ analise_id: analise.analise_id, codigos });
+    const liberados = nova.itens.filter((i) => i.sera_pulado === null).map((i) => i.codigo);
+    const pedido = {
+      analise_id: analise.analise_id,
+      previa_id: nova.previa_id,
+      codigos: liberados,
+      confirmacao: { confirmado: true, bytes_exibidos: nova.bytes_total },
+    };
+    const recusa = { codigo: "previa_invalida" };
+    await expect(motor.limpar({ ...pedido, previa_id: antiga.previa_id })).rejects.toMatchObject(recusa);
+    const confirmacao = { confirmado: true, bytes_exibidos: deOutro.bytes_total };
+    await expect(motor.limpar({ ...pedido, codigos: [outro], confirmacao })).rejects.toMatchObject(recusa);
+    await expect(motor.limpar(pedido)).resolves.toBeTruthy();
+  });
   it("recusa limpar se o total mostrado não bate", async () => {
     const { motor, analise } = await analisar();
     const marcados = [...marcarGrupoSeguro(analise, new Set())];
@@ -120,7 +141,8 @@ describe("motor de exemplo", () => {
     await expect(
       motor.limpar({
         analise_id: analise.analise_id,
-        codigos: marcados,
+        previa_id: previa.previa_id,
+        codigos: previa.itens.filter((i) => i.sera_pulado === null).map((i) => i.codigo),
         confirmacao: { confirmado: true, bytes_exibidos: previa.bytes_total + 1 },
       }),
     ).rejects.toBeTruthy();

@@ -815,6 +815,7 @@ pub fn previa(entrada: &Entrada, dep: &Dependencias) -> PreviaLimpeza {
     }
     PreviaLimpeza {
         analise_id: entrada.analise.analise_id.clone(),
+        previa_id: IdOperacao::default(), // o motor preenche
         bytes_total: lixeira + definitivos,
         bytes_para_lixeira: lixeira,
         bytes_definitivos: definitivos,

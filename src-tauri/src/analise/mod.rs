@@ -150,6 +150,24 @@ struct Atual {
     ultimo_limpeza: Option<ProgressoLimpeza>,
 }
 
+/// O que a tela de confirmação mostrou, para `limpar` conferir.
+struct Previa {
+    id: IdOperacao,
+    /// Só os itens que não serão pulados, em ordem.
+    codigos: Vec<CodigoItem>,
+    bytes: u64,
+}
+
+impl Previa {
+    fn confere(&self, pedido: &PedidoLimpeza) -> bool {
+        let mut codigos = pedido.codigos.clone();
+        codigos.sort_by(|a, b| a.0.cmp(&b.0));
+        self.id == pedido.previa_id
+            && self.codigos == codigos
+            && self.bytes == pedido.confirmacao.bytes_exibidos
+    }
+}
+
 enum Registro {
     EmAndamento,
     Concluida {
@@ -160,6 +178,8 @@ enum Registro {
         corte: SystemTime,
         /// A análise já serviu a uma limpeza aceita: não serve a outra.
         usada: bool,
+        /// A última prévia pedida: só ela pode virar limpeza.
+        previa: Option<Previa>,
     },
     Cancelada,
     Falhou,
@@ -465,7 +485,46 @@ impl Motor {
             agora,
             codigos: pedido.codigos.clone(),
         };
-        Ok(limpeza::previa(&entrada, &self.dependencias()))
+        let mut previa = limpeza::previa(&entrada, &self.dependencias());
+        previa.previa_id = novo_id();
+        let mut codigos: Vec<CodigoItem> = previa
+            .itens
+            .iter()
+            .filter(|i| i.sera_pulado.is_none())
+            .map(|i| i.codigo.clone())
+            .collect();
+        codigos.sort_by(|a, b| a.0.cmp(&b.0));
+        self.guardar_previa(
+            &pedido.analise_id,
+            Previa {
+                id: previa.previa_id.clone(),
+                codigos,
+                bytes: previa.bytes_total,
+            },
+        );
+        Ok(previa)
+    }
+
+    fn guardar_previa(&self, analise_id: &IdOperacao, nova: Previa) {
+        let mut estado = travar(&self.interno.estado);
+        if let Some(Registro::Concluida { previa, .. }) = estado.registro_mut(analise_id) {
+            *previa = Some(nova);
+        }
+    }
+
+    /// Só para os testes da limpeza: registra uma prévia com exatamente os itens do
+    /// pedido (inclusive os que seriam pulados) e põe o código dela no pedido.
+    #[cfg(test)]
+    pub(crate) fn previa_de_teste(&self, pedido: &mut PedidoLimpeza) {
+        pedido.previa_id = novo_id();
+        let mut codigos = pedido.codigos.clone();
+        codigos.sort_by(|a, b| a.0.cmp(&b.0));
+        let nova = Previa {
+            id: pedido.previa_id.clone(),
+            codigos,
+            bytes: pedido.confirmacao.bytes_exibidos,
+        };
+        self.guardar_previa(&pedido.analise_id, nova);
     }
 
     /// Começa a limpeza em outra thread e volta na hora com o id.
@@ -479,22 +538,30 @@ impl Motor {
         let cancelar = Arc::new(AtomicBool::new(false));
         let (analise, verifs, corte) = {
             let mut estado = travar(&self.interno.estado);
-            let (analise, verifs, corte, usada) = match estado.registro(&pedido.analise_id) {
-                None => return Err(ErroContrato::novo(CodigoErro::AnaliseNaoEncontrada)),
-                Some(Registro::EmAndamento) => {
-                    return Err(ErroContrato::novo(CodigoErro::AnaliseEmAndamento))
-                }
-                Some(Registro::Cancelada) => {
-                    return Err(ErroContrato::novo(CodigoErro::OperacaoCancelada))
-                }
-                Some(Registro::Falhou) => return Err(ErroContrato::novo(CodigoErro::Interno)),
-                Some(Registro::Concluida {
-                    analise,
-                    verifs,
-                    corte,
-                    usada,
-                }) => (analise.clone(), verifs.clone(), *corte, *usada),
-            };
+            let (analise, verifs, corte, usada, previa_ok) =
+                match estado.registro(&pedido.analise_id) {
+                    None => return Err(ErroContrato::novo(CodigoErro::AnaliseNaoEncontrada)),
+                    Some(Registro::EmAndamento) => {
+                        return Err(ErroContrato::novo(CodigoErro::AnaliseEmAndamento))
+                    }
+                    Some(Registro::Cancelada) => {
+                        return Err(ErroContrato::novo(CodigoErro::OperacaoCancelada))
+                    }
+                    Some(Registro::Falhou) => return Err(ErroContrato::novo(CodigoErro::Interno)),
+                    Some(Registro::Concluida {
+                        analise,
+                        verifs,
+                        corte,
+                        usada,
+                        previa,
+                    }) => (
+                        analise.clone(),
+                        verifs.clone(),
+                        *corte,
+                        *usada,
+                        previa.as_ref().is_some_and(|p| p.confere(pedido)),
+                    ),
+                };
             validar_pedido_limpeza(&analise, pedido, DateTime::<Utc>::from(agora))?;
             // Item que pede administrador sem o ajudante: recusa tudo, antes de gastar a análise.
             if !self.interno.servicos.admin.disponivel() {
@@ -507,12 +574,17 @@ impl Motor {
             if usada {
                 return Err(ErroContrato::novo(CodigoErro::AnaliseJaUsada));
             }
+            if !previa_ok {
+                return Err(ErroContrato::novo(CodigoErro::PreviaInvalida));
+            }
             if estado.atual.is_some() || estado.religando {
                 return Err(ErroContrato::novo(CodigoErro::JaExisteOperacaoEmAndamento));
             }
-            if let Some(Registro::Concluida { usada, .. }) = estado.registro_mut(&pedido.analise_id)
+            if let Some(Registro::Concluida { usada, previa, .. }) =
+                estado.registro_mut(&pedido.analise_id)
             {
                 *usada = true;
+                *previa = None;
             }
             let total = u32::try_from(pedido.codigos.len()).unwrap_or(u32::MAX);
             let inicial = ProgressoLimpeza {
@@ -758,6 +830,7 @@ fn executar(interno: &Interno, id: &IdOperacao, cancelar: &AtomicBool, emissor: 
                     verifs: saida.verifs,
                     corte: SystemTime::now(),
                     usada: false,
+                    previa: None,
                 },
             )
         }

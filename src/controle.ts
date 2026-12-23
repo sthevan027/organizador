@@ -82,6 +82,7 @@ export function montarPedidoLimpeza(analiseId: IdOperacao, previa: PreviaLimpeza
   if (codigos.length === 0) return null;
   return {
     analise_id: analiseId,
+    previa_id: previa.previa_id,
     codigos,
     confirmacao: { confirmado: true, bytes_exibidos: previa.bytes_total },
   };
