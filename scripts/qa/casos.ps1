@@ -4,6 +4,11 @@ param(
   [string]$InstaladorNovo
 )
 . (Join-Path $PSScriptRoot 'comum.ps1')
+# A tarefa leva o SID da conta no nome; nas versoes antigas, o nome e fixo.
+function NomeDaTarefaDe([string]$nome) {
+  $com = "$($N.Tarefa) $((New-Object Security.Principal.NTAccount($nome)).Translate([Security.Principal.SecurityIdentifier]).Value)"
+  if (Get-ScheduledTask -TaskPath '\' -TaskName $com -ErrorAction SilentlyContinue) { $com } else { $N.Tarefa }
+}
 
 # Administrador com UAC ligado, cada um com a sua area de trabalho.
 function AdminPronto {
@@ -159,7 +164,7 @@ while ((Get-Date) -lt $limite) {
       AdminPronto
       $antes = Estado qaadmin
       $v1 = (Get-Item $N.Exe).VersionInfo.ProductVersion
-      $xml = Export-ScheduledTask -TaskName $N.Tarefa
+      $xml = Export-ScheduledTask -TaskName (NomeDaTarefaDe qaadmin)
       NaSessao qaadmin "`$p = Start-Process '$InstaladorNovo' -ArgumentList '/P','/UPDATE' -Verb RunAs -Wait -PassThru; `"saiu `$(`$p.ExitCode)`"" -Elevado | Out-Null
       $v2 = (Get-Item $N.Exe).VersionInfo.ProductVersion
       Conferir 'versao trocada' 'versao nova' ($v1 -ne $v2) "$v1 -> $v2"
@@ -167,7 +172,7 @@ while ((Get-Date) -lt $limite) {
       foreach ($passo in 'depois de atualizar', 'depois de abrir o app novo') {
         ConferirFicou $e
         Conferir "historico e configuracao $passo" 'iguais' ($e.Hashes['historico.json'] -eq $antes.Hashes['historico.json'] -and $e.Hashes['aviso.json'] -eq $antes.Hashes['aviso.json']) 'comparado por hash'
-        $mesmo = $e.Tarefa -ne '' -and (Export-ScheduledTask -TaskName $N.Tarefa) -eq $xml
+        $mesmo = $e.Tarefa -ne '' -and (Export-ScheduledTask -TaskName (NomeDaTarefaDe qaadmin)) -eq $xml
         Conferir "aviso semanal $passo" 'mesma tarefa e chaves' ($mesmo -and $e.Chaves -eq 2) "tarefa='$($e.Tarefa)' igual=$mesmo chaves=$($e.Chaves)"
         if ($passo -eq 'depois de atualizar') {
           NaSessao qaadmin '$p = Start-Process $N.Exe -PassThru; Start-Sleep 25; "aberto: $(-not $p.HasExited)"; Foto "atualizacao-app"; Stop-Process -Id $p.Id -Force' | Out-Null
@@ -226,7 +231,7 @@ while ((Get-Date) -lt $limite) {
         $e = Estado qaadmin
         $arq = (Get-ChildItem $N.Pasta -Recurse -File | Sort-Object FullName | ForEach-Object { "$($_.Name)=$((Get-FileHash $_.FullName).Hash)" }) -join ';'
         $dados = (PastasDe $U.qaadmin.Perfil).Values | ForEach-Object { Get-ChildItem $_ -File -Recurse -ErrorAction SilentlyContinue | Where-Object Name -in 'historico.json', 'aviso.json', 'arquivo.txt' | ForEach-Object { "$($_.Name)=$((Get-FileHash $_.FullName).Hash)" } }
-        [pscustomobject]@{ Arquivos = $arq; Dados = $dados -join ';'; Pastas = $e.Pastas.Count; Chaves = $e.Chaves; Tarefa = (Export-ScheduledTask -TaskName $N.Tarefa -ErrorAction SilentlyContinue) -join "`n" }
+        [pscustomobject]@{ Arquivos = $arq; Dados = $dados -join ';'; Pastas = $e.Pastas.Count; Chaves = $e.Chaves; Tarefa = (Export-ScheduledTask -TaskName (NomeDaTarefaDe qaadmin) -ErrorAction SilentlyContinue) -join "`n" }
       }
       Usar $fica; $antes = Retrato
       Usar $sai
