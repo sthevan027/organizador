@@ -109,8 +109,9 @@ function Esperar([scriptblock]$condicao, [string]$oque) {
 }
 
 function TarefaExiste {
-  # Por prefixo: o nome da tarefa pode levar o identificador da conta.
-  return [bool](Get-ScheduledTask -TaskPath '\' -TaskName "$tarefa*" -ErrorAction SilentlyContinue)
+  # O nome leva o SID da conta: uma tarefa por conta.
+  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  return [bool](Get-ScheduledTask -TaskPath '\' -TaskName "$tarefa $sid" -ErrorAction SilentlyContinue)
 }
 
 function Ensaiar {
