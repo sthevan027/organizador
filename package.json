@@ -1,7 +1,7 @@
 {
-  "name": "organizador",
+  "name": "varrebit",
   "private": true,
-  "version": "2.0.0-beta.1",
+  "version": "2.0.0",
   "description": "Limpeza profunda do Windows: analisa, mostra o que está parado e só apaga o que você aprovar (Tauri + React)",
   "license": "MIT",
   "repository": {

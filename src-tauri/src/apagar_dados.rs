@@ -16,9 +16,9 @@ use std::thread;
 use std::time::Duration;
 
 /// O mesmo `identifier` do `tauri.conf.json`: nome das pastas do navegador embutido.
-const IDENTIFICADOR: &str = "com.sthevandev.organizador";
+const IDENTIFICADOR: &str = "com.sthevandev.varrebit";
 
-/// Arquivos que o app cria na pasta "Organizador", além dos provisórios.
+/// Arquivos que o app cria na pasta "Varrebit", além dos provisórios.
 const CONHECIDOS: [&str; 3] = ["aviso.json", "historico.json", "historico.corrompido.json"];
 
 /// O navegador embutido pode levar uns segundos para soltar os arquivos.
@@ -29,7 +29,7 @@ pub const COM_ADMINISTRADOR: i32 = 3;
 
 /// Sinal que o desinstalador (`hooks.nsh`) procura: os dados ficaram. O
 /// `RunAsUser` não devolve o código de saída, e um mutex não grava nada em disco.
-const SINAL: &str = "Local\\organizador-dados-ficaram";
+const SINAL: &str = "Local\\varrebit-dados-ficaram";
 
 /// Na dúvida (o Windows não informou), vale como administrador.
 #[cfg(windows)]
@@ -99,7 +99,7 @@ pub fn apagar_dados(raizes: &Raizes) -> i32 {
     1
 }
 
-/// Na pasta "Organizador" saem só os arquivos do app; a pasta, só se esvaziar.
+/// Na pasta "Varrebit" saem só os arquivos do app; a pasta, só se esvaziar.
 /// `false` quando um arquivo do app pode ter ficado.
 fn apagar_conhecidos(pasta: &Path) -> bool {
     match fs::symlink_metadata(pasta) {
@@ -205,7 +205,7 @@ mod testes {
         }
         assert!(fora.join("fica.txt").exists());
 
-        // Sem nada de fora, a pasta "Organizador" também sai.
+        // Sem nada de fora, a pasta "Varrebit" também sai.
         fs::remove_file(dados.join("meu.txt")).unwrap();
         assert_eq!(apagar_dados(&r), 0);
         assert!(!dados.exists());

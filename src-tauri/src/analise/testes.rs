@@ -2087,7 +2087,7 @@ fn caso12_git_com_indice_esparso_nao_sabe() {
         .any(|l| l == "apps/"));
     projeto_com_modulos(&projeto.join("apps"));
 
-    let deste_processo = format!("organizador-git-{}-", std::process::id());
+    let deste_processo = format!("varrebit-git-{}-", std::process::id());
     let temporarias = || -> Vec<PathBuf> {
         fs::read_dir(std::env::temp_dir())
             .unwrap()

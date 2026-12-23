@@ -69,7 +69,7 @@ jobs:
         run: |
           cargo build --manifest-path src-tauri/Cargo.toml --release --locked --example analisar
           exe=src-tauri/target/release/examples/analisar.exe
-          for texto in "raiz-de-teste" "ORGANIZADOR_RAIZ_DE_TESTE"; do
+          for texto in "raiz-de-teste" "VARREBIT_RAIZ_DE_TESTE"; do
             if grep -a -F -q -- "$texto" "$exe"; then
               echo "o binario final contem o texto '$texto'"; exit 1
             fi
@@ -83,7 +83,7 @@ jobs:
             echo "o argumento devia ser recusado com codigo 2, veio $codigo"; exit 1
           fi
           # A variavel de ambiente e ignorada: a analise roda (so leitura) nas pastas reais.
-          ORGANIZADOR_RAIZ_DE_TESTE="$pasta" "$exe" > saida-analise.txt
+          VARREBIT_RAIZ_DE_TESTE="$pasta" "$exe" > saida-analise.txt
           if grep -a -F -q -- "$pasta" saida-analise.txt; then
             echo "a saida citou a raiz de teste"; exit 1
           fi
@@ -161,10 +161,10 @@ jobs:
       - name: Ajudante com administrador (para o instalador)
         shell: bash
         run: |
-          cargo build --manifest-path src-tauri/Cargo.toml --release --locked --bin organizador-ajudante
+          cargo build --manifest-path src-tauri/Cargo.toml --release --locked --bin varrebit-ajudante
           alvo=$(rustc -vV | sed -n 's/^host: //p')
           mkdir -p src-tauri/binaries
-          cp src-tauri/target/release/organizador-ajudante.exe "src-tauri/binaries/organizador-ajudante-$alvo.exe"
+          cp src-tauri/target/release/varrebit-ajudante.exe "src-tauri/binaries/varrebit-ajudante-$alvo.exe"
 
       - name: Instalador NSIS
         run: bun run tauri build --config src-tauri/tauri.instalador.conf.json --bundles nsis
@@ -181,7 +181,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: organizador-instalador-teste
+          name: varrebit-instalador-teste
           path: ${{ steps.setup.outputs.caminho }}
           if-no-files-found: error
           retention-days: 14
@@ -198,7 +198,7 @@ jobs:
       - name: O ajudante instalado é aceito pelo app e o aviso é ligado
         shell: pwsh
         env:
-          ORGANIZADOR_EXE_INSTALADO: C:\Program Files\Organizador\organizador.exe
+          VARREBIT_EXE_INSTALADO: C:\Program Files\Varrebit\varrebit.exe
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked real_instalacao_ -- --include-ignored --nocapture --test-threads=1
 
       - name: Desinstalar em silêncio (/S)
@@ -217,7 +217,7 @@ jobs:
       - name: Ligar o aviso de novo
         shell: pwsh
         env:
-          ORGANIZADOR_EXE_INSTALADO: C:\Program Files\Organizador\organizador.exe
+          VARREBIT_EXE_INSTALADO: C:\Program Files\Varrebit\varrebit.exe
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked real_instalacao_liga_o_aviso -- --include-ignored --nocapture
 
       - name: Criar arquivos nas pastas de dados

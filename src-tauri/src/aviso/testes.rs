@@ -64,7 +64,7 @@ fn argumentos_escolhem_o_modo() {
     );
     assert!(abriu_pelo_aviso(&[
         "--abrir-analise",
-        "organizador-aviso://analise"
+        "varrebit-aviso://analise"
     ]));
     assert!(!abriu_pelo_aviso(&["--aviso-semanal"]));
 }
@@ -224,9 +224,9 @@ fn modo_remover_aviso_tira_a_tarefa_e_desliga() {
 fn modo_remover_aviso_nao_cria_arquivo_nenhum() {
     let pasta = tempfile::tempdir().unwrap();
     let ag = AgendadorEmMemoria::default();
-    let armazem = Armazem::novo(pasta.path().join("Organizador"));
+    let armazem = Armazem::novo(pasta.path().join("Varrebit"));
     assert_eq!(remover_aviso(&armazem, &ag), 0);
-    assert!(!pasta.path().join("Organizador").exists());
+    assert!(!pasta.path().join("Varrebit").exists());
 }
 
 #[test]

@@ -1009,7 +1009,7 @@ fn servicos_padrao(raizes: &Raizes) -> Servicos {
         admin: admin_do_app(raizes),
         historico: Arc::new(Armazenamento::novo(
             std::path::PathBuf::from("D:\\"),
-            raizes.local_appdata.join("Organizador"),
+            raizes.local_appdata.join("Varrebit"),
         )),
     }
 }
@@ -1046,7 +1046,7 @@ fn servicos_de_teste(raizes: &Raizes) -> Servicos {
         admin: Arc::new(limpeza::AdminIndisponivel),
         historico: Arc::new(Armazenamento::novo(
             raizes.disco.join("sem-disco-d"),
-            raizes.local_appdata.join("Organizador"),
+            raizes.local_appdata.join("Varrebit"),
         )),
     }
 }
