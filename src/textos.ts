@@ -39,6 +39,7 @@ export const TEXTO_PULO: Record<MotivoPulo, string> = {
   mudou_desde_analise: "Mudou depois da análise. Analise de novo.",
   sem_permissao: "Sem permissão para apagar.",
   admin_negado: "Permissão de administrador negada.",
+  resultado_incerto: "Não conseguimos confirmar. A operação pode ter mudado algo ou ainda estar em andamento.",
   navegador_aberto: "Navegador aberto. Feche e tente de novo.",
   cancelado: "Você parou a limpeza antes de chegar aqui.",
   nao_eh_de_projeto: "Não parece ser de um projeto: pulamos por segurança.",

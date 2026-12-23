@@ -508,6 +508,9 @@ pub enum MotivoPulo {
     MudouDesdeAnalise,
     SemPermissao,
     AdminNegado,
+    /// O passo com administrador começou e não deu para confirmar o fim.
+    /// Os bytes não contam como liberados.
+    ResultadoIncerto,
     NavegadorAberto,
     /// A pessoa cancelou antes de chegar neste item.
     Cancelado,

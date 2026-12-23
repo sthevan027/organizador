@@ -4,10 +4,10 @@
   "estado": "concluida",
   "iniciada_em": "2026-12-21T12:10:00Z",
   "terminada_em": "2026-12-21T12:10:42Z",
-  "bytes_anunciados": 7500000000,
+  "bytes_anunciados": 7600000000,
   "bytes_liberados": 1480000000,
   "bytes_enviados_lixeira": 2000000000,
-  "bytes_nao_apagados": 4020000000,
+  "bytes_nao_apagados": 4120000000,
   "apagados": [
     {
       "codigo": "temporarios_usuario",
@@ -38,6 +38,14 @@
       "motivo": "em_uso",
       "arquivos_pulados": 20,
       "bytes_nao_apagados": 20000000
+    },
+    {
+      "codigo": "componentes_windows",
+      "item_pai": null,
+      "nome": "Componentes antigos do Windows",
+      "motivo": "resultado_incerto",
+      "arquivos_pulados": 1,
+      "bytes_nao_apagados": 100000000
     }
   ],
   "erros": [

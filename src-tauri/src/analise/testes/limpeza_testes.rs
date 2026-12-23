@@ -612,6 +612,24 @@ fn caso9_cancelar_durante_o_passo_com_admin_termina_o_passo_e_nao_comeca_o_proxi
 }
 
 #[test]
+fn caso7_passo_com_administrador_sem_confirmacao_nao_vira_negado() {
+    let admin = Arc::new(AdminDeTeste {
+        disponivel: true,
+        resposta: Err(FalhaAdmin::Incerto),
+        chamadas: Mutex::new(Vec::new()),
+    });
+    let amb = Amb::completo(arvore_completa(), Falso::novo(), admin, relogio_futuro);
+    let a = amb.analisar();
+    let r = amb.limpar(&a, &["temporarios_windows"]);
+    assert!(pulado(
+        &r,
+        "temporarios_windows",
+        MotivoPulo::ResultadoIncerto
+    ));
+    assert_eq!(r.bytes_liberados, 0);
+}
+
+#[test]
 fn caso7_religar_hibernacao_so_pede_o_codigo_da_lista_e_negado_vira_admin_negado() {
     // Sem ajudante: admin_negado, o app segue.
     let amb = Amb::novo(arvore_completa(), Falso::novo());

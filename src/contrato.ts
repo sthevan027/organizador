@@ -177,6 +177,7 @@ export type MotivoPulo =
   | "mudou_desde_analise"
   | "sem_permissao"
   | "admin_negado"
+  | "resultado_incerto"
   | "navegador_aberto"
   | "cancelado"
   | "nao_eh_de_projeto"
@@ -426,6 +427,7 @@ const MOTIVOS: readonly MotivoPulo[] = [
   "mudou_desde_analise",
   "sem_permissao",
   "admin_negado",
+  "resultado_incerto",
   "navegador_aberto",
   "cancelado",
   "nao_eh_de_projeto",
