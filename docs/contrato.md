@@ -114,6 +114,8 @@ Lista fixa: hoje só `abrir_desinstalar` (abre a tela de desinstalar programas d
 
 `em_uso`, `recente`, `atalho_para_fora`, `mudou_desde_analise`, `sem_permissao`, `admin_negado`, `resultado_incerto`, `navegador_aberto`, `cancelado`, `nao_eh_de_projeto`, `ja_nao_existe`, `lixeira_recusou`, `nao_cabe_na_lixeira`. Os que só existem em código: `recente` (arquivo mexido há pouco), `atalho_para_fora` (atalho/junção que aponta para fora da pasta analisada) e `nao_eh_de_projeto` (pasta de compilação sem arquivo de projeto ao lado, ou não ignorada pelo Git), `ja_nao_existe` (o item sumiu entre a análise e a limpeza; não é erro e não soma bytes) e `lixeira_recusou` (o Windows não aceitou mandar para a Lixeira, ex.: caminho com mais de 259 caracteres; o item fica onde estava e nunca é apagado de vez no lugar) e `nao_cabe_na_lixeira` (o item, medido inteiro sem seguir atalhos, passa de 90% da capacidade da Lixeira do volume, ou a capacidade não pôde ser lida: o motor não envia, para o Windows não apagar de vez; o item fica onde estava).
 
+Para pasta de compilação e `node_modules`, o motor considera os arquivos `.gitignore`, as regras globais do Git e o índice do repositório. Regra só em `.git/info/exclude` não conta, e worktree, submódulo ou repositório ainda sem índice não são oferecidos.
+
 ## Lixeira e espaço liberado
 
 Cada item tem `destino`. A Lixeira não libera espaço até ser esvaziada, por isso resultado e histórico separam:

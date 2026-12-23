@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { comoErroContrato, type Motor } from "./comandos";
+import type { PreviaLimpeza } from "./contrato";
 import { Controle, SEM_NAV } from "./controle";
 import {
   ehEstadoAvisoSemanal,
@@ -13,7 +14,7 @@ import { nomeDaUnidade } from "./selecao";
 import { AnaliseVazia, Analisando, ErroTela } from "./telas/Analisando";
 import { AvisoSemanal } from "./telas/Aviso";
 import { religarAoEntrarNaTela, type EstadoReligar } from "./telas/Hibernacao";
-import { Caixa } from "./telas/comum";
+import { Caixa, Navegacao } from "./telas/comum";
 import { Confirmacao } from "./telas/Confirmacao";
 import { Historico } from "./telas/Historico";
 import { Inicio } from "./telas/Inicio";
@@ -48,6 +49,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     salvando: boolean;
     versao: number;
   }>({ estado: null, erro: null, salvando: false, versao: 0 });
+  const previaConfirmada = useRef<PreviaLimpeza | null>(null);
   // Cada abertura de tela de histórico ou de aviso ganha um número; resposta de abertura antiga é ignorada.
   const pedidoHist = useRef(0);
   const pedidoAviso = useRef(0);
@@ -74,7 +76,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
   // O foco vai para o título da tela nova, a menos que ela já tenha escolhido um botão.
   useEffect(() => {
     const ativo = document.activeElement;
-    if (ativo instanceof HTMLElement && ativo !== document.body && ativo.closest("main")) return;
+    if (ativo instanceof HTMLElement && ativo !== document.body && ativo.closest("main") && !ativo.closest(".b-nav")) return;
     document.querySelector<HTMLElement>("main h1")?.focus();
   }, [tela.t]);
 
@@ -212,6 +214,9 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
 
   const irInicio = () => controle.irInicio();
 
+  // A prévia aceita fica guardada para a lista da tela de limpeza.
+  if (tela.t === "confirmacao" && tela.previa) previaConfirmada.current = tela.previa;
+
   let corpo: ReactNode;
   switch (tela.t) {
     case "inicio":
@@ -286,6 +291,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
       corpo = (
         <Limpando
           progresso={progLimpeza}
+          previa={previaConfirmada.current}
           nomeAtual={nomeDaUnidade(analise, progLimpeza?.item_atual ?? null)}
           confirmandoCancelar={tela.confirmandoCancelar}
           cancelando={tela.cancelando}
@@ -334,7 +340,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     case "aviso":
       corpo = (
         <AvisoSemanal
-          key={avisoTela.versao}
+          versao={avisoTela.versao}
           estado={avisoTela.estado}
           erro={avisoTela.erro}
           salvando={avisoTela.salvando}
@@ -347,6 +353,24 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
       break;
   }
 
+  const nav = SEM_NAV.includes(tela.t) ? null : (
+    <nav aria-label="Principal" className="b-nav">
+      <button type="button" onClick={irInicio} aria-current={tela.t === "inicio" ? "page" : undefined}>
+        Início
+      </button>
+      <button
+        type="button"
+        onClick={() => void abrirHistorico()}
+        aria-current={tela.t === "historico" ? "page" : undefined}
+      >
+        Histórico
+      </button>
+      <button type="button" onClick={() => void abrirAviso()} aria-current={tela.t === "aviso" ? "page" : undefined}>
+        Aviso semanal
+      </button>
+    </nav>
+  );
+
   return (
     <div className="app">
       {motor.ehExemplo ? (
@@ -355,24 +379,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
         </Caixa>
       ) : null}
       {topo}
-      {SEM_NAV.includes(tela.t) ? null : (
-        <nav aria-label="Principal" className="nav">
-          <button type="button" onClick={irInicio} aria-current={tela.t === "inicio" ? "page" : undefined}>
-            Início
-          </button>
-          <button
-            type="button"
-            onClick={() => void abrirHistorico()}
-            aria-current={tela.t === "historico" ? "page" : undefined}
-          >
-            Histórico
-          </button>
-          <button type="button" onClick={() => void abrirAviso()} aria-current={tela.t === "aviso" ? "page" : undefined}>
-            Aviso semanal
-          </button>
-        </nav>
-      )}
-      <main>{corpo}</main>
+      <Navegacao.Provider value={nav}>{corpo}</Navegacao.Provider>
     </div>
   );
 }

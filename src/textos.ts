@@ -142,7 +142,15 @@ const NOME_ETAPA: Record<string, string> = {
   temporarios_usuario: "arquivos temporários",
   relatorios_erro: "relatórios de erro",
   cache_navegador: "cache do navegador",
-  cache_npm: "cache de programação",
+  cache_chrome: "cache do Chrome",
+  cache_edge: "cache do Edge",
+  cache_firefox: "cache do Firefox",
+  cache_npm: "cache do npm",
+  cache_yarn: "cache do Yarn",
+  cache_pip: "cache do pip",
+  cache_nuget: "cache do NuGet",
+  cache_cargo: "cache do Cargo",
+  temporarios_windows: "arquivos temporários do Windows",
   pastas_compilacao: "pastas de compilação",
   node_modules_parados: "pastas de projetos parados",
   lixeira: "Lixeira",
@@ -159,7 +167,7 @@ export function nomeDaEtapa(codigo: string | null): string {
 }
 
 export function textoErro(codigo: CodigoErro | null): string {
-  return codigo === null ? TEXTO_ERRO.interno : TEXTO_ERRO[codigo];
+  return (codigo && TEXTO_ERRO[codigo]) || TEXTO_ERRO.interno;
 }
 
 /** Data de uso sem nunca afirmar que algo "não é usado". */

@@ -1265,10 +1265,7 @@ fn caso12_compilacao_com_projeto_e_git_ignorando_e_apagada() {
 
 #[test]
 fn caso12_arquivo_versionado_dentro_da_pasta_com_git_de_verdade() {
-    if !git_disponivel() {
-        eprintln!("git não encontrado; teste pulado");
-        return;
-    }
+    precisa_de_git!();
     let amb = Amb::novo(Arvore::nova(), Falso::com_git(Git::Real));
     amb.arv.arquivo("usuario/Documents/pg_um/Cargo.toml", 30);
     amb.arv.arquivo("usuario/Documents/pg_um/.gitignore", 8);
@@ -1319,6 +1316,91 @@ fn caso12_node_modules_de_projeto_mexido_depois_da_analise_fica() {
     assert!(pulado(&r, &codigo, MotivoPulo::Recente));
     assert!(existe(&modulo));
     assert_eq!(r.bytes_liberados, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Caso 12: quais pastas de projeto entram na lista
+// ---------------------------------------------------------------------------
+
+/// Um projeto Rust em `pc` e um JavaScript parado em `js`, mais `extras`.
+fn amb_selecao(extras: &[&str]) -> (Amb, Analise) {
+    let amb = Amb::novo(
+        Arvore::nova(),
+        Falso::com_git(Git::Lista(vec!["target".into(), "node_modules".into()])),
+    );
+    for f in [
+        "pc/Cargo.toml",
+        "pc/target/x.bin",
+        "js/package.json",
+        "js/node_modules/m/i.js",
+    ]
+    .iter()
+    .chain(extras)
+    {
+        amb.arv.arquivo(&format!("usuario/Documents/{f}"), 100);
+    }
+    let a = amb.analisar();
+    (amb, a)
+}
+
+fn na_lista(a: &Analise, item: &str, projeto: &str) -> bool {
+    achar(&a.itens, item).is_some_and(|i| i.sub_itens.iter().any(|s| s.nome.contains(projeto)))
+}
+
+#[test]
+fn caso12_selecao_git_pasta_na_raiz() {
+    let (_amb, a) = amb_selecao(&["pc/target/.git/HEAD", "js/node_modules/.git/HEAD"]);
+    assert!(!na_lista(&a, "pastas_compilacao", "pc"));
+    assert!(!na_lista(&a, "node_modules_parados", "js"));
+}
+
+#[test]
+fn caso12_selecao_git_pasta_em_pacote() {
+    let (_amb, a) = amb_selecao(&["js/node_modules/@e/p/.git/HEAD"]);
+    assert!(!na_lista(&a, "node_modules_parados", "js"));
+    assert!(na_lista(&a, "pastas_compilacao", "pc"));
+}
+
+#[test]
+fn caso12_selecao_git_arquivo() {
+    let (_amb, a) = amb_selecao(&["pc/target/a/b/.GIT", "js/node_modules/m/.git"]);
+    assert!(!na_lista(&a, "pastas_compilacao", "pc"));
+    assert!(!na_lista(&a, "node_modules_parados", "js"));
+}
+
+#[test]
+fn caso12_selecao_conferida_de_novo_na_limpeza() {
+    for extra in [
+        ["pc/target/z/.git/HEAD", "js/node_modules/m/z/.git/HEAD"],
+        ["pc/target/z/.git", "js/node_modules/m/.Git"],
+    ] {
+        let (amb, a) = amb_selecao(&[]);
+        let pc = sub(&a, "pastas_compilacao", "pc");
+        let js = sub(&a, "node_modules_parados", "js");
+        // Entra depois da análise.
+        for f in extra {
+            amb.arv.arquivo(&format!("usuario/Documents/{f}"), 10);
+        }
+        let docs = amb.arv.caminho("usuario/Documents");
+        let antes = hash_arvore(&docs);
+        let r = amb.limpar(&a, &[&pc, &js]);
+        assert!(pulado(&r, &pc, MotivoPulo::NaoEhDeProjeto));
+        assert!(pulado(&r, &js, MotivoPulo::NaoEhDeProjeto));
+        assert_eq!(hash_arvore(&docs), antes);
+        assert_eq!(r.bytes_liberados, 0);
+    }
+}
+
+#[test]
+fn caso12_selecao_pastas_comuns() {
+    let (amb, a) = amb_selecao(&["js/node_modules/m/.gitignore", "pc/target/.github/x"]);
+    let pc = sub(&a, "pastas_compilacao", "pc");
+    let js = sub(&a, "node_modules_parados", "js");
+    amb.limpar(&a, &[&pc, &js]);
+    assert!(!existe(&amb.arv.caminho("usuario/Documents/pc/target")));
+    assert!(!existe(
+        &amb.arv.caminho("usuario/Documents/js/node_modules")
+    ));
 }
 
 // ---------------------------------------------------------------------------

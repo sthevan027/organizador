@@ -1,9 +1,10 @@
 // Tela 2.8: Aviso semanal. Só avisa. Nunca apaga.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { CodigoErro, ConfigAvisoSemanal, DiaSemana, EstadoAvisoSemanal } from "../contrato";
+import { useResgatarFoco } from "../foco";
 import { formatarBytes, formatarDiaHora, duasCasas } from "../formato";
 import { DIAS_NA_ORDEM, NOME_DIA, textoErro } from "../textos";
-import { Caixa } from "./comum";
+import { Colunas, Caixa } from "./comum";
 import { ReligarHibernacao, type EstadoReligar } from "./Hibernacao";
 
 export interface AvisoProps {
@@ -11,6 +12,8 @@ export interface AvisoProps {
   estado: EstadoAvisoSemanal | null;
   erro: CodigoErro | null;
   salvando: boolean;
+  /** Muda quando a configuração foi lida ou salva: o formulário volta a mostrar o que está valendo. */
+  versao?: number;
   onSalvar(config: ConfigAvisoSemanal): void;
   /** Lê a configuração de novo (quando a leitura falhou). */
   onTentarDeNovo?: () => void;
@@ -24,33 +27,47 @@ function minutosOferecidos(atual: number): number[] {
   return base.includes(atual) ? base : [...base, atual].sort((a, b) => a - b);
 }
 
-export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo, onVoltar, religar }: AvisoProps) {
+export function AvisoSemanal({ estado, erro, salvando, versao = 0, onSalvar, onTentarDeNovo, onVoltar, religar }: AvisoProps) {
   const [ligado, setLigado] = useState(estado?.config.ligado ?? false);
   const [dia, setDia] = useState<DiaSemana>(estado?.config.dia ?? "domingo");
   const [hora, setHora] = useState(estado?.config.hora ?? 18);
   const [minuto, setMinuto] = useState(estado?.config.minuto ?? 0);
+  // Ajusta os campos sem recriar a tela, para o foco não se perder.
+  const [vista, setVista] = useState(versao);
+  if (vista !== versao) {
+    setVista(versao);
+    setLigado(estado?.config.ligado ?? false);
+    setDia(estado?.config.dia ?? "domingo");
+    setHora(estado?.config.hora ?? 18);
+    setMinuto(estado?.config.minuto ?? 0);
+  }
+  const h1 = useRef<HTMLHeadingElement>(null);
+  useResgatarFoco(
+    `${versao}|${salvando}|${erro}|${estado === null}`,
+    () => h1.current?.closest("main")?.querySelector<HTMLElement>("[data-foco]") ?? h1.current,
+  );
   // Enquanto a configuração real não chegou, o formulário nem aparece: salvar agora gravaria valores inventados.
   const lendo = estado === null;
   const agendamentoFalhou = estado !== null && estado.config.ligado && !estado.agendamento_ativo;
 
   return (
-    <section aria-labelledby="titulo-aviso" className="tela">
-      <h1 id="titulo-aviso" tabIndex={-1}>
+    <Colunas rotuladoPor="titulo-aviso">
+      <h1 id="titulo-aviso" tabIndex={-1} ref={h1}>
         Aviso semanal
       </h1>
       <p>
         Uma vez por semana o app olha o disco e avisa quanto dá para limpar.{" "}
         <strong>Ele só avisa. Nunca apaga nada sozinho.</strong>
       </p>
-      {estado === null && !erro ? <p role="status">Carregando...</p> : null}
+      {estado === null && !erro ? <p role="status" tabIndex={-1} data-foco>Carregando...</p> : null}
       {erro ? (
-        <Caixa tipo="erro" papel="alert">
+        <Caixa tipo="erro" papel="alert" foco>
           {lendo ? "Não deu para ler o aviso semanal. " : ""}
           {textoErro(erro)}
           {lendo && onTentarDeNovo ? (
             <>
               {" "}
-              <button type="button" onClick={onTentarDeNovo}>
+              <button type="button" className="botao" onClick={onTentarDeNovo}>
                 Tentar de novo
               </button>
             </>
@@ -58,7 +75,7 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo,
         </Caixa>
       ) : null}
       {agendamentoFalhou ? (
-        <Caixa tipo="erro" papel="alert">
+        <Caixa tipo="erro" papel="alert" foco>
           {textoErro("agendamento_falhou")} O aviso semanal está desligado.
         </Caixa>
       ) : null}
@@ -111,14 +128,14 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo,
           </label>
         </p>
         <p className="acoes">
-          <button type="submit" className="primario" disabled={salvando}>
+          <button type="submit" className="botao primario" disabled={salvando}>
             {salvando ? "Salvando..." : "Salvar"}
           </button>
         </p>
         </fieldset>
         )}
         <p className="acoes">
-          <button type="button" onClick={onVoltar}>
+          <button type="button" className="botao" onClick={onVoltar}>
             Voltar ao início
           </button>
         </p>
@@ -146,6 +163,6 @@ export function AvisoSemanal({ estado, erro, salvando, onSalvar, onTentarDeNovo,
           </li>
         </ul>
       ) : null}
-    </section>
+    </Colunas>
   );
 }
