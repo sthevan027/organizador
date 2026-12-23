@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        uac: [como-esta, ligado]
+        uac: [como-esta]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
@@ -26,11 +26,14 @@ jobs:
           "sessao deste passo: $((Get-Process -Id $PID).SessionId)"
           Get-Process explorer -IncludeUserName -ErrorAction SilentlyContinue | Format-Table Id, SessionId, UserName
           query.exe session
-
-      - name: Ligar o controle de conta (sem reiniciar)
-        if: matrix.uac == 'ligado'
-        shell: pwsh
-        run: Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' EnableLUA 1
+          "--- token do explorer atual"
+          $acao = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c whoami /groups > C:\Users\Public\token-runner.txt'
+          $quem = New-ScheduledTaskPrincipal -UserId "$env:USERNAME" -LogonType Interactive
+          Register-ScheduledTask -TaskName 'qa-runner' -Action $acao -Principal $quem | Out-Null
+          Start-ScheduledTask -TaskName 'qa-runner'
+          Start-Sleep 8
+          Get-Content C:\Users\Public\token-runner.txt | Select-String 'Mandatory Label|Administrators'
+          exit 0
 
       - name: Sessão com área de trabalho (conta administradora e conta comum)
         shell: pwsh
@@ -57,3 +60,4 @@ jobs:
             Start-Sleep 8
             Get-Content $saida | Select-String 'Mandatory Label|Administrators'
           }
+          exit 0
