@@ -719,6 +719,11 @@ fn projetos(c: &mut Corpo) -> Result<(), Cancelado> {
         let Varrido::Medido(m) = varrer(&a.pasta, None, &mut c.ctx)? else {
             continue;
         };
+        // Com `.git` dentro, ou sem ler tudo, a pasta não entra na lista.
+        if m.tem_git || m.estimado {
+            c.ctx.pulos.nao_eh_de_projeto += 1;
+            continue;
+        }
         if m.bytes == 0 {
             continue;
         }
@@ -814,6 +819,7 @@ fn downloads_antigos(c: &mut Corpo) -> Result<(), Cancelado> {
                 arquivos: 1,
                 estimado: false,
                 ultimo: meta.modified().ok(),
+                tem_git: false,
             };
             (m, eh_antigo(&meta, agora, 90 * DIA))
         } else if meta.is_dir() {
@@ -892,6 +898,7 @@ fn hibernacao(c: &mut Corpo) -> Result<(), Cancelado> {
         arquivos: u64::from(!estimado),
         estimado,
         ultimo: None,
+        tem_git: false,
     };
     // Mexer na hibernação pede administrador; a análise só mostra.
     let item = montar(&def, m, None, true, Vec::new(), None);
@@ -1320,6 +1327,7 @@ fn programas_e_pastas_grandes(c: &mut Corpo) -> Result<(), Cancelado> {
             arquivos: 0,
             estimado: true,
             ultimo: None,
+            tem_git: false,
         };
         let mut item = montar(&def, m, None, false, Vec::new(), None);
         item.acao = Some(AcaoItem::AbrirDesinstalar);

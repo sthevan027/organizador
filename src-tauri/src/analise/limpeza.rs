@@ -319,8 +319,8 @@ impl<'a> Conferidor<'a> {
     }
 
     /// Pasta de compilação ou `node_modules`: arquivo do projeto ao lado, o
-    /// Git ignora e nenhum arquivo dela está versionado. Sem resposta do Git,
-    /// não se apaga.
+    /// Git ignora, nenhum arquivo dela está versionado e não há `.git` dentro.
+    /// Sem resposta do Git, ou sem ler a pasta toda, não se apaga.
     fn conferir_projeto(&mut self, alvo: &Alvo) -> Veredito {
         let nao = Veredito::Pula(MotivoPulo::NaoEhDeProjeto);
         let (Some(projeto), Some(pasta)) = (alvo.projeto.as_ref(), alvo.caminhos.first()) else {
@@ -355,13 +355,19 @@ impl<'a> Conferidor<'a> {
         if alvo.tipo == TipoAlvo::NodeModules {
             let mut ctx = Contexto::novo(self.cancelar, self.agora);
             let (mut visitados, mut mais_novo) = (0, None);
-            return match projeto_parado(projeto, &mut ctx, 0, &mut visitados, &mut mais_novo) {
-                Ok(true) => Veredito::Segue,
-                Ok(false) => Veredito::Pula(MotivoPulo::Recente),
-                Err(_) => Veredito::Pula(MotivoPulo::Cancelado),
-            };
+            match projeto_parado(projeto, &mut ctx, 0, &mut visitados, &mut mais_novo) {
+                Ok(true) => {}
+                Ok(false) => return Veredito::Pula(MotivoPulo::Recente),
+                Err(_) => return Veredito::Pula(MotivoPulo::Cancelado),
+            }
         }
-        Veredito::Segue
+        // A pasta inteira é olhada antes de apagar o primeiro arquivo.
+        let mut ctx = Contexto::novo(self.cancelar, self.agora);
+        match varrer(pasta, None, &mut ctx) {
+            Ok(Varrido::Medido(m)) if !m.tem_git && !m.estimado => Veredito::Segue,
+            Ok(_) => nao,
+            Err(_) => Veredito::Pula(MotivoPulo::Cancelado),
+        }
     }
 }
 
