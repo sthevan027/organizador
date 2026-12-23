@@ -19,7 +19,7 @@ jobs:
       # O ramo da atualizacao, no commit exato testado.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: f21adfc8cfceeb636695538641d0ae2ebe6910d5
+          ref: 39172d69a819a8560bac1964114fd357cde7f476
           path: pr
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:

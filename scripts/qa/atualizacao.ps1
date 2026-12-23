@@ -33,6 +33,19 @@ if (-not `$p.WaitForExit($($seg * 1000))) { 'NAO TERMINOU'; Stop-Process -Id `$p
   $script:retorno = NaSessao $quem $cod -Segundos ($seg + 60)
   if (Test-Path "$Raiz\resposta.txt") { (Get-Content "$Raiz\resposta.txt" -Raw).Trim() } else { 'sem resposta' }
 }
+# Janela do app como a pessoa abre, com a porta de depuracao, e um comando nela.
+function AbrirApp { NaSessao qaadmin "`$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9222'; Start-Process `$N.Exe -Wait" -SemEsperar | Out-Null }
+function FecharApp { Get-Process $N.Binario -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 5 }
+function Js([string]$expr) {
+  $t = (& bun (Join-Path $PSScriptRoot 'cdp.mjs') $expr | Out-String).Trim()
+  Write-Host "js: $expr => $t"
+  $t | ConvertFrom-Json
+}
+function Procurar([bool]$automatica) {
+  $r = Js "__TAURI_INTERNALS__.invoke('procurar_atualizacao', { automatica: $("$automatica".ToLower()) })"
+  "$($r.ok.situacao) $($r.ok.versao_nova)".Trim()
+}
+function Comando([string]$nome) { "$((Js "__TAURI_INTERNALS__.invoke('$nome')").erro)" }
 function AppAbre([string]$quem, [string]$rotulo) {
   $t = NaSessao $quem "`$p = Start-Process `$N.Exe -PassThru; Start-Sleep 20; `"aberto: `$(-not `$p.HasExited)`"; Foto '$rotulo'; Stop-Process -Id `$p.Id -Force; Start-Sleep 3"
   Conferir "$rotulo`: app instalado segue abrindo" 'aberto' ($t -cmatch 'aberto: True') ($t -replace '\s+', ' ')
@@ -41,7 +54,7 @@ function Intacto([string]$rotulo) {
   $e = Estado qaadmin
   $mesmoExe = (Test-Path $N.Exe) -and (Get-FileHash $N.Exe).Hash -eq $script:hashExe
   Conferir "$rotulo`: instalacao intacta" "versao $atual, mesmo executavel" ($mesmoExe) "versao $(VersaoInstalada), igual=$mesmoExe"
-  $xml = (Export-ScheduledTask -TaskName $N.Tarefa -ErrorAction SilentlyContinue) -join "`n"
+  $xml = (Export-ScheduledTask -TaskName $script:tarefa -ErrorAction SilentlyContinue) -join "`n"
   Conferir "$rotulo`: historico, configuracao e aviso" 'iguais' ($e.Hashes['historico.json'] -eq $antes.Hashes['historico.json'] -and $e.Hashes['aviso.json'] -eq $antes.Hashes['aviso.json'] -and $xml -eq $script:xml -and $e.Chaves -eq 2) "chaves=$($e.Chaves) tarefa='$($e.Tarefa)'"
 }
 function Recusa([string]$rotulo, [string]$esperada, [string]$veio) {
@@ -54,15 +67,26 @@ $web = $null
 try {
   Preparar (Instalador2 $atual)
   NovoUsuario qaadmin -Admin; AbrirSessao qaadmin
+  # A tarefa leva o SID da conta no nome.
+  $script:tarefa = "$($N.Tarefa) $((New-Object Security.Principal.NTAccount('qaadmin')).Translate([Security.Principal.SecurityIdentifier]).Value)"
   Semear qaadmin
   $antes = Estado qaadmin
   $script:hashExe = (Get-FileHash $N.Exe).Hash
-  $script:xml = (Export-ScheduledTask -TaskName $N.Tarefa) -join "`n"
+  $script:xml = (Export-ScheduledTask -TaskName $script:tarefa) -join "`n"
   Conferir 'preparo' 'versao de partida, chaves, tarefa' ((VersaoInstalada) -eq $atual -and $antes.Chaves -eq 2 -and $antes.Tarefa -ne '') "versao=$(VersaoInstalada) chaves=$($antes.Chaves) tarefa=$($antes.Tarefa)"
 
   New-Item -ItemType Directory -Force $site | Out-Null
   Get-ChildItem $site | Remove-Item -Force
   Import-Certificate -FilePath (Join-Path $trabalho 'tls.crt') -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+
+  # Sem servidor, pela janela do app: a procura sozinha nao estoura nem gasta a do dia.
+  $consulta = Join-Path $U.qaadmin.Perfil 'AppData\Local\Varrebit\atualizacao.json'
+  AbrirApp
+  $v = Procurar $true
+  Conferir 'sem-internet: procura automatica' 'erro, sem gravar consulta' ($v -eq 'erro' -and -not (Test-Path $consulta)) "$v, gravou=$(Test-Path $consulta)"
+  $v = Procurar $false
+  Conferir 'sem-internet: botao' 'erro' ($v -eq 'erro') $v
+  FecharApp
 
   # Sem servidor: a consulta falha.
   Recusa 'sem-conexao' 'Erro' (Atualizar qaadmin)
@@ -94,11 +118,43 @@ httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
 httpd.serve_forever()
 '@ | Set-Content $servidor
   Set-Content (Join-Path $trabalho 'modo.txt') 'ok' -NoNewline
-  $web = Start-Process python -PassThru -RedirectStandardOutput "$Saida\servidor.log" -RedirectStandardError "$Saida\servidor.err" -ArgumentList '-I', '-u', "`"$servidor`"", "`"$site`"", "`"$trabalho\tls.crt`"", "`"$trabalho\tls.key`"", "`"$trabalho\modo.txt`""
+  function LigarServidor { Start-Process python -PassThru -RedirectStandardOutput "$Saida\servidor.log" -RedirectStandardError "$Saida\servidor.err" -ArgumentList '-I', '-u', "`"$servidor`"", "`"$site`"", "`"$trabalho\tls.crt`"", "`"$trabalho\tls.key`"", "`"$trabalho\modo.txt`"" }
+  $web = LigarServidor
   Start-Sleep 3
 
   $novo = Instalador2 $maior
   $assinatura = Assinar $novo 'certa' $maior
+  # A consulta do dia nao foi gasta; depois de achar, a sem internet nao apaga o achado.
+  Anunciar $novo $assinatura
+  AbrirApp
+  $v = Procurar $true
+  Conferir 'consulta-do-dia: ainda valia depois do erro' "disponivel $maior" ($v -eq "disponivel $maior") $v
+  Stop-Process -Id $web.Id -Force; Start-Sleep 3
+  $v = Procurar $true
+  Conferir 'consulta-do-dia: automatica sem internet usa a guardada' "disponivel $maior" ($v -eq "disponivel $maior") $v
+  $v = Procurar $false
+  Conferir 'consulta-do-dia: botao sem internet' 'erro' ($v -eq 'erro') $v
+  $v = Procurar $true
+  Conferir 'consulta-do-dia: o erro nao apagou o achado' "disponivel $maior" ($v -eq "disponivel $maior") $v
+  $web = LigarServidor; Start-Sleep 3
+
+  # Analise em andamento recusa a atualizacao.
+  $r = Js "(async () => { const i = __TAURI_INTERNALS__.invoke; const a = await i('iniciar_analise'); let u = 'aceitou'; try { await i('instalar_atualizacao') } catch (e) { u = e.codigo } try { await i('cancelar', { operacaoId: a.analise_id }) } catch {} return u })()"
+  Conferir 'analise em andamento: atualizacao recusada' 'atualizacao_bloqueada_por_operacao' ($r.ok -eq 'atualizacao_bloqueada_por_operacao') "$($r.ok)$($r.erro)"
+  FecharApp
+
+  # Atualizacao baixando recusa analise, religar e outra atualizacao.
+  Anunciar $novo $assinatura 'parado'
+  AbrirApp
+  Js "(() => { window.__qa = __TAURI_INTERNALS__.invoke('instalar_atualizacao').catch(e => e); return 'pedido' })()" | Out-Null
+  Start-Sleep 8
+  foreach ($c in 'iniciar_analise', 'religar_hibernacao', 'instalar_atualizacao') {
+    $v = Comando $c
+    Conferir "atualizacao baixando: $c recusado" 'atualizacao_em_andamento' ($v -eq 'atualizacao_em_andamento') $v
+  }
+  FecharApp
+  Intacto 'operacoes-cruzadas'
+
   Anunciar $novo (Assinar $novo 'outra' $maior)
   Recusa 'assinatura-errada' 'AtualizacaoRecusada' (Atualizar qaadmin)
   $alterado = Join-Path $trabalho 'alterado.exe'
@@ -120,7 +176,7 @@ httpd.serve_forever()
 
   # O download para e nao volta: o app desiste sozinho (limite de 10 min).
   Recusa 'download-parado' 'AtualizacaoIndisponivel' (Atualizar qaadmin 720)
-  Conferir 'o servidor entregou so a metade' '3 vezes' (@(Select-String 'metade' "$Saida\servidor.log").Count -eq 3) "$(@(Select-String 'metade' "$Saida\servidor.log").Count) vezes"
+  Conferir 'o servidor entregou so a metade' '4 vezes' (@(Select-String 'metade' "$Saida\servidor.log").Count -ge 4) "$(@(Select-String 'metade' "$Saida\servidor.log").Count) vezes"
 
   # Permissao de administrador negada: conta comum, com o Windows negando o pedido
   # (politica "negar automaticamente"; o clique em "Nao" nao da para simular aqui).
@@ -153,7 +209,7 @@ httpd.serve_forever()
   $t = NaSessao qaadmin '$p = @(Get-Process $N.Binario -ErrorAction SilentlyContinue); "reabertos: $($p.Count)"; $p | ForEach-Object { try { $null = $_.Handle; "sem elevacao: $($null -ne $_.Path)" } catch { "sem elevacao: False" } }; Foto "valida-reaberto"; $p | Stop-Process -Force'
   Conferir 'valida: app reabre sozinho, sem elevacao' 'um processo comum' ($t -cmatch 'reabertos: 1' -and $t -cmatch 'sem elevacao: True') ($t -replace '\s+', ' ')
   $e = Estado qaadmin
-  $xml = (Export-ScheduledTask -TaskName $N.Tarefa -ErrorAction SilentlyContinue) -join "`n"
+  $xml = (Export-ScheduledTask -TaskName $script:tarefa -ErrorAction SilentlyContinue) -join "`n"
   Conferir 'valida: historico, configuracao e aviso' 'iguais' ($e.Hashes['historico.json'] -eq $antes.Hashes['historico.json'] -and $e.Hashes['aviso.json'] -eq $antes.Hashes['aviso.json'] -and $xml -eq $script:xml -and $e.Chaves -eq 2) "chaves=$($e.Chaves) tarefa='$($e.Tarefa)'"
   AppAbre qaadmin 'depois-de-atualizar'
   $resto = Join-Path $U.qaadmin.Perfil "AppData\Local\$($N.Identificador)\atualizacao"

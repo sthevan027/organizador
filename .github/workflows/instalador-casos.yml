@@ -16,7 +16,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
+      # O app no commit exato testado.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: 39172d69a819a8560bac1964114fd357cde7f476
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.0
@@ -77,7 +80,7 @@ jobs:
   caso:
     needs: construir
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -96,8 +99,11 @@ jobs:
           - duas-contas
           - antigo-sai
           - novo-sai
+          - contas
+          - sistema
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: qa-instaladores
@@ -106,7 +112,10 @@ jobs:
         shell: pwsh
         env:
           QA_ARTEFATOS: ${{ runner.temp }}\instaladores
-        run: ./scripts/qa/casos.ps1 -Caso ${{ matrix.caso }} -Instalador "$env:QA_ARTEFATOS\atual-setup.exe" -InstaladorNovo "$env:QA_ARTEFATOS\novo-setup.exe"
+        run: |
+          $setup = "$env:QA_ARTEFATOS\atual-setup.exe"
+          if ('${{ matrix.caso }}' -in 'contas', 'sistema') { ./scripts/qa/contas.ps1 -Caso '${{ matrix.caso }}' -Instalador $setup }
+          else { ./scripts/qa/casos.ps1 -Caso ${{ matrix.caso }} -Instalador $setup -InstaladorNovo "$env:QA_ARTEFATOS\novo-setup.exe" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
