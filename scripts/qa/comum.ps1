@@ -128,7 +128,9 @@ function Estado([string]$nome) {
   $sid = (New-Object Security.Principal.NTAccount($nome)).Translate([Security.Principal.SecurityIdentifier]).Value
   $chaves = @("Software\Classes\$($N.Protocolo)", "Software\Classes\AppUserModelId\$($N.Identificador)") |
     Where-Object { Test-Path "Registry::HKEY_USERS\$sid\$_" }
-  $t = Get-ScheduledTask -TaskName $N.Tarefa -TaskPath '\' -ErrorAction SilentlyContinue
+  # A tarefa tem o nome fixo ou, nas versoes novas, o SID da conta no fim.
+  $t = Get-ScheduledTask -TaskName "$($N.Tarefa) $sid" -TaskPath '\' -ErrorAction SilentlyContinue
+  if (-not $t) { $t = Get-ScheduledTask -TaskName $N.Tarefa -TaskPath '\' -ErrorAction SilentlyContinue }
   $ha = @{}
   foreach ($f in 'historico.json', 'aviso.json') {
     $c = Join-Path $p.dados $f
