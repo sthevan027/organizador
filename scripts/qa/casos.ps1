@@ -38,9 +38,15 @@ try {
   switch ($Caso) {
     'admin-apagando' {
       AdminPronto
+      # Com disco D:, o app guarda o historico fora do AppData.
+      $emD = Test-Path 'D:\'
+      $hd = "D:\$($N.PastaDados)\historico.json"
+      if ($emD) { NaSessao qaadmin "New-Item -ItemType Directory -Force (Split-Path '$hd') | Out-Null; Set-Content '$hd' '[]'; 'gravado no D:'" | Out }
       $t = Desinstalar qaadmin $true
       $e = Estado qaadmin
       ConferirProgramaSaiu; ConferirApagou $e; ConferirAvisoSaiu $e; ConferirMensagem $t $false
+      if ($emD) { Conferir 'historico no disco D:' 'apagado ou avisado' (-not (Test-Path $hd) -or $t -cmatch 'MENSAGEM') "ficou=$(Test-Path $hd) avisou=$($t -cmatch 'MENSAGEM')" }
+      else { "NOTA | sem disco D: nesta maquina" }
     }
     'admin-mantendo' {
       AdminPronto
