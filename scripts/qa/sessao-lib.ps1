@@ -56,9 +56,13 @@ function Apertar($c) { [void][Win]::PostMessage($c.Alca, 0x00F5, [IntPtr]::Zero,
 
 # Faz o caminho da pessoa: abre o desinstalador, marca (ou nao) a caixa, confirma,
 # e anota a mensagem se ela aparecer.
+# O NSIS se copia para uma pasta temporaria (~nsu*) e roda de la: o nome do processo varia.
+function ProcessosDoDesinstalador {
+  Get-Process | Where-Object { $_.Name -match '^(Un|Au)(_.*)?$|^uninstall$' -or $_.Path -like '*\~nsu*' }
+}
 function DesinstalarPelaTela([bool]$apagar, [string]$rotulo) {
   Start-Process $N.Desinstalador
-  $inicio = $null; $confirmou = $false
+  $inicio = $null; $confirmou = $false; $ausente = 0; $vistos = @{}; $dialogos = @{}
   $limite = (Get-Date).AddMinutes(4)
   while ((Get-Date) -lt $limite) {
     Start-Sleep -Milliseconds 700
@@ -82,9 +86,23 @@ function DesinstalarPelaTela([bool]$apagar, [string]$rotulo) {
       }
       continue
     }
+    # Outra caixa do desinstalador (ex.: app ainda aberto): anota o texto e confirma.
+    foreach ($d in @($c | Where-Object { $_.Classe -eq 'Static' -and $_.Texto -match 'execu|aberto|running' })) {
+      if (-not $dialogos[$d.Texto]) {
+        $dialogos[$d.Texto] = 1; "DIALOGO apos $([int]((Get-Date) - $inicio).TotalSeconds) s: $($d.Texto)"; Foto "$rotulo-dialogo"
+        [void][Win]::PostMessage($d.Janela, 0x0111, [IntPtr]1, [IntPtr]::Zero)
+      }
+    }
     $fechar = $c | Where-Object { $_.Classe -eq 'Button' -and ($_.Texto -replace '&', '') -match '^(Fechar|Concluir|Terminar)$' } | Select-Object -First 1
     if ($fechar) { "fim apos $([int]((Get-Date) - $inicio).TotalSeconds) s"; Foto "$rotulo-fim"; Apertar $fechar; return }
-    if (-not (Get-Process -Name 'Un_*', 'Au_*', 'uninstall' -ErrorAction SilentlyContinue)) { "fim (janela saiu) apos $([int]((Get-Date) - $inicio).TotalSeconds) s"; return }
+    $vivos = @(ProcessosDoDesinstalador)
+    $vivos | ForEach-Object { $vistos[$_.Name] = 1 }
+    if ($vivos.Count) { $ausente = 0 } else { $ausente++ }
+    # Sem processo varias vezes seguidas e a pasta ja removida (ou 60 s): acabou.
+    if ($ausente -ge 8 -and (-not (Test-Path $N.Pasta) -or ((Get-Date) - $inicio).TotalSeconds -gt 60)) {
+      "processos do desinstalador vistos: $($vistos.Keys -join ',')"
+      "fim (janela saiu) apos $([int]((Get-Date) - $inicio).TotalSeconds) s"; return
+    }
   }
   Foto "$rotulo-travou"
   "ERRO: desinstalador nao terminou; textos: $((Controles | ForEach-Object Texto | Where-Object { $_ }) -join ' / ')"

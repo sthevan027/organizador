@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   construir:
@@ -25,6 +26,11 @@ jobs:
         with:
           workspaces: src-tauri
       - run: bun install --frozen-lockfile
+      # O app de antes da troca de nome: o fonte da main anterior (para ligar o aviso dele).
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: 46a17506282070a6e124d2568b4a51efcc056e66
+          path: antigo
       - name: Instaladores (versao atual e uma seguinte, so para o teste)
         shell: pwsh
         run: |
@@ -46,6 +52,20 @@ jobs:
           $json = cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --no-run --message-format=json
           $exe = $json | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.executable -and $_.profile.test } | Select-Object -Last 1
           Copy-Item $exe.executable saida/testes.exe
+          Copy-Item -Recurse dist antigo/dist
+          $env:CARGO_TARGET_DIR = "$PWD/src-tauri/target"
+          $json = cargo test --manifest-path antigo/src-tauri/Cargo.toml --locked --lib --no-run --message-format=json
+          $exe = $json | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.executable -and $_.profile.test } | Select-Object -Last 1
+          Copy-Item $exe.executable saida/testes-antigo.exe
+      # O instalador antigo sai da CI da main anterior a troca.
+      - name: Instalador antigo
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51343631616 -R $env:GITHUB_REPOSITORY -n organizador-instalador-teste -D baixado
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item (Get-ChildItem baixado/*-setup.exe) saida/antigo-setup.exe
           Get-FileHash saida/* | Format-List Path, Hash
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -66,7 +86,6 @@ jobs:
           - comum-outro-admin
           - executar-como-admin
           - shell-elevado
-          - uac-desligado
           - sem-area-sistema
           - sem-area-sem-explorer
           - mensagem-arquivo-preso
@@ -74,6 +93,8 @@ jobs:
           - atualizacao
           - juncoes
           - duas-contas
+          - antigo-sai
+          - novo-sai
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

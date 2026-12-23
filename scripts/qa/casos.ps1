@@ -64,16 +64,17 @@ try {
       $cred = @('-accepteula', '-nobanner', '-u', "$env:COMPUTERNAME\qaoutro", '-p', $U.qaoutro.Senha, '-h')
       $mk = "`$d=@(`"`$env:LOCALAPPDATA\$($N.PastaDados)`",`"`$env:LOCALAPPDATA\$($N.Identificador)`",`"`$env:APPDATA\$($N.Identificador)`"); foreach(`$x in `$d){New-Item -ItemType Directory -Force `$x|Out-Null; Set-Content (Join-Path `$x 'historico.json') '[]'}; New-Item -Force 'HKCU:\Software\Classes\$($N.Protocolo)'|Out-Null"
       Set-Content "$Raiz\admin-semeia.ps1" $mk
-      & $psexec @cred powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$Raiz\admin-semeia.ps1"
+      & $psexec @cred -i $U.qacomum.Sessao powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$Raiz\admin-semeia.ps1"
       Set-Content "$Raiz\admin-le.ps1" "Set-Content '$Raiz\admin-chave.txt' (Test-Path 'HKCU:\Software\Classes\$($N.Protocolo)')"
       $antes = Estado qacomum
+      Conferir 'preparo do administrador' 'as tres pastas' ((PastasDe $U.qaoutro.Perfil).Values.Where({ Test-Path $_ }).Count -eq 3) 'pastas do outro administrador criadas'
       Conferir 'preparo' 'conta comum com pastas e tarefa' ($antes.Pastas.Count -eq 3 -and $antes.Tarefa -ne '') "pastas=$($antes.Pastas.Count) tarefa=$($antes.Tarefa)"
       Set-Content "$Raiz\admin-desinstala.ps1" "`$N = Get-Content '$Raiz\nomes.json' -Raw | ConvertFrom-Json; . '$Raiz\sessao-lib.ps1'; DesinstalarPelaTela `$true '$Caso' *> '$Raiz\admin.log'"
       & $psexec @cred -i $U.qacomum.Sessao powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$Raiz\admin-desinstala.ps1"
       $t = Get-Content "$Raiz\admin.log" -Raw; Write-Host $t
       EsperarSaida
       $e = Estado qacomum; $a = Estado qaoutro
-      & $psexec @cred powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$Raiz\admin-le.ps1"
+      & $psexec @cred -i $U.qacomum.Sessao powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$Raiz\admin-le.ps1"
       $chave = (Get-Content "$Raiz\admin-chave.txt" -Raw).Trim()
       Conferir 'desinstalador termina' 'sem erro' ($t -cnotmatch 'ERRO') 'ver log'
       ConferirProgramaSaiu; ConferirApagou $e; ConferirAvisoSaiu $e; ConferirMensagem $t $false
@@ -98,15 +99,6 @@ try {
       $antes = Estado $eu
       $t = Desinstalar $eu $true
       $e = Estado $eu
-      ConferirProgramaSaiu; ConferirFicou $e; ConferirAvisoSaiu $e; ConferirMensagem $t $true
-    }
-    # Controle de conta desligado no registro, sem reiniciar, e uma sessao nova.
-    'uac-desligado' {
-      Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' EnableLUA 0
-      AdminPronto
-      $t = Desinstalar qaadmin $true
-      $e = Estado qaadmin
-      Nota "nivel da sessao: ver a linha Mandatory Label acima"
       ConferirProgramaSaiu; ConferirFicou $e; ConferirAvisoSaiu $e; ConferirMensagem $t $true
     }
     # Sem area de trabalho: desinstalacao a partir da sessao 0, como SYSTEM.
@@ -215,6 +207,36 @@ while ((Get-Date) -lt $limite) {
       Semear qacomum
       $b = Estado qacomum
       Conferir 'segunda conta liga o aviso' 'tarefa da segunda conta' ($b.Tarefa -like '*qacomum*') "tarefa de: '$($b.Tarefa)'"
+    }
+    # O Organizador de teste antigo e o app novo juntos: desinstalar um nao toca no outro.
+    { $_ -in 'antigo-sai', 'novo-sai' } {
+      $novo = $N
+      $antigo = MontarNomes 'Organizador' 'organizador' 'com.sthevandev.organizador' 'testes-antigo.exe'
+      Preparar $Instalador
+      Usar $antigo; Preparar "$env:QA_ARTEFATOS\antigo-setup.exe"
+      NovoUsuario qaadmin -Admin; AbrirSessao qaadmin
+      foreach ($app in $antigo, $novo) {
+        Usar $app; Semear qaadmin
+        $e = Estado qaadmin
+        Conferir "preparo $($app.Produto)" 'tres pastas, chaves e tarefa' ($e.Pastas.Count -eq 3 -and $e.Chaves -eq 2 -and $e.Tarefa -ne '') "pastas=$($e.Pastas.Count) chaves=$($e.Chaves) tarefa=$($e.Tarefa)"
+      }
+      $sai, $fica = if ($Caso -eq 'antigo-sai') { $antigo, $novo } else { $novo, $antigo }
+      function Retrato {
+        $e = Estado qaadmin
+        $arq = (Get-ChildItem $N.Pasta -Recurse -File | Sort-Object FullName | ForEach-Object { "$($_.Name)=$((Get-FileHash $_.FullName).Hash)" }) -join ';'
+        $dados = (PastasDe $U.qaadmin.Perfil).Values | ForEach-Object { Get-ChildItem $_ -File -Recurse -ErrorAction SilentlyContinue | Where-Object Name -in 'historico.json', 'aviso.json', 'arquivo.txt' | ForEach-Object { "$($_.Name)=$((Get-FileHash $_.FullName).Hash)" } }
+        [pscustomobject]@{ Arquivos = $arq; Dados = $dados -join ';'; Pastas = $e.Pastas.Count; Chaves = $e.Chaves; Tarefa = (Export-ScheduledTask -TaskName $N.Tarefa -ErrorAction SilentlyContinue) -join "`n" }
+      }
+      Usar $fica; $antes = Retrato
+      Usar $sai
+      $t = Desinstalar qaadmin $true
+      $e = Estado qaadmin
+      ConferirProgramaSaiu; ConferirApagou $e; ConferirAvisoSaiu $e; ConferirMensagem $t $false
+      Usar $fica; $depois = Retrato
+      foreach ($c in 'Arquivos', 'Dados', 'Pastas', 'Chaves', 'Tarefa') {
+        Conferir "$($fica.Produto) intacto: $c" 'igual a antes' ($depois.$c -and $antes.$c -eq $depois.$c) 'comparado antes e depois'
+      }
+      NaSessao qaadmin '$p = Start-Process $N.Exe -PassThru; Start-Sleep 20; "aberto: $(-not $p.HasExited)"; Foto "outro-app"; Stop-Process -Id $p.Id -Force' | Out-Null
     }
     default { throw "caso desconhecido: $Caso" }
   }

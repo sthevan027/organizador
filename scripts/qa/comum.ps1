@@ -5,18 +5,19 @@ if (-not $env:GITHUB_ACTIONS) { Write-Host 'Recusado: so roda na CI.'; exit 2 }
 # Nomes: vem do tauri.conf.json do ramo testado; o que nao esta la, por variavel.
 $conf = Get-Content (Join-Path $PSScriptRoot '..\..\src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json
 function Nome([string]$var, [string]$padrao) { $v = [Environment]::GetEnvironmentVariable($var); if ($v) { $v } else { $padrao } }
-$N = @{
-  Produto       = Nome QA_PRODUTO $conf.productName
-  Binario       = Nome QA_BINARIO $conf.mainBinaryName
-  Identificador = Nome QA_IDENTIFICADOR $conf.identifier
+function MontarNomes([string]$produto, [string]$binario, [string]$identificador, [string]$testes = 'testes.exe') {
+  $m = @{ Produto = $produto; Binario = $binario; Identificador = $identificador; Testes = $testes; PastaDados = $produto }
+  $m.Tarefa = "$produto - Aviso semanal"
+  $m.Protocolo = "$binario-aviso"
+  $m.Variavel = "$($produto.ToUpper())_EXE_INSTALADO"
+  $m.Pasta = Join-Path $env:ProgramFiles $produto
+  $m.Exe = Join-Path $m.Pasta "$binario.exe"
+  $m.Desinstalador = Join-Path $m.Pasta 'uninstall.exe'
+  $m
 }
-$N.PastaDados = Nome QA_PASTA_DADOS $N.Produto
-$N.Tarefa = Nome QA_TAREFA "$($N.Produto) - Aviso semanal"
-$N.Mutex = Nome QA_MUTEX "Local\$($N.Binario)-dados-ficaram"
-$N.Protocolo = Nome QA_PROTOCOLO "$($N.Binario)-aviso"
-$N.Pasta = Join-Path $env:ProgramFiles $N.Produto
-$N.Exe = Join-Path $N.Pasta "$($N.Binario).exe"
-$N.Desinstalador = Join-Path $N.Pasta 'uninstall.exe'
+$N = MontarNomes (Nome QA_PRODUTO $conf.productName) (Nome QA_BINARIO $conf.mainBinaryName) (Nome QA_IDENTIFICADOR $conf.identifier)
+# Troca os nomes em uso (caso com o app antigo e o novo no mesmo computador).
+function Usar($nomes) { $script:N = $nomes; $script:N | ConvertTo-Json | Set-Content "$Raiz\nomes.json" }
 
 $Raiz = 'C:\Users\Public\qa'        # trocas entre as sessoes
 $Saida = Join-Path $env:RUNNER_TEMP 'resultado'
@@ -87,7 +88,7 @@ function Esperar($h, [int]$Segundos = 300) {
 function Preparar([string]$instalador) {
   $N | ConvertTo-Json | Set-Content "$Raiz\nomes.json"
   Copy-Item (Join-Path $PSScriptRoot 'sessao-lib.ps1') $Raiz
-  Copy-Item "$env:QA_ARTEFATOS\testes.exe" $Raiz
+  Copy-Item "$env:QA_ARTEFATOS\testes*.exe" $Raiz
   $p = Start-Process -FilePath $instalador -ArgumentList '/S' -Wait -PassThru
   if ($p.ExitCode -ne 0 -or -not (Test-Path $N.Exe)) { throw "instalacao falhou: $($p.ExitCode)" }
 }
@@ -107,8 +108,8 @@ foreach (`$r in `$env:LOCALAPPDATA, `$env:APPDATA) { `$x = Join-Path `$r "`$(`$N
   if (-not $SemAviso) {
     $cod += @"
 
-`$env:ORGANIZADOR_EXE_INSTALADO = `$N.Exe
-& '$Raiz\testes.exe' real_instalacao_liga_o_aviso --include-ignored 2>&1 | Select-String 'test result|panicked|FAILED'
+Set-Item "env:`$(`$N.Variavel)" `$N.Exe
+& (Join-Path '$Raiz' `$N.Testes) real_instalacao_liga_o_aviso --include-ignored 2>&1 | Select-String 'test result|panicked|FAILED' -Context 0,4
 "@
   }
   NaSessao $nome $cod | Out-Null
@@ -131,7 +132,7 @@ function Estado([string]$nome) {
   $ha = @{}
   foreach ($f in 'historico.json', 'aviso.json') {
     $c = Join-Path $p.dados $f
-    if (Test-Path $c) { $ha[$f] = (Get-FileHash $c).Hash }
+    if (Test-Path $c) { try { $ha[$f] = (Get-FileHash $c -ErrorAction Stop).Hash } catch { $ha[$f] = 'preso por outro processo' } }
   }
   $e = [pscustomobject]@{
     Pastas = @($p.Keys | Where-Object { Test-Path $p[$_] })
@@ -143,6 +144,9 @@ function Estado([string]$nome) {
   return $e
 }
 
+function ProcessosDoDesinstalador {
+  Get-Process | Where-Object { $_.Name -match '^(Un|Au)(_.*)?$|^uninstall$' -or $_.Path -like '*\~nsu*' }
+}
 function EsperarSaida {
   $limite = (Get-Date).AddMinutes(3)
   while ((Test-Path $N.Pasta) -and (Get-Date) -lt $limite) { Start-Sleep 2 }
@@ -151,6 +155,6 @@ function EsperarSaida {
 function ConferirProgramaSaiu {
   $resto = if (Test-Path $N.Pasta) { (Get-ChildItem $N.Pasta -Force | ForEach-Object Name) -join ',' } else { '' }
   Conferir 'programa removido' 'sem pasta em Program Files' (-not (Test-Path $N.Pasta)) "$(if (Test-Path $N.Pasta) { "ficou: $resto" } else { 'removido' })"
-  $vivos = @(Get-Process -Name "$($N.Binario)*", 'Un_*', 'Au_*' -ErrorAction SilentlyContinue | ForEach-Object Name)
+  $vivos = @(@(Get-Process -Name "$($N.Binario)*" -ErrorAction SilentlyContinue) + @(ProcessosDoDesinstalador) | ForEach-Object Name)
   Conferir 'nenhum processo sobra' 'nenhum' ($vivos.Count -eq 0) ($vivos -join ',')
 }
