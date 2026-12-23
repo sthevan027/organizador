@@ -1,5 +1,6 @@
 name: Instalador - casos
 
+# Casos de desinstalacao e atualizacao em maquinas descartaveis. Sem segredos.
 on:
   push:
     branches: [claude/qa-instalador]
@@ -9,55 +10,84 @@ permissions:
   contents: read
 
 jobs:
-  sonda:
+  construir:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+      - run: bun install --frozen-lockfile
+      - name: Instaladores (versao atual e uma seguinte, so para o teste)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $conf = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          $ajudante = "$($conf.mainBinaryName)-ajudante"
+          cargo build --manifest-path src-tauri/Cargo.toml --release --locked --bin $ajudante
+          $alvo = (rustc -vV | Select-String '^host: ').Line.Substring(6)
+          New-Item -ItemType Directory -Force src-tauri/binaries, saida | Out-Null
+          Copy-Item "src-tauri/target/release/$ajudante.exe" "src-tauri/binaries/$ajudante-$alvo.exe"
+          bun run tauri build --config src-tauri/tauri.instalador.conf.json --bundles nsis
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe) saida/atual-setup.exe
+          Remove-Item -Recurse src-tauri/target/release/bundle/nsis
+          '{"version":"9.9.9"}' | Set-Content versao.json
+          bun run tauri build --config src-tauri/tauri.instalador.conf.json --config versao.json --bundles nsis
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe) saida/novo-setup.exe
+          $json = cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --no-run --message-format=json
+          $exe = $json | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.executable -and $_.profile.test } | Select-Object -Last 1
+          Copy-Item $exe.executable saida/testes.exe
+          Get-FileHash saida/* | Format-List Path, Hash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qa-instaladores
+          path: saida
+          retention-days: 7
+
+  caso:
+    needs: construir
+    runs-on: windows-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        uac: [como-esta]
+        caso:
+          - admin-apagando
+          - admin-mantendo
+          - comum-outro-admin
+          - executar-como-admin
+          - shell-elevado
+          - uac-desligado
+          - sem-area-sistema
+          - sem-area-sem-explorer
+          - mensagem-arquivo-preso
+          - espera-30s
+          - atualizacao
+          - juncoes
+          - duas-contas
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - name: Como a máquina está
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: qa-instaladores
+          path: ${{ runner.temp }}/instaladores
+      - name: ${{ matrix.caso }}
         shell: pwsh
-        run: |
-          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' | Select-Object EnableLUA, ConsentPromptBehaviorAdmin, FilterAdministratorToken | Format-List
-          "sessao deste passo: $((Get-Process -Id $PID).SessionId)"
-          Get-Process explorer -IncludeUserName -ErrorAction SilentlyContinue | Format-Table Id, SessionId, UserName
-          query.exe session
-          "--- token do explorer atual"
-          $acao = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c whoami /groups > C:\Users\Public\token-runner.txt'
-          $quem = New-ScheduledTaskPrincipal -UserId "$env:USERNAME" -LogonType Interactive
-          Register-ScheduledTask -TaskName 'qa-runner' -Action $acao -Principal $quem | Out-Null
-          Start-ScheduledTask -TaskName 'qa-runner'
-          Start-Sleep 8
-          Get-Content C:\Users\Public\token-runner.txt | Select-String 'Mandatory Label|Administrators'
-          exit 0
-
-      - name: Sessão com área de trabalho (conta administradora e conta comum)
-        shell: pwsh
-        run: |
-          foreach ($u in 'qaadmin', 'qacomum') {
-            $senha = 'Aa1!' + [guid]::NewGuid().ToString('N').Substring(0, 12)
-            New-LocalUser -Name $u -Password (ConvertTo-SecureString $senha -AsPlainText -Force) | Out-Null
-            Add-LocalGroupMember -Group 'Users' -Member $u -ErrorAction SilentlyContinue
-            if ($u -eq 'qaadmin') { Add-LocalGroupMember -Group 'Administrators' -Member $u }
-            ./scripts/qa/sessao.ps1 -Usuario $u -Senha $senha
-          }
-          Start-Sleep 20
-          query.exe session
-          Get-Process explorer -IncludeUserName | Format-Table Id, SessionId, UserName
-          Invoke-WebRequest https://live.sysinternals.com/PsExec64.exe -OutFile "$env:RUNNER_TEMP\psexec.exe"
-          foreach ($p in Get-Process explorer -IncludeUserName | Where-Object UserName -like '*\qa*') {
-            "--- $($p.UserName) sessao $($p.SessionId)"
-            $saida = "C:\Users\Public\token-$($p.SessionId).txt"
-            # Lanca um comando dentro da sessao, pelo token do proprio shell (tarefa interativa).
-            $acao = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c whoami /all > $saida"
-            $quem = New-ScheduledTaskPrincipal -UserId $p.UserName -LogonType Interactive
-            Register-ScheduledTask -TaskName "qa-$($p.SessionId)" -Action $acao -Principal $quem | Out-Null
-            Start-ScheduledTask -TaskName "qa-$($p.SessionId)"
-            Start-Sleep 8
-            Get-Content $saida | Select-String 'Mandatory Label|Administrators'
-          }
-          exit 0
+        env:
+          QA_ARTEFATOS: ${{ runner.temp }}\instaladores
+        run: ./scripts/qa/casos.ps1 -Caso ${{ matrix.caso }} -Instalador "$env:QA_ARTEFATOS\atual-setup.exe" -InstaladorNovo "$env:QA_ARTEFATOS\novo-setup.exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-resultado-${{ matrix.caso }}
+          path: ${{ runner.temp }}/resultado
+          retention-days: 14
