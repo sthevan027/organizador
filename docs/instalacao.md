@@ -46,12 +46,20 @@ desinstalador sem avisar que é uma atualização, e ele remove o aviso. O app c
 instalado, mas o aviso fica desligado: **ligue de novo na tela "Aviso semanal" do app**.
 Isso não acontece quando o instalador é chamado com `/UPDATE`.
 
-Se o desinstalador for aberto por **outro** usuário administrador (você digita a
-senha de outra conta na janela de permissão), o aviso é removido na conta que está
-com a área de trabalho aberta. Se ele sobrar, só tenta abrir um programa que não
-existe mais e é inofensivo: entre com o usuário original e rode
-`schtasks /Delete /TN "Varrebit - Aviso semanal" /F`. O melhor caminho é
-**desligar o aviso no app antes de desinstalar**.
+**O aviso semanal é por conta.** Desinstalar tira o aviso de quem desinstalou (e o da
+conta que está com a área de trabalho aberta, se for outra, por exemplo quando você
+digita a senha de outro administrador na janela de permissão). O de outras contas do
+computador pode sobrar: só tenta abrir um programa que não existe mais e é inofensivo.
+Para tirar, entre na conta que ligou o aviso e rode no PowerShell:
+
+```powershell
+Get-ScheduledTask -TaskName "Varrebit - Aviso semanal*" | Unregister-ScheduledTask
+```
+
+O caminho mais simples continua sendo **cada conta desligar o aviso no app antes de
+desinstalar**. Se a desinstalação rodar como SYSTEM (ferramenta de gestão, sem área de
+trabalho), saem as tarefas de aviso de todas as contas, mas ficam as chaves de cada
+pessoa e o `aviso.json`.
 
 ## O que vai para a Lixeira e o que é apagado de vez
 
