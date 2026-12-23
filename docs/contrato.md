@@ -188,3 +188,31 @@ Cobertos: todos os P1 e os P2 da seção 6 de `organizador-telas.md`, com `valid
 - **Apagar `Windows\Temp` com administrador sem corrida de atalho:** o ajudante não apaga por caminho. Abre cada pasta e arquivo por handle sem seguir atalho (ponto de reparse é pulado), lê tipo, idade e tamanho do próprio handle, confere que o caminho final está dentro de `Windows\Temp`, mantém cada pasta aberta sem permitir renomear/apagar enquanto trabalha nela e apaga pelo handle. Subpastas continuam sendo limpas (pasta só sai se ficou vazia e já era velha); arquivo com mais de um link duro fica. Código em `src-tauri/src/ajudante/seguro.rs`. `Program Files` (que decide se o ajudante é confiável) vem das pastas conhecidas do Windows, não de variável de ambiente. `religar_hibernacao` reserva a vaga da operação durante a chamada (limpeza, análise ou outro religar nesse meio recebem `ja_existe_operacao_em_andamento`).
 - **Limites conhecidos da limpeza de `Windows\Temp` com administrador:** (a) uma pasta que outro programa mantém aberta sem permitir apagar/renomear (sem `FILE_SHARE_DELETE`) é pulada junto com o conteúdo velho dela; fica para a próxima limpeza. (b) Um nome com UTF-16 inválido (par substituto solto) nunca é apagado, porque o caminho é convertido com perda. Nos dois casos o erro é para o lado seguro: nada é apagado a mais.
 - **CI:** o job `sondagem-windows` só informa admin, UAC, unidades C: e D: e `LongPathsEnabled` do runner, sem variáveis de ambiente.
+
+## Atualização do app (proposta, ainda não implementada)
+
+A tela não fala com a internet nem com o plugin de atualização: só com os dois comandos e o evento abaixo.
+
+| Comando | Entrada | Saída |
+|---|---|---|
+| `procurar_atualizacao` | `{ automatica }` | `EstadoAtualizacao` |
+| `instalar_atualizacao` | , | , (o app fecha, instala e reabre sozinho) |
+
+`EstadoAtualizacao`: `{ situacao, versao_atual, versao_nova?, novidades? }`, com `situacao` em `em_dia`, `disponivel` ou `erro`. `versao_nova` e `novidades` só existem em `disponivel`.
+
+- `automatica: true` é a procura ao abrir o app: vai à internet no máximo uma vez por dia; antes disso devolve o último resultado guardado. `automatica: false` é o botão: procura na hora.
+- `situacao: "erro"` (sem internet, por exemplo): na procura automática a tela não mostra nada; no botão, "Não consegui verificar agora".
+- `novidades` é texto de fora do app: mostrar como texto puro, nunca como HTML ou link clicável.
+- `instalar_atualizacao` só é chamada depois do clique da pessoa. Antes de fechar, o Windows pede permissão de administrador.
+
+Evento `progresso_atualizacao`: `{ baixado, total }`, em bytes. `total` pode ser `null` (barra indeterminada).
+
+Erros de `instalar_atualizacao`:
+
+| Código | Quando |
+|---|---|
+| `atualizacao_bloqueada_por_operacao` | há análise, limpeza ou religar hibernação em andamento |
+| `atualizacao_em_andamento` | já há uma instalação em curso. `iniciar_analise`, `limpar` e `religar_hibernacao` também respondem isto enquanto ela durar |
+| `atualizacao_indisponivel` | não há versão maior, ou não deu para consultar ou baixar |
+| `atualizacao_recusada` | o arquivo baixado não passou nas conferências. Nada foi executado |
+| `admin_negado` | a permissão do Windows foi negada. Nada mudou |
