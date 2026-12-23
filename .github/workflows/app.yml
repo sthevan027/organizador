@@ -309,11 +309,20 @@ jobs:
 
       - name: Desinstalar pela primeira conta
         shell: pwsh
-        run: ./scripts/testar-instalador.ps1 -Passo desinstalar
+        run: ./scripts/testar-instalador.ps1 -Passo desinstalar -SemApp
 
       - name: A tarefa da outra conta continua
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo conferir-contas
+
+      # Ciclo 7: desinstalação por ferramenta de gestão (SYSTEM).
+      - name: Instalar para o sétimo ciclo
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo instalar -Instalador "${{ steps.setup.outputs.caminho }}"
+
+      - name: Desinstalar como SYSTEM
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo desinstalar -ComoSistema
 
   # A atualização de ponta a ponta, com chaves de teste: a versão instalada
   # recebe a seguinte, e o que não confere é recusado. O app é compilado só para

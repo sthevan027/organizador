@@ -74,10 +74,34 @@ Var DadosPodemTerFicado
     ${EndIf}
     ; Garantia para quando não há como rodar como usuário comum (sem área de
     ; trabalho aberta): tira a tarefa e as chaves com ferramentas do Windows.
-    ; A tarefa tem o SID da conta no nome: sai a de quem está desinstalando. Como
-    ; SYSTEM não há "a conta": saem as de aviso de todas.
-    nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$s = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; if ($$s -eq 'S-1-5-18') { $$s = '*' } else { $$s = ' ' + $$s }; Get-ScheduledTask -TaskPath '\' -TaskName ('Varrebit - Aviso semanal' + $$s) -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$$false"`
-    Pop $0
+    ; A tarefa tem o SID da conta no nome: sai a de quem está desinstalando.
+    ; TOKEN_USER começa pelo ponteiro do SID. Sem SID, nada é apagado.
+    StrCpy $4 ""
+    System::Call 'kernel32::GetCurrentProcess() p .r0'
+    System::Call 'advapi32::OpenProcessToken(p r0, i 8, *p .r1) i .r2'
+    ${If} $2 <> 0
+      System::Alloc 256
+      Pop $3
+      System::Call 'advapi32::GetTokenInformation(p r1, i 1, p r3, i 256, *i .r0) i .r2'
+      ${If} $2 <> 0
+        System::Call '*$3(p .r0)'
+        System::Call 'advapi32::ConvertSidToStringSidW(p r0, *p .r5) i .r2'
+        ${If} $2 <> 0
+          System::Call 'kernel32::lstrcpynW(w .r4, p r5, i ${NSIS_MAX_STRLEN})'
+          System::Call 'kernel32::LocalFree(p r5)'
+        ${EndIf}
+      ${EndIf}
+      System::Free $3
+      System::Call 'kernel32::CloseHandle(p r1)'
+    ${EndIf}
+    ${If} $4 == "S-1-5-18"
+      ; Como SYSTEM não há "a conta": saem as de aviso de todas.
+      nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$env:PSModulePath = $$PSHOME + '\Modules'; Get-ScheduledTask -TaskPath '\' -TaskName 'Varrebit - Aviso semanal*' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$$false"`
+      Pop $0
+    ${ElseIf} $4 != ""
+      nsExec::Exec `"$SYSDIR\schtasks.exe" /Delete /F /TN "Varrebit - Aviso semanal $4"`
+      Pop $0
+    ${EndIf}
     DeleteRegKey HKCU "Software\Classes\varrebit-aviso"
     DeleteRegKey HKCU "Software\Classes\AppUserModelId\com.sthevandev.varrebit"
   ${EndIf}
