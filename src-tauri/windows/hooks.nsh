@@ -14,6 +14,8 @@
 
 ; 1 quando a pessoa pediu para apagar os dados (caixa marcada ou /DELETEAPPDATA).
 Var ApagarDadosPedido
+; 1 quando foi pedido e o app não abriu ou não terminou no prazo.
+Var DadosPodemTerFicado
 
 ; Antes de apagar os arquivos: o app tira o aviso semanal (tarefa do Agendador
 ; e chaves do usuário) e, se pedido, apaga os dados. Roda como usuário comum,
@@ -25,6 +27,7 @@ Var ApagarDadosPedido
   ; Fecha o app antes: aberto, ele seguraria os dados e a chamada abaixo.
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   StrCpy $ApagarDadosPedido 0
+  StrCpy $DadosPodemTerFicado 0
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1
     StrCpy $ApagarDadosPedido 1
@@ -50,6 +53,12 @@ Var ApagarDadosPedido
         IntOp $2 $2 + 1
       ${Loop}
     ${EndIf}
+    ${If} $ApagarDadosPedido = 1
+      ${If} $0 <> 0
+      ${OrIf} $2 >= 60
+        StrCpy $DadosPodemTerFicado 1
+      ${EndIf}
+    ${EndIf}
     ; Garantia para quando não há como rodar como usuário comum (sem área de
     ; trabalho aberta): tira a tarefa e as chaves com ferramentas do Windows.
     nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN "Organizador - Aviso semanal" /F'
@@ -67,5 +76,10 @@ Var ApagarDadosPedido
     DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
     DeleteRegKey /ifempty HKCU "${MANUPRODUCTKEY}"
     DeleteRegKey /ifempty HKCU "${MANUKEY}"
+  ${EndIf}
+  ; Os nomes vão sem expandir: aqui as variáveis podem ser de outra conta. O
+  ; código de saída continua o de sucesso, porque o programa saiu.
+  ${If} $DadosPodemTerFicado = 1
+    MessageBox MB_ICONEXCLAMATION "O Organizador foi desinstalado, mas os dados dele podem ter ficado neste computador.$\r$\n$\r$\n%LOCALAPPDATA%\Organizador$\r$\n%LOCALAPPDATA%\com.sthevandev.organizador$\r$\n%APPDATA%\com.sthevandev.organizador" /SD IDOK
   ${EndIf}
 !macroend

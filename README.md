@@ -79,7 +79,7 @@ aplicativo** no desinstalador (ou use `/S /DELETEAPPDATA` na linha de comando).
 
 Os dados são apagados pelo próprio app, como usuário comum, na conta que está com a
 área de trabalho aberta. **Sem área de trabalho aberta (por exemplo, numa instalação
-remota como serviço), os dados ficam**; apague as três pastas acima à mão. Se uma
+remota como serviço), os dados ficam**; apague as três pastas acima à mão. Se o app não abrir ou passar do prazo, o desinstalador avisa. Se uma
 delas for um atalho ou junção, ela e o destino ficam como estão. Se o app estiver
 aberto, o desinstalador o fecha antes (na tela, pergunta antes de fechar).
 

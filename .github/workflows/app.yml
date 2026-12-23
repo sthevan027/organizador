@@ -265,3 +265,20 @@ jobs:
       - name: Nada sobra depois do app aberto
         shell: pwsh
         run: ./scripts/testar-instalador.ps1 -Passo restos -ApagarDados
+
+      # Ciclo 5: o app nao abre na desinstalacao.
+      - name: Instalar para o quinto ciclo
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo instalar -Instalador "${{ steps.setup.outputs.caminho }}"
+
+      - name: Criar arquivos nas pastas de dados (quinto ciclo)
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo semear
+
+      - name: Desinstalar sem o app, apagando os dados
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo desinstalar -ApagarDados -SemApp
+
+      - name: Os dados ficam e nada prende o desinstalador
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo restos -SemApp

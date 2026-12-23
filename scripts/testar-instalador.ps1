@@ -6,8 +6,8 @@
   Uso (pela CI):
     testar-instalador.ps1 -Passo instalar -Instalador <setup.exe>
     testar-instalador.ps1 -Passo semear
-    testar-instalador.ps1 -Passo desinstalar [-ApagarDados] [-ComAppAberto]
-    testar-instalador.ps1 -Passo restos [-ApagarDados]
+    testar-instalador.ps1 -Passo desinstalar [-ApagarDados] [-ComAppAberto] [-SemApp]
+    testar-instalador.ps1 -Passo restos [-ApagarDados] [-SemApp]
     testar-instalador.ps1 -Passo recusa -Instalador <setup.exe>
     testar-instalador.ps1 -Passo redirecionar
     testar-instalador.ps1 -Passo conferir-redirecionada
@@ -16,7 +16,9 @@ param(
   [Parameter(Mandatory)][ValidateSet('instalar', 'desinstalar', 'restos', 'recusa', 'redirecionar', 'conferir-redirecionada', 'semear')][string]$Passo,
   [string]$Instalador,
   [switch]$ApagarDados,
-  [switch]$ComAppAberto
+  [switch]$ComAppAberto,
+  # O app nao pode ser aberto na desinstalacao: os dados pedidos ficam.
+  [switch]$SemApp
 )
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) {
@@ -161,6 +163,7 @@ switch ($Passo) {
       $webview = Join-Path $env:LOCALAPPDATA 'com.sthevandev.organizador\EBWebView'
       if (-not (Test-Path $webview)) { Erro 'o navegador embutido nao abriu' ; break }
     }
+    if ($SemApp) { Remove-Item $exe }
     $p = Start-Process -FilePath $un -ArgumentList $parametros -Wait -PassThru
     Write-Host "desinstalador saiu com codigo $($p.ExitCode)"
     # O desinstalador do NSIS passa o trabalho a uma copia temporaria e volta antes
@@ -177,7 +180,14 @@ switch ($Passo) {
     foreach ($k in ChavesDoAviso) { Erro "chave do aviso ficou: $k" }
     Get-Process -Name 'organizador*' -ErrorAction SilentlyContinue | ForEach-Object { Erro "processo ficou: $($_.Name)" }
     $chaveInst = @(ChaveDoInstalador)
-    if ($ApagarDados) {
+    if ($SemApp) {
+      foreach ($d in @($dados) + $doNavegador) {
+        if (-not (Test-Path $d)) { Erro "sem o app, a pasta devia ter ficado: $d" }
+      }
+      foreach ($k in $chaveInst) { Erro "chave do instalador ficou mesmo com /DELETEAPPDATA: $k" }
+      # A copia do desinstalador ja terminou: nenhuma mensagem segurou o modo silencioso.
+      Get-Process -Name 'Un_*', 'Au_*' -ErrorAction SilentlyContinue | ForEach-Object { Erro "desinstalador ainda aberto: $($_.Name)" }
+    } elseif ($ApagarDados) {
       if (Test-Path $dados) { Erro "pasta de dados ficou mesmo com /DELETEAPPDATA: $dados" }
       foreach ($k in $chaveInst) { Erro "chave do instalador ficou mesmo com /DELETEAPPDATA: $k" }
       foreach ($d in $doNavegador) {
