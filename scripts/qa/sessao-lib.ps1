@@ -72,7 +72,8 @@ function DesinstalarPelaTela([bool]$apagar, [string]$rotulo) {
       "MENSAGEM apos $([int]((Get-Date) - $inicio).TotalSeconds) s: $($msg.Texto)"
       Start-Sleep 1; [void][Win]::SetForegroundWindow($msg.Janela); Start-Sleep 1
       Foto "$rotulo-mensagem"
-      [void][Win]::PostMessage($msg.Janela, 0x0111, [IntPtr]1, [IntPtr]::Zero)
+      # Numa caixa so com OK o botao nao tem o numero 1: aperta o proprio botao.
+      $c | Where-Object { $_.Classe -eq 'Button' -and $_.Janela -eq $msg.Janela -and ($_.Texto -replace '&', '') -eq 'OK' } | ForEach-Object { Apertar $_ }
       Start-Sleep 2; $c = @(Controles)
     }
     if (-not $confirmou) {
