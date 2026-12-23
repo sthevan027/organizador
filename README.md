@@ -46,8 +46,8 @@ parado ou ocupando espaço à toa e **só apaga o que você aprovar**.
   componentes antigos do Windows (`Dism /StartComponentCleanup`, sem `/ResetBase`,
   lento e sem volta) e hibernação (desliga e apaga o arquivo; dá para religar).
   Se você negar a permissão, o app segue funcionando e o restante não muda.
-- Não manda nada para a internet, não coleta dados e não fica rodando em segundo
-  plano. O aviso semanal é uma tarefa do Agendador do Windows que só **lê** o disco.
+- **Não envia nenhum dado seu.** Só consulta o GitHub para saber se há versão nova.
+  Não fica rodando em segundo plano. O aviso semanal é uma tarefa do Agendador do Windows que só **lê** o disco.
 - Não segue atalhos de pasta (junction e link simbólico) para fora do que analisou.
 
 ## Instalar
