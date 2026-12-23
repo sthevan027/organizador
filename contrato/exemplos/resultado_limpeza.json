@@ -1,0 +1,52 @@
+{
+  "limpeza_id": "8a0d7f6e-0c1b-4c55-a0f7-6c2d1e9b3a21",
+  "analise_id": "5f1c2b9e-3a47-4d0e-9b1a-7c8d2e4f6a10",
+  "estado": "concluida",
+  "iniciada_em": "2026-12-21T12:10:00Z",
+  "terminada_em": "2026-12-21T12:10:42Z",
+  "bytes_anunciados": 7500000000,
+  "bytes_liberados": 1480000000,
+  "bytes_enviados_lixeira": 2000000000,
+  "bytes_nao_apagados": 4020000000,
+  "apagados": [
+    {
+      "codigo": "temporarios_usuario",
+      "item_pai": null,
+      "nome": "Arquivos temporários",
+      "destino": "definitivo",
+      "arquivos_apagados": 4180,
+      "bytes_liberados": 1480000000,
+      "bytes_enviados_lixeira": 0,
+      "sem_lixeira": false
+    },
+    {
+      "codigo": "downloads_antigos_01",
+      "item_pai": "downloads_antigos",
+      "nome": "instalador_antigo.exe",
+      "destino": "lixeira",
+      "arquivos_apagados": 60,
+      "bytes_liberados": 0,
+      "bytes_enviados_lixeira": 2000000000,
+      "sem_lixeira": false
+    }
+  ],
+  "pulados": [
+    {
+      "codigo": "temporarios_usuario",
+      "item_pai": null,
+      "nome": "Arquivos temporários",
+      "motivo": "em_uso",
+      "arquivos_pulados": 20,
+      "bytes_nao_apagados": 20000000
+    }
+  ],
+  "erros": [
+    {
+      "codigo": "hibernacao",
+      "item_pai": null,
+      "nome": "Arquivo de hibernação",
+      "erro": "sem_permissao",
+      "bytes_nao_apagados": 4000000000
+    }
+  ]
+}

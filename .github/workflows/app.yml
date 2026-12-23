@@ -1,0 +1,284 @@
+name: App (Tauri)
+
+on:
+  push:
+    branches: [main, "refactor/**", "claude/*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+          components: rustfmt, clippy
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+
+      - run: bun install --frozen-lockfile
+
+      - name: Rust - formatação
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+
+      - name: Rust - clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+
+      - name: Rust - testes
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+
+      # B1: a Lixeira de verdade do Windows, só com arquivos criados pelos
+      # testes numa pasta temporária (recuperáveis). O caso "o Windows
+      # apagaria de vez" mexe numa preferência do usuário da CI e a devolve.
+      - name: Rust - Lixeira real (só arquivos do teste)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked real_lixeira -- --include-ignored --nocapture
+
+      - name: Rust - Agendador e notificação reais (tarefa de teste, removida no fim)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked real_aviso_ -- --include-ignored --nocapture
+
+      - name: Rust - clippy e testes com a raiz de teste
+        run: |
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked --features raiz-de-teste -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --features raiz-de-teste
+
+      # O app final não pode abortar no pânico: o motor transforma o pânico de
+      # uma tarefa em "falhou" (catch_unwind), o que exige o modo de desenrolar.
+      - name: Rust - pânico numa tarefa vira falhou (build final)
+        shell: bash
+        run: |
+          if grep -E '^[[:space:]]*panic[[:space:]]*=[[:space:]]*"abort"' src-tauri/Cargo.toml; then
+            echo "o perfil release não pode ter panic = abort"; exit 1
+          fi
+          cargo test --manifest-path src-tauri/Cargo.toml --release --locked panico_
+
+      # E24: o build final não pode aceitar nem conter a raiz de teste.
+      - name: Rust - build final recusa a raiz de teste (E24)
+        shell: bash
+        run: |
+          cargo build --manifest-path src-tauri/Cargo.toml --release --locked --example analisar
+          exe=src-tauri/target/release/examples/analisar.exe
+          for texto in "raiz-de-teste" "ORGANIZADOR_RAIZ_DE_TESTE"; do
+            if grep -a -F -q -- "$texto" "$exe"; then
+              echo "o binario final contem o texto '$texto'"; exit 1
+            fi
+          done
+          pasta=$(mktemp -d)
+          set +e
+          "$exe" --raiz-de-teste "$pasta"
+          codigo=$?
+          set -e
+          if [ "$codigo" -ne 2 ]; then
+            echo "o argumento devia ser recusado com codigo 2, veio $codigo"; exit 1
+          fi
+          # A variavel de ambiente e ignorada: a analise roda (so leitura) nas pastas reais.
+          ORGANIZADOR_RAIZ_DE_TESTE="$pasta" "$exe" > saida-analise.txt
+          if grep -a -F -q -- "$pasta" saida-analise.txt; then
+            echo "a saida citou a raiz de teste"; exit 1
+          fi
+
+      - name: Tela - tipos
+        run: bunx tsc --noEmit
+
+      - name: Tela - testes
+        run: bun run test
+
+  # Tarefa 8: o ajudante com administrador, de verdade, na máquina descartável
+  # do GitHub (já é administrador). Nunca roda no computador de quem desenvolve:
+  # os testes só agem com GITHUB_ACTIONS. O pedido de permissão (UAC) não existe
+  # aqui; ele é coberto com um dublê nos testes comuns.
+  ajudante-admin:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+
+      - name: Windows\Temp e hibernação reais (desliga e religa)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked -- real_ajudante_t real_ajudante_h --include-ignored --nocapture
+
+  # Separado: a limpeza de componentes do Windows (DISM) é lenta.
+  ajudante-dism:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+
+      - name: DISM real (StartComponentCleanup, sem ResetBase)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked real_ajudante_componentes -- --include-ignored --nocapture
+
+  # Tarefa 9: o instalador (NSIS, por máquina, em Program Files) e o teste de
+  # instalar e desinstalar de verdade. Só aqui, na máquina descartável do GitHub
+  # (já é administrador): nunca no computador de quem desenvolve. O instalador
+  # sai como artefato do CI (versão de teste); nada é publicado.
+  instalador:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+
+      - run: bun install --frozen-lockfile
+
+      # O ajudante entra no instalador como "sidecar": o Tauri pede o arquivo com o
+      # sufixo do alvo e o instala sem ele, ao lado do app.
+      - name: Ajudante com administrador (para o instalador)
+        shell: bash
+        run: |
+          cargo build --manifest-path src-tauri/Cargo.toml --release --locked --bin organizador-ajudante
+          alvo=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p src-tauri/binaries
+          cp src-tauri/target/release/organizador-ajudante.exe "src-tauri/binaries/organizador-ajudante-$alvo.exe"
+
+      - name: Instalador NSIS
+        run: bun run tauri build --config src-tauri/tauri.instalador.conf.json --bundles nsis
+
+      - name: Instalador - nome e SHA-256
+        id: setup
+        shell: pwsh
+        run: |
+          $arq = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter '*-setup.exe' | Select-Object -First 1
+          if (-not $arq) { throw 'o instalador nao foi gerado' }
+          $hash = (Get-FileHash $arq.FullName -Algorithm SHA256).Hash
+          Write-Host "$($arq.Name)  sha256 $hash"
+          "caminho=$($arq.FullName)" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: organizador-instalador-teste
+          path: ${{ steps.setup.outputs.caminho }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Pasta fora de Program Files é recusada
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo recusa -Instalador "${{ steps.setup.outputs.caminho }}"
+
+      # Ciclo 1: instala, confere, liga o aviso, desinstala (sem apagar dados).
+      - name: Instalar em silêncio (/S)
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo instalar -Instalador "${{ steps.setup.outputs.caminho }}"
+
+      - name: O ajudante instalado é aceito pelo app e o aviso é ligado
+        shell: pwsh
+        env:
+          ORGANIZADOR_EXE_INSTALADO: C:\Program Files\Organizador\organizador.exe
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked real_instalacao_ -- --include-ignored --nocapture --test-threads=1
+
+      - name: Desinstalar em silêncio (/S)
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo desinstalar
+
+      - name: Nada sobra (exceto o que fica de propósito)
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo restos
+
+      # Ciclo 2: o mesmo, mas apagando os dados do app (/DELETEAPPDATA).
+      - name: Instalar de novo
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo instalar -Instalador "${{ steps.setup.outputs.caminho }}"
+
+      - name: Ligar o aviso de novo
+        shell: pwsh
+        env:
+          ORGANIZADOR_EXE_INSTALADO: C:\Program Files\Organizador\organizador.exe
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked real_instalacao_liga_o_aviso -- --include-ignored --nocapture
+
+      - name: Criar arquivos nas pastas de dados
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo semear
+
+      - name: Desinstalar apagando os dados (/S /DELETEAPPDATA)
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo desinstalar -ApagarDados
+
+      - name: Nada sobra, nem os dados
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo restos -ApagarDados
+
+      # Ciclo 3: as pastas de dados apontam para outro lugar.
+      - name: Instalar para o terceiro ciclo
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo instalar -Instalador "${{ steps.setup.outputs.caminho }}"
+
+      - name: Pastas de dados redirecionadas
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo redirecionar
+
+      - name: Desinstalar apagando os dados
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo desinstalar -ApagarDados
+
+      - name: Os destinos continuam inteiros
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo conferir-redirecionada
+
+      # Ciclo 4: desinstalar com o app aberto.
+      - name: Instalar para o quarto ciclo
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo instalar -Instalador "${{ steps.setup.outputs.caminho }}"
+
+      - name: Criar arquivos nas pastas de dados (quarto ciclo)
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo semear
+
+      - name: Desinstalar com o app aberto, apagando os dados
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo desinstalar -ApagarDados -ComAppAberto
+
+      - name: Nada sobra depois do app aberto
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo restos -ApagarDados
+
+      # Ciclo 5: o app nao abre na desinstalacao.
+      - name: Instalar para o quinto ciclo
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo instalar -Instalador "${{ steps.setup.outputs.caminho }}"
+
+      - name: Criar arquivos nas pastas de dados (quinto ciclo)
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo semear
+
+      - name: Desinstalar sem o app, apagando os dados
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo desinstalar -ApagarDados -SemApp
+
+      - name: Os dados ficam e nada prende o desinstalador
+        shell: pwsh
+        run: ./scripts/testar-instalador.ps1 -Passo restos -SemApp

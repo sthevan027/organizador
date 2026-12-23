@@ -7,45 +7,40 @@ on:
     branches: ["main"]
 
 jobs:
-  test:
-    name: Testes — Python ${{ matrix.python-version }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.10", "3.12", "3.13"]
-
+  # Só informa como é o runner Windows. Não falha o CI e não imprime
+  # variáveis de ambiente, nomes de usuário nem segredos.
+  sondagem-windows:
+    name: Sondagem do runner Windows
+    runs-on: windows-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
-      - name: Checkout do código
-        uses: actions/checkout@v4
-
-      - name: Configurar Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Instalar dependências de teste
+      - name: Mostrar admin, UAC, unidades e caminhos longos
+        shell: pwsh
         run: |
-          python -m pip install --upgrade pip
-          pip install pytest pytest-cov
+          $ErrorActionPreference = 'Continue'
+          $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+          $admin = ([Security.Principal.WindowsPrincipal]$id).IsInRole(
+            [Security.Principal.WindowsBuiltInRole]::Administrator)
+          "usuario_e_admin: $admin"
 
-      - name: Executar testes
-        run: |
-          pytest tests/ -v --tb=short \
-            --cov=organizer \
-            --cov-report=term-missing \
-            --cov-fail-under=80
+          $sys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+          $uac = Get-ItemProperty -Path $sys -ErrorAction SilentlyContinue
+          "UAC EnableLUA: $($uac.EnableLUA)"
+          "UAC ConsentPromptBehaviorAdmin: $($uac.ConsentPromptBehaviorAdmin)"
 
-      - name: Verificar CLI (--help funciona)
-        run: python organizer.py --help
+          $fs = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
+          $lp = (Get-ItemProperty -Path $fs -Name LongPathsEnabled -ErrorAction SilentlyContinue).LongPathsEnabled
+          "LongPathsEnabled: $lp"
 
-      - name: Verificar CLI (dry-run em pasta temporária)
-        run: |
-          mkdir -p /tmp/test_downloads
-          touch /tmp/test_downloads/foto.jpg
-          touch /tmp/test_downloads/documento.pdf
-          touch /tmp/test_downloads/musica.mp3
-          python organizer.py \
-            --source /tmp/test_downloads \
-            --dry-run \
-            --mode move
+          foreach ($letra in 'C', 'D') {
+            $d = Get-PSDrive -Name $letra -PSProvider FileSystem -ErrorAction SilentlyContinue
+            if ($d) {
+              $livreGb = [math]::Round($d.Free / 1GB, 1)
+              $usadoGb = [math]::Round($d.Used / 1GB, 1)
+              "unidade ${letra}: existe, livre ${livreGb} GB, usado ${usadoGb} GB"
+            } else {
+              "unidade ${letra}: nao existe"
+            }
+          }

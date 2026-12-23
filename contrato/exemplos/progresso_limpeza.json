@@ -1,0 +1,10 @@
+{
+  "operacao_id": "8a0d7f6e-0c1b-4c55-a0f7-6c2d1e9b3a21",
+  "estado": "cancelando",
+  "item_atual": "downloads_antigos_01",
+  "itens_concluidos": 1,
+  "itens_total": 4,
+  "bytes_liberados": 1480000000,
+  "bytes_enviados_lixeira": 0,
+  "erro": null
+}

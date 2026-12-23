@@ -1,0 +1,6 @@
+{
+  "config": { "ligado": true, "dia": "sexta", "hora": 18, "minuto": 30 },
+  "agendamento_ativo": true,
+  "proxima_execucao": "2026-12-25T20:30:00Z",
+  "ultimo_resultado": { "executado_em": "2026-12-18T20:30:00Z", "estado": "concluida", "bytes_encontrados": 5200000000 }
+}

@@ -1,0 +1,52 @@
+{
+  "analise_id": "5f1c2b9e-3a47-4d0e-9b1a-7c8d2e4f6a10",
+  "bytes_total": 7500000000,
+  "bytes_para_lixeira": 2000000000,
+  "bytes_definitivos": 5500000000,
+  "bytes_pulados": 1200000000,
+  "itens": [
+    {
+      "codigo": "temporarios_usuario",
+      "item_pai": null,
+      "nome": "Arquivos temporários",
+      "destino": "definitivo",
+      "tamanho_bytes": 1500000000,
+      "precisa_admin": false,
+      "sera_pulado": null,
+      "tamanho_estimado": false
+    },
+    {
+      "codigo": "downloads_antigos_01",
+      "item_pai": "downloads_antigos",
+      "nome": "instalador_antigo.exe",
+      "destino": "lixeira",
+      "tamanho_bytes": 2000000000,
+      "precisa_admin": false,
+      "sera_pulado": null,
+      "tamanho_estimado": false
+    },
+    {
+      "codigo": "downloads_antigos_02",
+      "item_pai": "downloads_antigos",
+      "nome": "videos_de_2023",
+      "destino": "lixeira",
+      "tamanho_bytes": 1200000000,
+      "precisa_admin": false,
+      "sera_pulado": "em_uso",
+      "tamanho_estimado": false
+    },
+    {
+      "codigo": "hibernacao",
+      "item_pai": null,
+      "nome": "Arquivo de hibernação",
+      "destino": "definitivo",
+      "tamanho_bytes": 4000000000,
+      "precisa_admin": true,
+      "sera_pulado": null,
+      "tamanho_estimado": true
+    }
+  ],
+  "com_admin": [
+    "hibernacao"
+  ]
+}

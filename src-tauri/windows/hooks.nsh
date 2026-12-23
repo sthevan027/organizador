@@ -1,0 +1,85 @@
+; Ganchos do instalador NSIS (Tauri). Texto simples, sem nada que o usuário digite.
+
+; O app é instalado só dentro de Program Files (vale também para /D=).
+!macro NSIS_HOOK_PREINSTALL
+  GetFullPathName $0 "$INSTDIR"
+  StrLen $1 "$PROGRAMFILES64\"
+  StrCpy $2 "$0" $1
+  ${If} $2 != "$PROGRAMFILES64\"
+    MessageBox MB_ICONSTOP "O Organizador s${U+00F3} pode ser instalado dentro de Program Files." /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+!macroend
+
+; 1 quando a pessoa pediu para apagar os dados (caixa marcada ou /DELETEAPPDATA).
+Var ApagarDadosPedido
+; 1 quando foi pedido e o app não abriu ou não terminou no prazo.
+Var DadosPodemTerFicado
+
+; Antes de apagar os arquivos: o app tira o aviso semanal (tarefa do Agendador
+; e chaves do usuário) e, se pedido, apaga os dados. Roda como usuário comum,
+; nunca como administrador. Em atualização ($UpdateMode = 1) tudo fica como está.
+;
+; $DeleteAppDataCheckboxState fica em 0 de propósito: o desinstalador não apaga
+; nada nas pastas do usuário (só o app faz isso, como usuário comum).
+!macro NSIS_HOOK_PREUNINSTALL
+  ; Fecha o app antes: aberto, ele seguraria os dados e a chamada abaixo.
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  StrCpy $ApagarDadosPedido 0
+  StrCpy $DadosPodemTerFicado 0
+  ${If} $DeleteAppDataCheckboxState = 1
+  ${AndIf} $UpdateMode <> 1
+    StrCpy $ApagarDadosPedido 1
+  ${EndIf}
+  StrCpy $DeleteAppDataCheckboxState 0
+  ${If} $UpdateMode <> 1
+    StrCpy $3 "--remover-aviso"
+    ${If} $ApagarDadosPedido = 1
+      StrCpy $3 "--remover-aviso --apagar-dados"
+    ${EndIf}
+    nsis_tauri_utils::RunAsUser "$INSTDIR\organizador.exe" "$3"
+    Pop $0
+    ${If} $0 = 0
+      ; RunAsUser não espera: aguarda o processo sair (até 30 s).
+      StrCpy $2 0
+      ${DoWhile} $2 < 60
+        Sleep 500
+        nsis_tauri_utils::FindProcess "organizador.exe"
+        Pop $1
+        ${If} $1 <> 0
+          ${ExitDo}
+        ${EndIf}
+        IntOp $2 $2 + 1
+      ${Loop}
+    ${EndIf}
+    ${If} $ApagarDadosPedido = 1
+      ${If} $0 <> 0
+      ${OrIf} $2 >= 60
+        StrCpy $DadosPodemTerFicado 1
+      ${EndIf}
+    ${EndIf}
+    ; Garantia para quando não há como rodar como usuário comum (sem área de
+    ; trabalho aberta): tira a tarefa e as chaves com ferramentas do Windows.
+    nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN "Organizador - Aviso semanal" /F'
+    Pop $0
+    DeleteRegKey HKCU "Software\Classes\organizador-aviso"
+    DeleteRegKey HKCU "Software\Classes\AppUserModelId\com.sthevandev.organizador"
+  ${EndIf}
+!macroend
+
+; As chaves do próprio instalador, que o Tauri só tira junto com os dados.
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $ApagarDadosPedido = 1
+    DeleteRegKey SHCTX "${MANUPRODUCTKEY}"
+    DeleteRegKey /ifempty SHCTX "${MANUKEY}"
+    DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
+    DeleteRegKey /ifempty HKCU "${MANUPRODUCTKEY}"
+    DeleteRegKey /ifempty HKCU "${MANUKEY}"
+  ${EndIf}
+  ; Os nomes vão sem expandir: aqui as variáveis podem ser de outra conta. O
+  ; código de saída continua o de sucesso, porque o programa saiu.
+  ${If} $DadosPodemTerFicado = 1
+    MessageBox MB_ICONEXCLAMATION "O Organizador foi desinstalado, mas os dados dele podem ter ficado neste computador.$\r$\n$\r$\n%LOCALAPPDATA%\Organizador$\r$\n%LOCALAPPDATA%\com.sthevandev.organizador$\r$\n%APPDATA%\com.sthevandev.organizador" /SD IDOK
+  ${EndIf}
+!macroend
