@@ -303,6 +303,7 @@ export type CodigoErro =
   | "item_bloqueado"
   | "acao_nao_permitida"
   | "admin_negado"
+  | "resultado_incerto"
   | "sem_permissao"
   | "disco_ausente"
   | "historico_indisponivel"
@@ -459,6 +460,7 @@ export const CODIGOS_ERRO: readonly CodigoErro[] = [
   "item_bloqueado",
   "acao_nao_permitida",
   "admin_negado",
+  "resultado_incerto",
   "sem_permissao",
   "disco_ausente",
   "historico_indisponivel",

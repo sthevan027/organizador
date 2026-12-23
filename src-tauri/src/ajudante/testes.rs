@@ -9,6 +9,7 @@
 use super::cliente::{AdminDoAjudante, Lancador, Lancamento};
 use super::*;
 use crate::analise::limpeza::Admin;
+use crate::analise::limpeza::FalhaAdmin;
 use std::cell::{Cell, RefCell};
 use std::fs;
 use std::sync::{Arc, Mutex};
@@ -641,18 +642,20 @@ fn permissao_negada_vira_negado_e_o_app_segue() {
 }
 
 #[test]
-fn falha_ao_abrir_ou_ajudante_que_recusa_ou_cai_vira_negado() {
+fn distingue_o_que_nao_comecou_do_que_nao_da_para_confirmar() {
     let i = instalacao(true, true);
-    for r in [
-        Err(Lancamento::Falhou),
-        Ok(Saida::ForaDaLista.codigo()),
-        Ok(Saida::SemAdmin.codigo()),
-        Ok(Saida::Falhou.codigo()),
-        Ok(0xC000_0005),
-        Ok(1),
+    for (r, esperado) in [
+        (Err(Lancamento::Negado), FalhaAdmin::Negado),
+        (Err(Lancamento::Falhou), FalhaAdmin::Negado),
+        (Ok(Saida::ForaDaLista.codigo()), FalhaAdmin::Negado),
+        (Ok(Saida::SemAdmin.codigo()), FalhaAdmin::Negado),
+        (Err(Lancamento::SemResposta), FalhaAdmin::Incerto),
+        (Ok(Saida::Falhou.codigo()), FalhaAdmin::Incerto),
+        (Ok(0xC000_0005), FalhaAdmin::Incerto),
+        (Ok(1), FalhaAdmin::Incerto),
     ] {
         let a = admin(&i, LancadorDub::novo(r));
-        assert!(a.executar("temporarios_windows").is_err(), "{r:?}");
+        assert_eq!(a.executar("temporarios_windows"), Err(esperado), "{r:?}");
     }
 }
 

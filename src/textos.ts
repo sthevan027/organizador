@@ -83,6 +83,7 @@ export const TEXTO_ERRO: Record<CodigoErro, string> = {
   item_bloqueado: "Esse item está bloqueado. Feche o programa e verifique de novo.",
   acao_nao_permitida: RECUSADO,
   admin_negado: "Você não deu permissão ao Windows.",
+  resultado_incerto: "Não conseguimos confirmar se o Windows concluiu.",
   sem_permissao: "Sem permissão para ler ou mexer nesse local.",
   disco_ausente: "Não achamos o disco.",
   historico_indisponivel: "Não conseguimos ler o histórico agora.",
