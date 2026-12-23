@@ -116,6 +116,10 @@ try {
     await nav("Início");
   }
   if (cenario === "limpeza" || cenario === "reaberto") {
+    // Ao voltar, o bloco mostra o valor antigo ate a leitura nova chegar: espera e registra o tempo.
+    const t0 = Date.now();
+    await ate(`(${BLOCO})?.innerText.includes('Liberado de verdade')`, 30000, "Inicio atualizar").catch(() => {});
+    console.log(`NOTA | ${cenario} | Inicio atualizou em ${Date.now() - t0} ms`);
     const i = await inicio();
     conferir("Inicio mostra a ultima limpeza", (liberado(i) ?? 0) > 2.5e6, i.replace(/\n/g, " / "));
     await foto(`${cenario}-inicio`);
@@ -145,7 +149,8 @@ try {
     const v = h.itens.map((x) => liberado(x.texto));
     conferir("vai ate a ultima", h.itens.length === n, `contagem por clique: ${passos.join(" > ")}`);
     conferir("sem repetir", new Set(h.itens.map((x) => x.quando)).size === n, `datas diferentes: ${new Set(h.itens.map((x) => x.quando)).size} de ${n}`);
-    conferir("da mais nova para a mais antiga", v.every((x, k) => k === 0 || x < v[k - 1]), `primeiro=${v[0]} ultimo=${v.at(-1)}`);
+    const dias = h.itens.map((x) => { const [, d, m] = x.quando.match(/^(\d\d)\/(\d\d)/); return Number(m) * 100 + Number(d); });
+    conferir("da mais nova para a mais antiga", dias.every((x, k) => k === 0 || x < dias[k - 1]), `primeiro=${h.itens[0].quando} ultimo=${h.itens.at(-1).quando} (${h.itens.at(-1).texto.split("\n")[1]})`);
     conferir("Carregar mais some no fim", !h.mais && h.alertas.length === 0, `botaoMais=${h.mais} alertas=${h.alertas.join(";") || "nenhum"}`);
     conferir("Inicio mostra a mais nova", doInicio !== null && doInicio === v[0] && i.includes(h.itens[0].quando.split(" (")[0]), i.replace(/\n/g, " / "));
     await foto(`muitas${n}-fim`);
