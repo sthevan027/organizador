@@ -5,10 +5,13 @@ Vale para a versão 2.0, que ainda é beta e não foi publicada. A v1.0.0 em Rel
 
 ## Instalar
 
+**Tinha um instalador de teste com o nome antigo, Organizador?** Desinstale antes.
+Nada é migrado: os dados antigos ficam para trás.
+
 1. Baixe o instalador `Varrebit_<versão>_x64-setup.exe`.
 2. Dê dois cliques. O Windows pede permissão de administrador: o app é instalado
    **para todos os usuários, em `C:\Program Files\Varrebit`**. É nessa pasta que
-   o ajudante com administrador (`organizador-ajudante.exe`) é aceito; fora dela, o
+   o ajudante com administrador (`varrebit-ajudante.exe`) é aceito; fora dela, o
    app não pede administrador para nada.
 3. O instalador não é assinado, então o Windows SmartScreen pode avisar
    "O Windows protegeu seu PC". Clique em "Mais informações" e depois em
@@ -24,10 +27,13 @@ Configurações do Windows > Aplicativos > Aplicativos instalados > Varrebit >
 Desinstalar. Isso remove o programa, os atalhos, a entrada em "Aplicativos
 instalados" e o **aviso semanal** (tarefa do Agendador e chaves do seu usuário).
 
+**Se o computador tem disco D:**, o histórico mora em `D:\Varrebit`. O desinstalador
+não mexe nele, nem com a caixa marcada: apague à mão, se quiser.
+
 **O que fica:** o histórico de limpezas e a configuração do aviso, em
-`%LOCALAPPDATA%\Organizador`, além dos dados do navegador embutido
-(`%APPDATA%\com.sthevandev.organizador` e `%LOCALAPPDATA%\com.sthevandev.organizador`)
-e uma chave de instalação do Windows. Para apagar tudo, marque a caixa de **apagar os dados do
+`%LOCALAPPDATA%\Varrebit`, além dos dados do navegador embutido
+(`%APPDATA%\com.sthevandev.varrebit` e `%LOCALAPPDATA%\com.sthevandev.varrebit`)
+e uma chave de instalação do Windows. Para apagar esses dados, marque a caixa de **apagar os dados do
 aplicativo** no desinstalador (ou use `/S /DELETEAPPDATA` na linha de comando).
 
 Os dados são apagados pelo próprio app, como usuário comum, na conta que está com a
@@ -47,7 +53,7 @@ Se o desinstalador for aberto por **outro** usuário administrador (você digita
 senha de outra conta na janela de permissão), o aviso é removido na conta que está
 com a área de trabalho aberta. Se ele sobrar, só tenta abrir um programa que não
 existe mais e é inofensivo: entre com o usuário original e rode
-`schtasks /Delete /TN "Organizador - Aviso semanal" /F`. O melhor caminho é
+`schtasks /Delete /TN "Varrebit - Aviso semanal" /F`. O melhor caminho é
 **desligar o aviso no app antes de desinstalar**.
 
 ## O que vai para a Lixeira e o que é apagado de vez
