@@ -99,6 +99,7 @@ describe("motor de exemplo", () => {
     expect(ehPreviaLimpeza(previa)).toBe(true);
     const { limpeza_id } = await motor.limpar({
       analise_id: analise.analise_id,
+      previa_id: previa.previa_id,
       codigos: marcados,
       confirmacao: { confirmado: true, bytes_exibidos: previa.bytes_total },
     });
@@ -120,10 +121,11 @@ describe("motor de exemplo", () => {
     await expect(
       motor.limpar({
         analise_id: analise.analise_id,
+        previa_id: previa.previa_id,
         codigos: marcados,
         confirmacao: { confirmado: true, bytes_exibidos: previa.bytes_total + 1 },
       }),
-    ).rejects.toBeTruthy();
+    ).rejects.toMatchObject({ codigo: "confirmacao_divergente" });
   });
 });
 

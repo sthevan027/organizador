@@ -392,8 +392,7 @@ describe("pedido de limpeza", () => {
   it("o resultado leva os itens que a prévia disse que ficariam de fora", async () => {
     const m = await montar();
     await irParaLista(m);
-    const previa = await previaComPulado(m);
-    const pulado = previa.itens.find((i) => i.sera_pulado !== null)!;
+    let previa = await previaComPulado(m);
     let mesa: Mesa | null = null;
     let id = "";
     const m2 = await montar({
@@ -416,6 +415,9 @@ describe("pedido de limpeza", () => {
     });
     mesa = m2;
     await irParaLista(m2);
+    // A prévia tem de ser a do motor que vai limpar.
+    previa = await previaComPulado(m2);
+    const pulado = previa.itens.find((i) => i.sera_pulado !== null)!;
     await m2.c.irParaConfirmacao();
     await m2.c.confirmar();
     m2.emitirLimpeza(progLimpeza(id, "concluida"));

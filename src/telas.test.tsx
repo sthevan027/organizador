@@ -138,6 +138,7 @@ async function limpar(cenario: Cenario, codigos?: string[]) {
   const previa = await motor.previaLimpeza({ analise_id: analise.analise_id, codigos: marcados });
   const { limpeza_id } = await motor.limpar({
     analise_id: analise.analise_id,
+    previa_id: previa.previa_id,
     codigos: marcados,
     confirmacao: { confirmado: true, bytes_exibidos: previa.bytes_total },
   });
