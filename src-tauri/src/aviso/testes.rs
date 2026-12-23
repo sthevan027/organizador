@@ -53,6 +53,15 @@ fn argumentos_escolhem_o_modo() {
     );
     // Clicar na notificação abre a janela normal, só marcada para a análise.
     assert_eq!(modo_dos_argumentos(&["--abrir-analise"]), Modo::Janela);
+    assert_eq!(
+        modo_dos_argumentos(&["--remover-aviso", "--apagar-dados"]),
+        Modo::RemoverAvisoEDados
+    );
+    assert_eq!(modo_dos_argumentos(&["--apagar-dados"]), Modo::Janela);
+    assert_eq!(
+        modo_dos_argumentos(&["--aviso-semanal", "--apagar-dados"]),
+        Modo::SoAnalisar
+    );
     assert!(abriu_pelo_aviso(&[
         "--abrir-analise",
         "organizador-aviso://analise"

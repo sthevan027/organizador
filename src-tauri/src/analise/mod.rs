@@ -673,7 +673,8 @@ impl Motor {
 
     /// Liga a hibernação de novo, pelo ajudante com administrador. Espera a
     /// resposta da permissão do Windows: chame fora da thread principal.
-    /// Sem ajudante, com a permissão negada ou com falha: `admin_negado`.
+    /// Sem ajudante ou com a permissão negada (nada mudou): `admin_negado`.
+    /// Começou e falhou ou demorou demais: `resultado_incerto`.
     pub fn religar_hibernacao(&self) -> Result<(), ErroContrato> {
         // Reserva a vaga ANTES de chamar o ajudante (a permissão do Windows
         // demora) e solta no fim, mesmo em erro: uma limpeza, uma análise ou
@@ -699,7 +700,12 @@ impl Motor {
         admin
             .executar(crate::ajudante::Acao::LigarHibernacao.codigo())
             .map(|_| ())
-            .map_err(|_| ErroContrato::novo(CodigoErro::AdminNegado))
+            .map_err(|e| {
+                ErroContrato::novo(match e {
+                    limpeza::FalhaAdmin::Negado => CodigoErro::AdminNegado,
+                    limpeza::FalhaAdmin::Incerto => CodigoErro::ResultadoIncerto,
+                })
+            })
     }
 
     pub fn historico(&self, pedido: &PedidoHistorico) -> Result<PaginaHistorico, ErroContrato> {

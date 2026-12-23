@@ -6,7 +6,7 @@ import { criarMotorExemplo } from "./motorExemplo";
 describe("App", () => {
   it("mostra o título e avisa que nada é apagado sem aprovação", () => {
     const html = renderToStaticMarkup(<App motor={criarMotorExemplo({ passoMs: 0 })} />);
-    expect(html).toContain("Organizador");
+    expect(html).toContain("Varrebit");
     expect(html).toContain("Nada é apagado sem a sua aprovação");
   });
 

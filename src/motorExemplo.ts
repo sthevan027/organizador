@@ -27,6 +27,7 @@ import {
   type ResumoLimpeza,
   type SubItem,
 } from "./contrato";
+import { PARTES } from "./partes";
 
 export type Cenario = "normal" | "vazio" | "erro_analise" | "analise_velha" | "admin_negado";
 
@@ -206,19 +207,13 @@ export interface MotorExemplo extends Motor {
   simularAbertoPeloAviso(): void;
 }
 
-const ETAPAS = [
-  "temporarios_usuario",
-  "relatorios_erro",
-  "cache_navegador",
-  "cache_npm",
-  "pastas_compilacao",
-  "node_modules_parados",
-  "lixeira",
-  "hibernacao",
-  "downloads_antigos",
-  "restos_programas",
-  "programas_grandes",
-];
+/** Em qual das partes da análise cada item de exemplo aparece. */
+function parteDoItem(codigo: string): string {
+  if ((PARTES as readonly string[]).includes(codigo)) return codigo;
+  if (codigo === "cache_navegador") return "cache_chrome";
+  if (codigo === "node_modules_parados") return "pastas_compilacao";
+  return "programas_grandes";
+}
 
 export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
   const passoMs = opcoes.passoMs ?? 700;
@@ -273,7 +268,7 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
 
   async function rodarAnalise(id: IdOperacao) {
     const analise = pegarAnalise(id);
-    const total = analise.itens.length === 0 ? 1 : ETAPAS.length;
+    const total = analise.itens.length === 0 ? 1 : PARTES.length;
     let bytes = 0;
     const emitir = (p: Omit<ProgressoAnalise, "operacao_id">) => {
       for (const o of ouvintesAnalise) o({ operacao_id: id, ...p });
@@ -295,10 +290,12 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
         analises.delete(id);
         return;
       }
-      bytes += analise.itens[i]?.tamanho_bytes ?? 0;
+      for (const item of analise.itens) {
+        if (parteDoItem(item.codigo) === PARTES[i]) bytes += item.tamanho_bytes;
+      }
       emitir({
         estado: "em_andamento",
-        item_atual: ETAPAS[i] ?? null,
+        item_atual: PARTES[i] ?? null,
         itens_concluidos: i + 1,
         itens_total: total,
         bytes_encontrados: bytes,
