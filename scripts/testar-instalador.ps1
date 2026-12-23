@@ -117,9 +117,6 @@ public static class Aviso {
 }
 '@
 
-Add-Type -Namespace Teste -Name Janela -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetShellWindow();'
-$temAreaDeTrabalho = [Teste.Janela]::GetShellWindow() -ne [IntPtr]::Zero
-Write-Host "area de trabalho aberta: $temAreaDeTrabalho"
 
 $doNavegador = @("$env:APPDATA\com.sthevandev.organizador", "$env:LOCALAPPDATA\com.sthevandev.organizador")
 # Pasta redirecionada -> para onde ela aponta.
@@ -218,6 +215,13 @@ switch ($Passo) {
       }
 
       Semear
+      $aviso = Join-Path $pastas[0] 'aviso.json'
+      Copy-Item (Join-Path $dados 'aviso.json') $aviso -Force
+      $app = ComoUsuario $exe '--remover-aviso'
+      if (-not $app.WaitForExit(60000)) { Erro 'o app nao terminou' }
+      elseif ($app.ExitCode -ne 0) { Erro "usuario comum, so o aviso: o app saiu com codigo $($app.ExitCode)" }
+      if ((Get-Content $aviso -Raw) -notmatch '"ligado"\s*:\s*false') { Erro 'usuario comum: aviso.json ainda diz que o aviso esta ligado' }
+
       $app = ComoUsuario $exe '--remover-aviso --apagar-dados'
       if (-not $app.WaitForExit(60000)) { Erro 'o app nao terminou' }
       elseif ($app.ExitCode -ne 0) { Erro "usuario comum: o app saiu com codigo $($app.ExitCode)" }
@@ -293,12 +297,9 @@ switch ($Passo) {
         Write-Host "  $dados : $((Get-ChildItem $dados -Force | ForEach-Object Name) -join ', ')"
         $aviso = Join-Path $dados 'aviso.json'
         if (Test-Path $aviso) {
-          if ((Get-Content $aviso -Raw) -notmatch '"ligado"\s*:\s*false') {
-            # Sem area de trabalho o app nao pode rodar como usuario comum: a tarefa
-            # e as chaves saem mesmo assim (conferido acima), o arquivo fica como estava.
-            if ($temAreaDeTrabalho) { Erro 'aviso.json ainda diz que o aviso esta ligado' }
-            else { Write-Host '  aviso.json continua "ligado" (sem area de trabalho)' }
-          }
+          # A CI roda como administrador: o app nao grava nada, o arquivo fica como estava.
+          # O caso comum, que desliga o aviso, e conferido em usuario-comum.
+          if ((Get-Content $aviso -Raw) -notmatch '"ligado"\s*:\s*true') { Erro 'aviso.json mudou com administrador' }
         } else { Erro 'aviso.json devia existir (o aviso foi ligado pelo teste)' }
       } else { Erro "esperava a pasta de dados em $dados (historico e aviso.json)" }
       foreach ($k in $chaveInst) { Write-Host "  chave do instalador: $k" }
