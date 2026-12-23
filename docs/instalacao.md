@@ -8,18 +8,36 @@ Vale para a versão 2.0, que ainda não foi publicada. A v1.0.0 em Releases
 **Tinha um instalador de teste com o nome antigo, Organizador?** Desinstale antes.
 Nada é migrado: os dados antigos ficam para trás.
 
-1. Baixe o instalador `Varrebit_<versão>_x64-setup.exe`.
-2. Dê dois cliques. O Windows pede permissão de administrador: o app é instalado
+1. Baixe o instalador `Varrebit_<versão>_x64-setup.exe` **só pela
+   [página Releases deste repositório](https://github.com/sthevan027/organizador/releases)**.
+2. Antes de abrir, confira o SHA-256 (a "impressão digital" do arquivo). No PowerShell,
+   na pasta do download:
+
+   ```powershell
+   Get-FileHash .\Varrebit_<versão>_x64-setup.exe
+   ```
+
+   O código em `Hash` tem que ser igual ao da linha desse arquivo no `SHA256SUMS.txt`,
+   que vem junto na mesma página (maiúsculas e minúsculas não importam). Se for
+   diferente, apague o arquivo e não abra.
+3. Dê dois cliques. O Windows pede permissão de administrador: o app é instalado
    **para todos os usuários, em `C:\Program Files\Varrebit`**. É nessa pasta que
    o ajudante com administrador (`varrebit-ajudante.exe`) é aceito; fora dela, o
    app não pede administrador para nada.
-3. O instalador não é assinado, então o Windows SmartScreen pode avisar
+4. O instalador não é assinado, então o Windows SmartScreen pode avisar
    "O Windows protegeu seu PC". Clique em "Mais informações" e depois em
    "Executar assim mesmo".
 
 O instalador só aceita pastas dentro de `Program Files`.
 
 Instalação silenciosa (para quem administra): `Varrebit_<versão>_x64-setup.exe /S`.
+
+## Atualizar
+
+O app consulta o GitHub para saber se há versão nova: ao abrir (no máximo uma vez por
+dia) ou quando você pede. Ele não envia nenhum dado seu. A atualização só é baixada e
+instalada quando você clica; o Windows pede permissão de administrador, o app fecha e
+abre de novo. O aviso semanal, o histórico e as configurações continuam como estavam.
 
 ## Desinstalar
 
@@ -44,7 +62,8 @@ fecha antes (na tela, pergunta antes de fechar).
 novo e escolher "desinstalar antes de instalar" (a opção padrão), o Windows executa o
 desinstalador sem avisar que é uma atualização, e ele remove o aviso. O app continua
 instalado, mas o aviso fica desligado: **ligue de novo na tela "Aviso semanal" do app**.
-Isso não acontece quando o instalador é chamado com `/UPDATE`.
+Isso não acontece na atualização feita pelo próprio app, nem quando o instalador é
+chamado com `/UPDATE`.
 
 **O aviso semanal é por conta.** Desinstalar tira o aviso de quem desinstalou (e o da
 conta que está com a área de trabalho aberta, se for outra, por exemplo quando você
