@@ -151,20 +151,21 @@ fn trazer_janela_para_frente(app: &AppHandle) {
 /// Modos sem janela, chamados pelo Agendador e pelo desinstalador. Devolve o
 /// código de saída do processo.
 fn rodar_sem_janela(modo: aviso::Modo) -> i32 {
+    let com_dados = modo == aviso::Modo::RemoverAvisoEDados;
+    if com_dados || modo == aviso::Modo::RemoverAviso {
+        return apagar_dados::na_desinstalacao(
+            apagar_dados::com_administrador(),
+            com_dados,
+            || remover_na_desinstalacao(com_dados),
+            apagar_dados::avisar_que_ficaram,
+        );
+    }
     let Ok(raizes) = analise::raizes::raizes_do_processo() else {
         analise::registro::linha("raizes_indisponiveis", &[]);
         return 2;
     };
     let armazem = aviso::Armazem::novo(aviso::pasta_do_aviso(&raizes));
     match modo {
-        aviso::Modo::RemoverAviso => {
-            aviso::remover_aviso(&armazem, aviso::agendador_do_app().as_ref())
-        }
-        aviso::Modo::RemoverAvisoEDados => {
-            // O aviso primeiro: removê-lo grava o `aviso.json`.
-            let aviso = aviso::remover_aviso(&armazem, aviso::agendador_do_app().as_ref());
-            aviso.max(apagar_dados::apagar_dados(&raizes))
-        }
         aviso::Modo::SoAnalisar => {
             let estado = aviso::rodar_so_analisar(
                 &raizes,
@@ -176,8 +177,26 @@ fn rodar_sem_janela(modo: aviso::Modo) -> i32 {
             );
             i32::from(estado == EstadoOperacao::Falhou)
         }
-        aviso::Modo::Janela => 0,
+        // Os modos do desinstalador já saíram acima.
+        aviso::Modo::Janela | aviso::Modo::RemoverAviso | aviso::Modo::RemoverAvisoEDados => 0,
     }
+}
+
+/// Tira o aviso semanal e, se pedido, apaga os dados. Devolve os dois códigos.
+fn remover_na_desinstalacao(com_dados: bool) -> (i32, i32) {
+    let Ok(raizes) = analise::raizes::raizes_do_processo() else {
+        analise::registro::linha("raizes_indisponiveis", &[]);
+        return (2, 2);
+    };
+    let armazem = aviso::Armazem::novo(aviso::pasta_do_aviso(&raizes));
+    // O aviso primeiro: removê-lo grava o `aviso.json`.
+    let aviso = aviso::remover_aviso(&armazem, aviso::agendador_do_app().as_ref());
+    let dados = if com_dados {
+        apagar_dados::apagar_dados(&raizes)
+    } else {
+        0
+    };
+    (aviso, dados)
 }
 
 /// Executa uma ação da lista fixa do item (hoje só `abrir_desinstalar`).
