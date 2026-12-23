@@ -2,10 +2,10 @@
 //! e a notificação. Roda como o usuário atual, sem administrador.
 //!
 //! O que é registrado (e removido ao desligar o aviso ou pelo desinstalador):
-//! - a tarefa `Organizador - Aviso semanal` no Agendador do usuário;
-//! - `HKCU\Software\Classes\AppUserModelId\<id>`: o nome "Organizador" na
+//! - a tarefa `Varrebit - Aviso semanal` no Agendador do usuário;
+//! - `HKCU\Software\Classes\AppUserModelId\<id>`: o nome "Varrebit" na
 //!   notificação;
-//! - `HKCU\Software\Classes\organizador-aviso`: faz o clique na notificação
+//! - `HKCU\Software\Classes\varrebit-aviso`: faz o clique na notificação
 //!   abrir o app na análise.
 //!
 //! Nada de `Run` do Registro nem pasta Inicializar.
@@ -25,8 +25,8 @@ use winreg::RegKey;
 
 const SEM_JANELA: u32 = 0x0800_0000;
 /// Identificador do app nas notificações (o mesmo `identifier` do Tauri).
-pub const AUMID: &str = "com.sthevandev.organizador";
-const PROTOCOLO: &str = "organizador-aviso";
+pub const AUMID: &str = "com.sthevandev.varrebit";
+const PROTOCOLO: &str = "varrebit-aviso";
 
 fn do_sistema(subpasta: &[&str], nome: &str) -> Result<PathBuf, Falhou> {
     let mut p = pasta_do_windows().ok_or(Falhou)?;
@@ -154,14 +154,12 @@ impl AgendadorWindows {
             .create_subkey(format!(r"Software\Classes\AppUserModelId\{AUMID}"))
             .map_err(|_| Falhou)?;
         aumid
-            .set_value("DisplayName", &"Organizador")
+            .set_value("DisplayName", &"Varrebit")
             .map_err(|_| Falhou)?;
         let (proto, _) = raiz
             .create_subkey(format!(r"Software\Classes\{PROTOCOLO}"))
             .map_err(|_| Falhou)?;
-        proto
-            .set_value("", &"URL:Organizador")
-            .map_err(|_| Falhou)?;
+        proto.set_value("", &"URL:Varrebit").map_err(|_| Falhou)?;
         proto.set_value("URL Protocol", &"").map_err(|_| Falhou)?;
         let (cmd, _) = raiz
             .create_subkey(format!(r"Software\Classes\{PROTOCOLO}\shell\open\command"))
@@ -203,7 +201,7 @@ impl AgendadorWindows {
             bytes.extend_from_slice(&u.to_le_bytes());
         }
         let arquivo = std::env::temp_dir().join(format!(
-            "organizador-aviso-{}-{}.xml",
+            "varrebit-aviso-{}-{}.xml",
             std::process::id(),
             uuid::Uuid::new_v4().simple()
         ));
@@ -277,7 +275,7 @@ impl Notificador for NotificadorWindows {
     fn avisar(&self, bytes: u64) -> Result<(), Falhou> {
         let tamanho = super::formatar_tamanho(bytes);
         let titulo = format!("Há {tamanho} para revisar");
-        let corpo = "Abra o Organizador para ver o que dá para limpar. Nada é apagado sozinho.";
+        let corpo = "Abra o Varrebit para ver o que dá para limpar. Nada é apagado sozinho.";
         let xml = format!(
             "<toast activationType=\"protocol\" launch=\"{PROTOCOLO}://analise\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
             escapar_xml(&titulo),
@@ -334,7 +332,7 @@ mod testes {
     fn xml_tem_dia_hora_sem_admin_e_o_argumento_de_so_analisar() {
         let xml = xml_da_tarefa(
             &config(),
-            Path::new(r"C:\Apps\Organizador & Cia\organizador.exe"),
+            Path::new(r"C:\Apps\Varrebit & Cia\varrebit.exe"),
             Some(r"PC\ana"),
         );
         assert!(xml.contains("<Friday />"));
@@ -343,7 +341,7 @@ mod testes {
         assert!(xml.contains("<LogonType>InteractiveToken</LogonType>"));
         assert!(xml.contains("<StartWhenAvailable>true</StartWhenAvailable>"));
         assert!(xml.contains("<Arguments>--aviso-semanal</Arguments>"));
-        assert!(xml.contains(r"Organizador &amp; Cia"));
+        assert!(xml.contains(r"Varrebit &amp; Cia"));
         assert!(xml.contains(r"<UserId>PC\ana</UserId>"));
         assert!(!xml.contains("HighestAvailable"));
     }
@@ -358,7 +356,7 @@ mod testes {
             return;
         }
         let exe = std::env::current_exe().unwrap();
-        let ag = AgendadorWindows::com_nome(exe, "Organizador - Aviso semanal (teste da CI)");
+        let ag = AgendadorWindows::com_nome(exe, "Varrebit - Aviso semanal (teste da CI)");
         // Limpa restos de uma execução anterior e parte do zero.
         let _ = ag.remover();
         assert!(!ag.existe(), "a tarefa de teste não devia existir");
@@ -419,7 +417,7 @@ mod testes {
         }
         let ag = AgendadorWindows::com_nome(
             std::env::current_exe().unwrap(),
-            "Organizador - Aviso semanal (teste da CI)",
+            "Varrebit - Aviso semanal (teste da CI)",
         );
         ag.registrar_notificacao().expect("registrar a notificação");
         let r = NotificadorWindows.avisar(5 * 1024 * 1024 * 1024);

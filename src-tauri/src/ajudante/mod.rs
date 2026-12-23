@@ -1,6 +1,6 @@
 //! Ajudante com administrador (tarefa 8).
 //!
-//! Um processo separado (`organizador-ajudante.exe`), instalado em Program
+//! Um processo separado (`varrebit-ajudante.exe`), instalado em Program
 //! Files, que o app abre **só quando preciso**, com o pedido de permissão do
 //! Windows (UAC), e que fecha ao terminar. Nunca fica em segundo plano.
 //!
@@ -37,7 +37,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime};
 
 /// Nome do programa do ajudante, ao lado do app.
-pub const NOME_DO_PROGRAMA: &str = "organizador-ajudante.exe";
+pub const NOME_DO_PROGRAMA: &str = "varrebit-ajudante.exe";
 
 /// Prazo dos temporários do Windows: o mesmo da análise (7 dias).
 const SETE_DIAS: Duration = Duration::from_secs(7 * 24 * 60 * 60);

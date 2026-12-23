@@ -6,7 +6,7 @@ use std::process::Command;
 const FORA_DA_LISTA: i32 = 2;
 
 fn rodar(args: &[&str]) -> i32 {
-    Command::new(env!("CARGO_BIN_EXE_organizador-ajudante"))
+    Command::new(env!("CARGO_BIN_EXE_varrebit-ajudante"))
         .args(args)
         .output()
         .expect("o ajudante devia abrir")

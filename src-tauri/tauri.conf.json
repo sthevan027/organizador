@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Organizador",
-  "mainBinaryName": "organizador",
-  "version": "2.0.0-beta.1",
-  "identifier": "com.sthevandev.organizador",
+  "productName": "Varrebit",
+  "mainBinaryName": "varrebit",
+  "version": "2.0.0",
+  "identifier": "com.sthevandev.varrebit",
   "build": {
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Organizador",
+        "title": "Varrebit",
         "width": 900,
         "height": 640,
         "minWidth": 720,

@@ -533,7 +533,7 @@ impl Lancador for LancadorDub {
     }
 }
 
-/// `<raiz>/Program Files/Organizador/organizador.exe` e o ajudante ao lado.
+/// `<raiz>/Program Files/Varrebit/varrebit.exe` e o ajudante ao lado.
 struct Instalacao {
     _t: tempfile::TempDir,
     exe: PathBuf,
@@ -544,13 +544,13 @@ fn instalacao(com_ajudante: bool, dentro_de_program_files: bool) -> Instalacao {
     let t = pasta();
     let program_files = t.path().join("Program Files");
     let pasta_app = if dentro_de_program_files {
-        program_files.join("Organizador")
+        program_files.join("Varrebit")
     } else {
-        t.path().join("Downloads").join("Organizador")
+        t.path().join("Downloads").join("Varrebit")
     };
     fs::create_dir_all(&pasta_app).unwrap();
     fs::create_dir_all(&program_files).unwrap();
-    let exe = pasta_app.join("organizador.exe");
+    let exe = pasta_app.join("varrebit.exe");
     fs::write(&exe, b"app").unwrap();
     if com_ajudante {
         fs::write(pasta_app.join(NOME_DO_PROGRAMA), b"ajudante").unwrap();
@@ -687,7 +687,7 @@ mod reais {
     }
 
     /// Passo do teste de instalação da CI: o app instalado (pasta dada em
-    /// `ORGANIZADOR_EXE_INSTALADO`) confia no ajudante que está ao lado, em
+    /// `VARREBIT_EXE_INSTALADO`) confia no ajudante que está ao lado, em
     /// Program Files. Uma cópia dos dois fora de Program Files é recusada.
     #[test]
     #[ignore = "usa o app instalado pelo instalador e só roda na CI"]
@@ -696,7 +696,7 @@ mod reais {
             return;
         }
         let exe = PathBuf::from(
-            std::env::var_os("ORGANIZADOR_EXE_INSTALADO").expect("ORGANIZADOR_EXE_INSTALADO"),
+            std::env::var_os("VARREBIT_EXE_INSTALADO").expect("VARREBIT_EXE_INSTALADO"),
         );
         let raizes = crate::analise::raizes::Raizes::reais().expect("raizes reais");
         let lanc = LancadorDub::novo(Ok(0));
@@ -707,7 +707,7 @@ mod reais {
         // Controle negativo: os mesmos dois programas numa pasta qualquer.
         let t = pasta();
         let pasta_exe = exe.parent().unwrap();
-        let copia = t.path().join("organizador.exe");
+        let copia = t.path().join("varrebit.exe");
         fs::copy(&exe, &copia).unwrap();
         fs::copy(
             pasta_exe.join(NOME_DO_PROGRAMA),
@@ -733,7 +733,7 @@ mod reais {
             return;
         }
         let exe = PathBuf::from(
-            std::env::var_os("ORGANIZADOR_EXE_INSTALADO").expect("ORGANIZADOR_EXE_INSTALADO"),
+            std::env::var_os("VARREBIT_EXE_INSTALADO").expect("VARREBIT_EXE_INSTALADO"),
         );
         let raizes = crate::analise::raizes::Raizes::reais().expect("raizes reais");
         let ag = Arc::new(AgendadorWindows::novo(exe));
@@ -761,7 +761,7 @@ mod reais {
         let amb = AmbienteReal;
         assert!(amb.elevado(), "a máquina da CI deveria ter administrador");
         let temp = amb.bases().windows.join("Temp");
-        let dir = temp.join(format!("organizador-teste-{}", uuid::Uuid::new_v4()));
+        let dir = temp.join(format!("varrebit-teste-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         let velho = dir.join("velho.tmp");
         let novo = dir.join("novo.tmp");

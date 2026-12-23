@@ -41,7 +41,7 @@ pub const ARG_APAGAR_DADOS: &str = "--apagar-dados";
 pub const ARG_ABRIR_ANALISE: &str = "--abrir-analise";
 
 /// Nome fixo da tarefa no Agendador do Windows.
-pub const NOME_TAREFA: &str = "Organizador - Aviso semanal";
+pub const NOME_TAREFA: &str = "Varrebit - Aviso semanal";
 
 /// Abaixo disto (100 MiB) não vale incomodar a pessoa com uma notificação.
 pub const MINIMO_PARA_AVISAR: u64 = 100 * 1024 * 1024;
@@ -369,7 +369,7 @@ pub fn rodar_so_analisar(
 
 /// Pasta onde o aviso guarda a configuração (a pasta do app).
 pub fn pasta_do_aviso(raizes: &Raizes) -> PathBuf {
-    raizes.local_appdata.join("Organizador")
+    raizes.local_appdata.join("Varrebit")
 }
 
 // ---------------------------------------------------------------------------
