@@ -57,6 +57,7 @@ async function historico(via = "nav") {
   if (via === "nav") await nav("Histórico"); else await clicar("Ver histórico");
   await ate(`document.querySelector('h1')?.textContent.trim() === 'Histórico' && !document.body.innerText.includes('Carregando')`, 30000, "tela Historico");
   await dorme(500);
+  conferir("sem aviso sobre o disco D:", process.env.QA_SEM_AVISO_D !== "1" || !(await js(`document.body.innerText`)).includes("disco D:"), "");
 }
 const tela = () => js(`({
   itens: [...document.querySelectorAll('ul.registros > li')].map(li => ({ quando: li.querySelector('.nome').textContent.trim(), texto: li.innerText })),
@@ -71,8 +72,26 @@ const liberado = (t) => {
   return v * ({ B: 1, KB: 1e3, MB: 1e6, GB: 1e9 }[m[2]] ?? NaN);
 };
 
+async function aviso(ligar) {
+  await nav("Aviso semanal");
+  const CAIXA = `document.querySelector('input[role=switch]')`;
+  await ate(`!!${CAIXA}`, 60000, "tela do aviso");
+  await js(`if (${CAIXA}.checked !== ${ligar}) ${CAIXA}.click()`);
+  await dorme(300);
+  await clicar("Salvar");
+  await ate(`!!${botao("Salvar")}`, 60000, "salvar");
+  await dorme(1500);
+  const t = await js(`document.body.innerText`);
+  const alertas = await js(`[...document.querySelectorAll('[role=alert]')].map(a => a.innerText)`);
+  const proxima = t.match(/Próxima verificação:\s*([^\n]+)/)?.[1] ?? "";
+  conferir(`aviso ${ligar ? "ligado" : "desligado"} pela tela`, alertas.length === 0 && (proxima === "nenhuma") !== ligar && proxima !== "",
+    `proxima=${proxima} alertas=${alertas.join(";") || "nenhum"}`);
+  await foto(`${process.env.QA_QUEM ?? ""}-aviso-${ligar ? "ligado" : "desligado"}`);
+}
+
 try {
   await ate(`!!document.querySelector('h1')`, 60000, "primeira tela");
+  if (cenario === "liga" || cenario === "desliga") await aviso(cenario === "liga");
   if (cenario === "zero") {
     const i = await inicio();
     conferir("Inicio sem limpeza", i.includes("Nenhuma limpeza ainda."), i.replace(/\n/g, " / "));
