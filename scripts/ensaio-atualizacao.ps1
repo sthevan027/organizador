@@ -109,9 +109,8 @@ function Esperar([scriptblock]$condicao, [string]$oque) {
 }
 
 function TarefaExiste {
-  $PSNativeCommandUseErrorActionPreference = $false
-  & schtasks.exe /Query /TN $tarefa *> $null
-  return ($LASTEXITCODE -eq 0)
+  # Por prefixo: o nome da tarefa pode levar o identificador da conta.
+  return [bool](Get-ScheduledTask -TaskPath '\' -TaskName "$tarefa*" -ErrorAction SilentlyContinue)
 }
 
 function Ensaiar {

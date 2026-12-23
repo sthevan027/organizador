@@ -105,6 +105,11 @@ fn do_cache(pasta: &Path, agora: u64, atual: &str) -> Option<EstadoAtualizacao> 
 }
 
 fn guardar(pasta: &Path, agora: u64, resposta: &EstadoAtualizacao) {
+    // Erro (ex.: sem internet) não conta como consulta do dia nem apaga o que
+    // já foi achado.
+    if resposta.situacao == SituacaoAtualizacao::Erro {
+        return;
+    }
     let consulta = Consulta {
         verificado_em: agora,
         situacao: resposta.situacao,
@@ -444,6 +449,19 @@ mod testes {
         assert_eq!(depois.versao_nova, None);
         fs::write(pasta.join(ARQUIVO_DA_CONSULTA), "lixo").unwrap();
         assert!(do_cache(&pasta, 1001, "2.0.0").is_none());
+    }
+
+    #[test]
+    fn erro_nao_gasta_a_consulta_do_dia_nem_apaga_a_versao_achada() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pasta = tmp.path().join("Varrebit");
+        let erro = estado(SituacaoAtualizacao::Erro, "2.0.0");
+        guardar(&pasta, 1000, &erro);
+        assert!(do_cache(&pasta, 1001, "2.0.0").is_none());
+        guardar(&pasta, 1000, &disponivel("2.0.1"));
+        guardar(&pasta, 1002, &erro);
+        let guardada = do_cache(&pasta, 1003, "2.0.0").unwrap();
+        assert_eq!(guardada.versao_nova.as_deref(), Some("2.0.1"));
     }
 
     #[cfg(windows)]
