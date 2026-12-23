@@ -6,19 +6,26 @@
   Uso (pela CI):
     testar-instalador.ps1 -Passo instalar -Instalador <setup.exe>
     testar-instalador.ps1 -Passo semear
-    testar-instalador.ps1 -Passo desinstalar [-ApagarDados] [-ComAppAberto] [-SemApp]
+    testar-instalador.ps1 -Passo desinstalar [-ApagarDados] [-ComAppAberto] [-SemApp] [-Janela]
+    testar-instalador.ps1 -Passo usuario-comum
+
+  A CI roda como administrador. Com administrador o app nao apaga os dados na
+  desinstalacao: eles ficam e aparece o aviso. O apagamento e conferido a parte,
+  com um usuario comum criado so para o teste (usuario-comum).
     testar-instalador.ps1 -Passo restos [-ApagarDados] [-SemApp]
     testar-instalador.ps1 -Passo recusa -Instalador <setup.exe>
     testar-instalador.ps1 -Passo redirecionar
     testar-instalador.ps1 -Passo conferir-redirecionada
 #>
 param(
-  [Parameter(Mandatory)][ValidateSet('instalar', 'desinstalar', 'restos', 'recusa', 'redirecionar', 'conferir-redirecionada', 'semear')][string]$Passo,
+  [Parameter(Mandatory)][ValidateSet('instalar', 'desinstalar', 'restos', 'recusa', 'redirecionar', 'conferir-redirecionada', 'semear', 'usuario-comum')][string]$Passo,
   [string]$Instalador,
   [switch]$ApagarDados,
   [switch]$ComAppAberto,
   # O app nao pode ser aberto na desinstalacao: os dados pedidos ficam.
-  [switch]$SemApp
+  [switch]$SemApp,
+  # Desinstala com a janela de progresso (/P) e confere o aviso na tela.
+  [switch]$Janela
 )
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) {
@@ -79,6 +86,36 @@ function ChaveDoInstalador {
     }
   }
 }
+
+# Procura a caixa de aviso do desinstalador pelo texto e aperta OK.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class Aviso {
+  delegate bool Volta(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Volta f, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr pai, Volta f, IntPtr p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static string Fechar(string trecho) {
+    string achado = null;
+    EnumWindows((janela, a) => {
+      EnumChildWindows(janela, (filha, b) => {
+        var s = new StringBuilder(2048);
+        GetWindowText(filha, s, s.Capacity);
+        if (s.ToString().Contains(trecho)) {
+          achado = s.ToString();
+          PostMessage(janela, 0x0111, (IntPtr)1, IntPtr.Zero); // WM_COMMAND, IDOK
+        }
+        return achado == null;
+      }, IntPtr.Zero);
+      return achado == null;
+    }, IntPtr.Zero);
+    return achado;
+  }
+}
+'@
 
 Add-Type -Namespace Teste -Name Janela -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetShellWindow();'
 $temAreaDeTrabalho = [Teste.Janela]::GetShellWindow() -ne [IntPtr]::Zero
@@ -148,13 +185,55 @@ switch ($Passo) {
       Write-Host 'Atalhos criados:'; Atalhos | ForEach-Object { Write-Host "  $($_.FullName)" }
     }
   }
+  # O app de verdade, sem administrador, e ele mesmo com um arquivo preso.
+  'usuario-comum' {
+    $nome = 'orgteste'
+    $senha = ConvertTo-SecureString ('Aa1!' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
+    New-LocalUser -Name $nome -Password $senha | Out-Null
+    $cred = New-Object System.Management.Automation.PSCredential($nome, $senha)
+    function ComoUsuario([string]$programa, [string]$argumentos) {
+      Start-Process -FilePath $programa -ArgumentList $argumentos -Credential $cred -LoadUserProfile -WorkingDirectory $env:SystemRoot -PassThru
+    }
+    try {
+      (ComoUsuario "$env:SystemRoot\System32\cmd.exe" '/c exit').WaitForExit()
+      $perfil = Join-Path $env:SystemDrive "Users\$nome"
+      $local = Join-Path $perfil 'AppData\Local'
+      $pastas = @((Join-Path $local 'Organizador'), (Join-Path $local 'com.sthevandev.organizador'), (Join-Path $perfil 'AppData\Roaming\com.sthevandev.organizador'))
+      $historico = Join-Path $pastas[0] 'historico.json'
+      function Semear {
+        foreach ($d in $pastas) { New-Item -ItemType Directory -Force $d | Out-Null; Set-Content (Join-Path $d 'historico.json') '{}' }
+      }
+
+      Semear
+      $app = ComoUsuario $exe '--remover-aviso --apagar-dados'
+      if (-not $app.WaitForExit(60000)) { Erro 'o app nao terminou' }
+      elseif ($app.ExitCode -ne 0) { Erro "usuario comum: o app saiu com codigo $($app.ExitCode)" }
+      foreach ($d in $pastas) { if (Test-Path $d) { Erro "usuario comum: a pasta ficou: $d" } }
+
+      Semear
+      $preso = [IO.File]::Open($historico, 'Open', 'Read', 'None')
+      try {
+        $app = ComoUsuario $exe '--remover-aviso --apagar-dados'
+        $sinal = $false
+        while (-not $app.HasExited) {
+          try {
+            $m = $null
+            if ([Threading.Mutex]::TryOpenExisting('Local\organizador-dados-ficaram', [ref]$m)) { $sinal = $true; $m.Dispose() }
+          } catch [UnauthorizedAccessException] { $sinal = $true }
+          Start-Sleep -Milliseconds 200
+        }
+        if ($app.ExitCode -ne 1) { Erro "arquivo preso: esperava codigo 1, veio $($app.ExitCode)" }
+        if (-not $sinal) { Erro 'arquivo preso: o app nao avisou o desinstalador' }
+      } finally { $preso.Close() }
+    } finally { Remove-LocalUser -Name $nome }
+  }
   'desinstalar' {
     $chaves = @(ChavesDeProgramas)
     if ($chaves.Count -ne 1) { Erro 'sem entrada de desinstalacao'; break }
     $texto = (Get-ItemProperty $chaves[0].PSPath).UninstallString
     $un = $texto.Trim('"')
     if (-not (Test-Path $un)) { Erro "desinstalador nao existe: $un"; break }
-    $parametros = @('/S')
+    $parametros = @(if ($Janela) { '/P' } else { '/S' })
     if ($ApagarDados) { $parametros += '/DELETEAPPDATA' }
     if ($ComAppAberto) {
       $app = Start-Process -FilePath $exe -PassThru
@@ -164,8 +243,15 @@ switch ($Passo) {
       if (-not (Test-Path $webview)) { Erro 'o navegador embutido nao abriu' ; break }
     }
     if ($SemApp) { Remove-Item $exe }
-    $p = Start-Process -FilePath $un -ArgumentList $parametros -Wait -PassThru
-    Write-Host "desinstalador saiu com codigo $($p.ExitCode)"
+    if ($Janela) {
+      Start-Process -FilePath $un -ArgumentList $parametros
+      $limite = (Get-Date).AddMinutes(3)
+      do { Start-Sleep -Milliseconds 500; $texto = [Aviso]::Fechar('podem ter ficado') } while (-not $texto -and (Get-Date) -lt $limite)
+      if ($texto) { Write-Host "aviso na tela:`n$texto" } else { Erro 'o aviso de dados que ficaram nao apareceu' }
+    } else {
+      $p = Start-Process -FilePath $un -ArgumentList $parametros -Wait -PassThru
+      Write-Host "desinstalador saiu com codigo $($p.ExitCode)"
+    }
     # O desinstalador do NSIS passa o trabalho a uma copia temporaria e volta antes
     # de terminar: espera a pasta sumir (ate 2 minutos).
     $limite = (Get-Date).AddMinutes(2)
@@ -180,19 +266,14 @@ switch ($Passo) {
     foreach ($k in ChavesDoAviso) { Erro "chave do aviso ficou: $k" }
     Get-Process -Name 'organizador*' -ErrorAction SilentlyContinue | ForEach-Object { Erro "processo ficou: $($_.Name)" }
     $chaveInst = @(ChaveDoInstalador)
-    if ($SemApp) {
+    if ($SemApp -or $ApagarDados) {
+      # Sem o app, ou com o app recusando rodar com administrador: os dados ficam.
       foreach ($d in @($dados) + $doNavegador) {
-        if (-not (Test-Path $d)) { Erro "sem o app, a pasta devia ter ficado: $d" }
+        if (-not (Test-Path $d)) { Erro "a pasta devia ter ficado: $d" }
       }
       foreach ($k in $chaveInst) { Erro "chave do instalador ficou mesmo com /DELETEAPPDATA: $k" }
       # A copia do desinstalador ja terminou: nenhuma mensagem segurou o modo silencioso.
       Get-Process -Name 'Un_*', 'Au_*' -ErrorAction SilentlyContinue | ForEach-Object { Erro "desinstalador ainda aberto: $($_.Name)" }
-    } elseif ($ApagarDados) {
-      if (Test-Path $dados) { Erro "pasta de dados ficou mesmo com /DELETEAPPDATA: $dados" }
-      foreach ($k in $chaveInst) { Erro "chave do instalador ficou mesmo com /DELETEAPPDATA: $k" }
-      foreach ($d in $doNavegador) {
-        if (Test-Path $d) { Erro "pasta do identificador ficou mesmo com /DELETEAPPDATA: $d" }
-      }
     } else {
       Write-Host 'Fica de proposito (sem /DELETEAPPDATA):'
       if (Test-Path $dados) {
