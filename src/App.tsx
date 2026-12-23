@@ -279,6 +279,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
           previa={tela.previa}
           erro={tela.erro}
           enviando={tela.enviando}
+          refeita={tela.refeita}
           validaAte={analise?.valida_ate}
           agora={agora}
           onVoltar={() => controle.voltarParaLista()}

@@ -138,6 +138,8 @@ export interface Confirmacao {
 }
 export interface PedidoLimpeza {
   analise_id: IdOperacao;
+  /** O `previa_id` da prévia que a pessoa está vendo. */
+  previa_id: string;
   codigos: CodigoItem[];
   confirmacao: Confirmacao;
 }
@@ -157,6 +159,8 @@ export interface ItemPrevia {
 }
 export interface PreviaLimpeza {
   analise_id: IdOperacao;
+  /** Novo a cada chamada. Vale uma vez e vence com a análise. */
+  previa_id: string;
   /** Só o que NÃO será pulado. É o `bytes_exibidos` do pedido. */
   bytes_total: number;
   bytes_para_lixeira: number;
@@ -177,13 +181,13 @@ export type MotivoPulo =
   | "mudou_desde_analise"
   | "sem_permissao"
   | "admin_negado"
-  | "resultado_incerto"
   | "navegador_aberto"
   | "cancelado"
   | "nao_eh_de_projeto"
   | "ja_nao_existe"
   | "lixeira_recusou"
-  | "nao_cabe_na_lixeira";
+  | "nao_cabe_na_lixeira"
+  | "resultado_incerto";
 
 /** O mesmo código pode estar em `apagados` e em `pulados` (item limpo em parte). */
 export interface ItemApagado {
@@ -298,6 +302,7 @@ export type CodigoErro =
   | "nenhum_item_selecionado"
   | "confirmacao_ausente"
   | "confirmacao_divergente"
+  | "previa_invalida"
   | "item_desconhecido"
   | "item_nao_limpavel"
   | "item_tem_sub_itens"
@@ -427,13 +432,13 @@ const MOTIVOS: readonly MotivoPulo[] = [
   "mudou_desde_analise",
   "sem_permissao",
   "admin_negado",
-  "resultado_incerto",
   "navegador_aberto",
   "cancelado",
   "nao_eh_de_projeto",
   "ja_nao_existe",
   "lixeira_recusou",
   "nao_cabe_na_lixeira",
+  "resultado_incerto",
 ];
 const DIAS: readonly DiaSemana[] = [
   "segunda",
@@ -456,6 +461,7 @@ export const CODIGOS_ERRO: readonly CodigoErro[] = [
   "nenhum_item_selecionado",
   "confirmacao_ausente",
   "confirmacao_divergente",
+  "previa_invalida",
   "item_desconhecido",
   "item_nao_limpavel",
   "item_tem_sub_itens",
@@ -593,6 +599,7 @@ export function ehPedidoLimpeza(v: unknown): v is PedidoLimpeza {
   return (
     ehObj(v) &&
     ehTexto(v.analise_id) &&
+    ehTexto(v.previa_id) &&
     listaDe(v.codigos, (c) => ehTexto(c) && codigoItemValido(c)) &&
     ehObj(v.confirmacao) &&
     ehBool(v.confirmacao.confirmado) &&
@@ -617,6 +624,7 @@ export function ehPreviaLimpeza(v: unknown): v is PreviaLimpeza {
   return (
     ehObj(v) &&
     ehTexto(v.analise_id) &&
+    ehTexto(v.previa_id) &&
     ehNumero(v.bytes_total) &&
     ehNumero(v.bytes_para_lixeira) &&
     ehNumero(v.bytes_definitivos) &&

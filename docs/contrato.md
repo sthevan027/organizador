@@ -47,7 +47,7 @@ Itens com `sub_itens` (downloads, possíveis restos de programas, pastas de comp
 | `resultado_analise` | `analise_id` | `Analise` | só lê |
 | `verificar_item` | `analise_id`, `codigo` | `Item` atualizado | só lê; confere o bloqueio de novo. Se `codigo` é de um sub-item, devolve o **item pai** atualizado (com todos os sub-itens) |
 | `previa_limpeza` | `{ analise_id, codigos }` | `PreviaLimpeza` | só calcula; totais vêm do motor |
-| `limpar` | `{ analise_id, codigos, confirmacao }` | `{ limpeza_id }` | apaga (etapa 5) |
+| `limpar` | `{ analise_id, previa_id, codigos, confirmacao }` | `{ limpeza_id }` | apaga (etapa 5) |
 | `resultado_limpeza` | `limpeza_id` | `ResultadoLimpeza` | só lê; também detalha o histórico |
 | `cancelar` | `operacao_id` | `{ operacao_id, estado }` | |
 | `operacao_atual` | , | `OperacaoAtual` ou `null` | retomar depois de recarregar. Traz `analise_id` (na análise é igual a `operacao_id`; na limpeza é a análise usada) para a tela recuperar os nomes dos itens |
@@ -66,7 +66,9 @@ Ao ligar o aviso, o app registra primeiro as chaves do usuário e depois cria a 
 
 `nenhum_item_selecionado`, `confirmacao_ausente`, `analise_nao_encontrada`, `analise_expirada`, depois por código: `item_desconhecido`, `item_nao_limpavel` (grupo `so_para_saber`), `item_tem_sub_itens`, `item_bloqueado`; depois `confirmacao_divergente` se `bytes_exibidos` não for a soma das unidades (cada código conta uma vez). Essa parte é validação pura (`validar_pedido_limpeza`).
 
-Por fim vêm as duas conferências de estado do motor: `analise_ja_usada` e, por último, `ja_existe_operacao_em_andamento`.
+Por fim vêm as conferências de estado do motor: `analise_ja_usada`, `previa_invalida` e, por último, `ja_existe_operacao_em_andamento`.
+
+`previa_invalida`: o `previa_id` faltou, não existe, já foi usado, é de outra análise, ou `codigos`/`bytes_exibidos` não são os daquela prévia. `codigos` tem de ser exatamente o da prévia sem `sera_pulado`, em qualquer ordem. Uma prévia nova invalida a anterior, e o código vence junto com a análise. Pedido recusado não gasta a análise nem a prévia.
 
 **Quando a análise passa a contar como usada:** no instante em que `limpar` é **aceito** e devolve um `limpeza_id`. Pedido recusado, em qualquer ponto da lista acima, **não gasta** a análise: a pessoa corrige e manda de novo com a mesma análise, enquanto valer. Limpeza que falha ou é cancelada depois de aceita **já gastou** a análise; é preciso analisar de novo.
 
@@ -102,6 +104,7 @@ Lista fixa: hoje só `abrir_desinstalar` (abre a tela de desinstalar programas d
 |---|---|---|
 | `Analise` | `criada_em` | quando a análise terminou; `valida_ate` = `criada_em` + 30 min |
 | `ResultadoLimpeza` e `ResumoLimpeza` | `iniciada_em`, `terminada_em` | RFC 3339 UTC |
+| `PreviaLimpeza` | `previa_id` | texto aleatório, novo a cada chamada; vai no `PedidoLimpeza` |
 | `PreviaLimpeza` | `com_admin` | lista de códigos dos itens que o ajudante com administrador vai tentar |
 | `ItemApagado` | `arquivos_apagados` | quantidade de arquivos que saíram; `bytes_liberados` é a soma do tamanho do que foi apagado |
 | `ItemApagado` | `sem_lixeira` | `true` só quando o plano era a Lixeira e o item sumiu sem chegar lá (a Lixeira recusou ou não confirmou, mas o Windows apagou o item). Exige `destino` `definitivo`; os bytes entram em `bytes_liberados` (o espaço foi mesmo liberado) e nunca em `bytes_enviados_lixeira`. Não é motivo de pulo nem erro: o item não ficou. |
@@ -169,7 +172,7 @@ Um canal por tipo de operação, sempre com `operacao_id` (o `analise_id` ou o `
 | `disco_ausente` | DISCO_AUSENTE |
 | `operacao_cancelada` e estado `cancelada` | CANCELADO |
 
-`NAVEGADOR_ABERTO` e `EM_USO` não são erros de comando: são códigos de bloqueio e de pulo. Também existem: `analise_nao_encontrada`, `analise_em_andamento`, `analise_ja_usada`, `operacao_nao_encontrada`, `nenhum_item_selecionado`, `confirmacao_ausente`, `confirmacao_divergente`, `item_nao_limpavel`, `item_tem_sub_itens`, `item_bloqueado`, `acao_nao_permitida`, `historico_indisponivel`, `pagina_invalida`, `configuracao_invalida`, `agendamento_falhou`, `nao_implementado`, `interno`.
+`NAVEGADOR_ABERTO` e `EM_USO` não são erros de comando: são códigos de bloqueio e de pulo. Também existem: `analise_nao_encontrada`, `analise_em_andamento`, `analise_ja_usada`, `operacao_nao_encontrada`, `nenhum_item_selecionado`, `confirmacao_ausente`, `confirmacao_divergente`, `previa_invalida`, `item_nao_limpavel`, `item_tem_sub_itens`, `item_bloqueado`, `acao_nao_permitida`, `historico_indisponivel`, `pagina_invalida`, `configuracao_invalida`, `agendamento_falhou`, `nao_implementado`, `interno`.
 
 ## Campos pedidos pela tela
 

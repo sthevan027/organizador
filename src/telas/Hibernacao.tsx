@@ -23,8 +23,10 @@ export const TEXTO_RELIGAR_OK = "Hibernação ligada de novo.";
 
 /** "Nada mudou" só quando a permissão foi negada: se o comando falhou ou demorou, não dá para saber. */
 export function textoErroReligar(codigo: CodigoErro | null): string {
-  const fim = codigo === "admin_negado" ? "Nada mudou." : "Não conseguimos confirmar se a hibernação foi ligada.";
-  return `${textoErro(codigo)} ${fim}`;
+  const semConfirmacao = "Não conseguimos confirmar se a hibernação foi ligada.";
+  // O texto geral deste código diz a mesma coisa: aqui fica só a frase da hibernação.
+  if (codigo === "resultado_incerto") return semConfirmacao;
+  return `${textoErro(codigo)} ${codigo === "admin_negado" ? "Nada mudou." : semConfirmacao}`;
 }
 
 export function ReligarHibernacao({ estado, onReligar }: { estado: EstadoReligar; onReligar(): void }) {

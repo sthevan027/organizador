@@ -116,7 +116,7 @@ describe("plurais e itens que ficaram de fora", () => {
     }
     const codigos = analise!.itens.filter((i) => i.grupo === "seguro").map((i) => i.codigo);
     const previa = await motor.previaLimpeza({ analise_id, codigos });
-    const { limpeza_id } = await motor.limpar({ analise_id, codigos, confirmacao: { confirmado: true, bytes_exibidos: previa.bytes_total } });
+    const { limpeza_id } = await motor.limpar({ analise_id, previa_id: previa.previa_id, codigos, confirmacao: { confirmado: true, bytes_exibidos: previa.bytes_total } });
     for (let i = 0; i < 300; i++) {
       try {
         return await motor.resultadoLimpeza(limpeza_id);

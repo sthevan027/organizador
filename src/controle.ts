@@ -44,7 +44,14 @@ export type Tela =
   | { t: "erro_analise"; codigo: CodigoErro | null }
   | { t: "vazio" }
   | { t: "lista"; erro: CodigoErro | null }
-  | { t: "confirmacao"; previa: PreviaLimpeza | null; erro: CodigoErro | null; enviando: boolean }
+  | {
+      t: "confirmacao";
+      previa: PreviaLimpeza | null;
+      erro: CodigoErro | null;
+      enviando: boolean;
+      /** Quantas vezes a prévia foi refeita porque o motor não aceitou a anterior. */
+      refeita?: number;
+    }
   | { t: "limpando"; confirmandoCancelar: boolean; cancelando: boolean; erroCancelar: CodigoErro | null }
   | { t: "erro_limpeza"; codigo: CodigoErro | null; limpezaId: IdOperacao | null }
   | { t: "resultado"; resultado: ResultadoLimpeza; foraDaLimpeza: ForaDaLimpeza[] }
@@ -82,6 +89,7 @@ export function montarPedidoLimpeza(analiseId: IdOperacao, previa: PreviaLimpeza
   if (codigos.length === 0) return null;
   return {
     analise_id: analiseId,
+    previa_id: previa.previa_id,
     codigos,
     confirmacao: { confirmado: true, bytes_exibidos: previa.bytes_total },
   };
@@ -362,18 +370,26 @@ export class Controle {
   // ---- Confirmação e limpeza ----
 
   async irParaConfirmacao() {
+    if (!this.atual.analise || this.atual.tela.t !== "lista") return;
+    await this.pedirPrevia();
+  }
+
+  /** Abre a confirmação e pede uma prévia nova. Nunca limpa: quem limpa é o clique em `confirmar`. */
+  private async pedirPrevia(refeita?: number) {
     const { analise, marcados } = this.atual;
-    if (!analise || this.atual.tela.t !== "lista") return;
-    this.ir({ t: "confirmacao", previa: null, erro: null, enviando: false });
+    if (!analise) return;
+    const aviso = refeita === undefined ? {} : { refeita };
+    this.ir({ t: "confirmacao", previa: null, erro: null, enviando: false, ...aviso });
     const e = this.epoca;
     try {
       const previa = await this.motor.previaLimpeza({ analise_id: analise.analise_id, codigos: [...marcados] });
       if (!ehPreviaLimpeza(previa)) throw INVALIDA;
       if (!this.mesmaEpoca(e)) return;
-      this.mudar({ tela: { t: "confirmacao", previa, erro: null, enviando: false } });
+      this.mudar({ tela: { t: "confirmacao", previa, erro: null, enviando: false, ...aviso } });
     } catch (erro) {
       if (!this.mesmaEpoca(e)) return;
-      this.mudar({ tela: { t: "confirmacao", previa: null, erro: comoErroContrato(erro).codigo, enviando: false } });
+      const codigo = comoErroContrato(erro).codigo;
+      this.mudar({ tela: { t: "confirmacao", previa: null, erro: codigo, enviando: false, ...aviso } });
     }
   }
 
@@ -405,7 +421,10 @@ export class Controle {
     } catch (erro) {
       if (!this.mesmaEpoca(e)) return;
       this.fora = null;
-      this.ir({ t: "confirmacao", previa, erro: comoErroContrato(erro).codigo, enviando: false });
+      const codigo = comoErroContrato(erro).codigo;
+      // A prévia que a pessoa viu não vale mais: some da tela e vem outra, para confirmar de novo.
+      if (codigo === "previa_invalida") await this.pedirPrevia((tela.refeita ?? 0) + 1);
+      else this.ir({ t: "confirmacao", previa, erro: codigo, enviando: false });
     }
   }
 

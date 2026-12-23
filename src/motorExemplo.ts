@@ -29,7 +29,7 @@ import {
 } from "./contrato";
 import { PARTES } from "./partes";
 
-export type Cenario = "normal" | "vazio" | "erro_analise" | "analise_velha" | "admin_negado";
+export type Cenario = "normal" | "vazio" | "erro_analise" | "analise_velha" | "admin_negado" | "lista_mudou" | "resultado_incerto";
 
 export const CENARIOS: readonly { id: Cenario; nome: string }[] = [
   { id: "normal", nome: "Tudo certo" },
@@ -37,6 +37,8 @@ export const CENARIOS: readonly { id: Cenario; nome: string }[] = [
   { id: "erro_analise", nome: "Erro na análise" },
   { id: "analise_velha", nome: "Análise velha" },
   { id: "admin_negado", nome: "Permissão negada" },
+  { id: "lista_mudou", nome: "Lista muda antes de limpar" },
+  { id: "resultado_incerto", nome: "Resultado não confirmado" },
 ];
 
 const MB = 1_000_000;
@@ -222,6 +224,10 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
   let contador = 0;
   const analises = new Map<IdOperacao, Analise>();
   const usadas = new Set<IdOperacao>();
+  /** A última prévia de cada análise: só ela vale, uma vez e com exatamente os códigos dela. */
+  const previas = new Map<IdOperacao, { id: string; codigos: string }>();
+  /** No cenário "lista_mudou": análises em que a lista já mudou uma vez. */
+  const mudaram = new Set<IdOperacao>();
   const resultados = new Map<IdOperacao, ResultadoLimpeza>();
   const historicoLista: ResumoLimpeza[] = historicoInicial();
   let atual: OperacaoAtual | null = null;
@@ -304,7 +310,7 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
     emitir({ estado: "concluida", item_atual: null, itens_concluidos: total, itens_total: total, bytes_encontrados: bytes, erro: null });
   }
 
-  function previa(pedido: PedidoPrevia): PreviaLimpeza {
+  function calcular(pedido: PedidoPrevia): Omit<PreviaLimpeza, "previa_id"> {
     const analise = pegarAnalise(pedido.analise_id);
     if (new Date(analise.valida_ate).getTime() <= agora().getTime()) throw erro("analise_expirada");
     if (usadas.has(pedido.analise_id)) throw erro("analise_ja_usada");
@@ -345,7 +351,7 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
     };
   }
 
-  async function rodarLimpeza(limpezaId: IdOperacao, pedido: PedidoLimpeza, p: PreviaLimpeza) {
+  async function rodarLimpeza(limpezaId: IdOperacao, pedido: PedidoLimpeza, p: Omit<PreviaLimpeza, "previa_id">) {
     const analise = pegarAnalise(pedido.analise_id);
     const inicio = agora();
     const apagados: ItemApagado[] = [];
@@ -394,6 +400,8 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
       }
       if (it.codigo === "hibernacao" && cenario === "admin_negado") {
         erros.push({ codigo: it.codigo, item_pai: null, nome: it.nome, erro: "admin_negado", bytes_nao_apagados: it.tamanho_bytes });
+      } else if (it.codigo === "hibernacao" && cenario === "resultado_incerto") {
+        pulados.push({ codigo: it.codigo, item_pai: null, nome: it.nome, motivo: "resultado_incerto", arquivos_pulados: arquivos, bytes_nao_apagados: it.tamanho_bytes });
       } else if (it.codigo === "temporarios_usuario") {
         // Item limpo em parte: uma parte estava em uso.
         const ficou = 20 * MB;
@@ -484,14 +492,26 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
       return u.item;
     },
     async previaLimpeza(pedido) {
-      return previa(pedido);
+      const p = calcular(pedido);
+      const previa_id = novoId("previa");
+      const codigos = p.itens.filter((i) => i.sera_pulado === null).map((i) => i.codigo);
+      previas.set(pedido.analise_id, { id: previa_id, codigos: codigos.sort().join() });
+      return { ...p, previa_id };
     },
     async limpar(pedido) {
       if (atual !== null) throw erro("ja_existe_operacao_em_andamento");
       if (!pedido.confirmacao.confirmado) throw erro("confirmacao_ausente");
-      const p = previa({ analise_id: pedido.analise_id, codigos: pedido.codigos });
+      const p = calcular({ analise_id: pedido.analise_id, codigos: pedido.codigos });
+      if (cenario === "lista_mudou" && !mudaram.has(pedido.analise_id)) {
+        mudaram.add(pedido.analise_id);
+        previas.delete(pedido.analise_id);
+      }
+      // Recusado aqui, nada é apagado e a análise continua valendo.
+      const vista = previas.get(pedido.analise_id);
+      if (vista?.id !== pedido.previa_id || vista?.codigos !== [...pedido.codigos].sort().join()) throw erro("previa_invalida");
       if (pedido.confirmacao.bytes_exibidos !== p.bytes_total) throw erro("confirmacao_divergente");
       usadas.add(pedido.analise_id);
+      previas.delete(pedido.analise_id);
       const id = novoId("limpeza");
       atual = { operacao_id: id, tipo: "limpeza", estado: "em_andamento", analise_id: pedido.analise_id };
       cancelaPedido = false;
@@ -545,6 +565,7 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
     async religarHibernacao() {
       // No exemplo, não liga nada. Com a permissão negada, o motor real responde assim.
       if (cenario === "admin_negado") throw erro("admin_negado");
+      if (cenario === "resultado_incerto") throw erro("resultado_incerto");
     },
     async ouvirProgressoAnalise(cb) {
       ouvintesAnalise.add(cb);

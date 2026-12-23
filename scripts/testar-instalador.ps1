@@ -8,14 +8,14 @@
     testar-instalador.ps1 -Passo semear
     testar-instalador.ps1 -Passo desinstalar [-ApagarDados] [-ComAppAberto] [-SemApp] [-Janela]
     testar-instalador.ps1 -Passo usuario-comum
-
-  A CI roda como administrador. Com administrador o app nao apaga os dados na
-  desinstalacao: eles ficam e aparece o aviso. O apagamento e conferido a parte,
-  com um usuario comum criado so para o teste (usuario-comum).
     testar-instalador.ps1 -Passo restos [-ApagarDados] [-SemApp]
     testar-instalador.ps1 -Passo recusa -Instalador <setup.exe>
     testar-instalador.ps1 -Passo redirecionar
     testar-instalador.ps1 -Passo conferir-redirecionada
+
+  A CI roda como administrador. Com administrador o app nao apaga os dados na
+  desinstalacao: eles ficam e aparece o aviso. O apagamento e conferido a parte,
+  com um usuario comum criado so para o teste (usuario-comum).
 #>
 param(
   [Parameter(Mandatory)][ValidateSet('instalar', 'desinstalar', 'restos', 'recusa', 'redirecionar', 'conferir-redirecionada', 'semear', 'usuario-comum')][string]$Passo,

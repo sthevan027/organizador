@@ -14,7 +14,6 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows::Win32::System::Threading::{
     GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, WaitForSingleObject, INFINITE,
 };
@@ -45,13 +44,7 @@ pub struct AmbienteReal;
 
 impl AmbienteReal {
     fn raiz_do_windows() -> Option<PathBuf> {
-        let mut buf = [0u16; 260];
-        // SAFETY: o buffer é nosso e tem o tamanho informado.
-        let n = unsafe { GetSystemWindowsDirectoryW(Some(&mut buf)) } as usize;
-        if n == 0 || n >= buf.len() {
-            return None;
-        }
-        Some(PathBuf::from(String::from_utf16_lossy(&buf[..n])))
+        crate::analise::raizes::pasta_do_windows()
     }
 
     fn programa_do_sistema(nome: &str) -> Option<PathBuf> {

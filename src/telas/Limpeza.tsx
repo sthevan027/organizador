@@ -145,6 +145,8 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
   const codigosPulados = new Set(r.pulados.map((x) => x.codigo));
   const titulo = cancelada ? "Limpeza parada" : falhou ? "A limpeza não terminou" : "Limpeza concluída";
   const diferenca = r.bytes_nao_apagados > 0;
+  // Com item sem confirmação, a tela não afirma que ele ficou onde estava.
+  const incerto = r.pulados.some((x) => x.motivo === "resultado_incerto");
   const semLixeira = r.apagados.filter((a) => a.sem_lixeira);
   const apagadosNormais = r.apagados.filter((a) => !a.sem_lixeira);
 
@@ -174,7 +176,9 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
         </p>
         <p className="suave">
           Anunciado antes de começar: {formatarBytes(r.bytes_anunciados)}.
-          {diferenca ? ` Ficou sem apagar: ${formatarBytes(r.bytes_nao_apagados)}.` : ""}
+          {diferenca
+            ? ` ${incerto ? "Sem confirmação de que foi apagado" : "Ficou sem apagar"}: ${formatarBytes(r.bytes_nao_apagados)}.`
+            : ""}
         </p>
       </div>
 
@@ -194,7 +198,7 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
         <section>
           <h2>Apagados ({apagadosNormais.length})</h2>
           {apagadosNormais.length === 0 ? (
-            <p>Nada foi apagado.</p>
+            <p>{incerto ? "Nenhuma exclusão foi confirmada." : "Nada foi apagado."}</p>
           ) : (
             <ul className="lista-previa">
               {apagadosNormais.map((a, n) => (
@@ -244,7 +248,9 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
                   <li key={`${x.codigo}-${n}`}>
                     <span className="nome">{x.nome}</span>
                     <span className="suave">{TEXTO_PULO[x.motivo]}</span>
-                    <span className="tamanho">ficou {formatarBytes(x.bytes_nao_apagados)}</span>
+                    {x.motivo === "resultado_incerto" ? null : (
+                      <span className="tamanho">ficou {formatarBytes(x.bytes_nao_apagados)}</span>
+                    )}
                   </li>
                 ))}
               </ul>

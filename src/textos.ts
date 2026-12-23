@@ -39,7 +39,6 @@ export const TEXTO_PULO: Record<MotivoPulo, string> = {
   mudou_desde_analise: "Mudou depois da análise. Analise de novo.",
   sem_permissao: "Sem permissão para apagar.",
   admin_negado: "Permissão de administrador negada.",
-  resultado_incerto: "Não conseguimos confirmar. A operação pode ter mudado algo ou ainda estar em andamento.",
   navegador_aberto: "Navegador aberto. Feche e tente de novo.",
   cancelado: "Você parou a limpeza antes de chegar aqui.",
   nao_eh_de_projeto: "Não parece ser de um projeto: pulamos por segurança.",
@@ -47,6 +46,8 @@ export const TEXTO_PULO: Record<MotivoPulo, string> = {
   lixeira_recusou: "O Windows não aceitou mandar para a Lixeira. O item ficou onde estava.",
   nao_cabe_na_lixeira:
     "Grande demais para a Lixeira. Não apagamos para não perder o item. Ele ficou onde estava.",
+  resultado_incerto:
+    "Não conseguimos confirmar. A operação pode ter mudado algo ou ainda estar em andamento.",
 };
 
 export const TEXTO_APAGADO_SEM_LIXEIRA =
@@ -78,6 +79,7 @@ export const TEXTO_ERRO: Record<CodigoErro, string> = {
   nenhum_item_selecionado: "Marque pelo menos um item.",
   confirmacao_ausente: RECUSADO,
   confirmacao_divergente: "O total mudou. Volte e confira a lista de novo.",
+  previa_invalida: "A lista mudou. Confira de novo antes de limpar.",
   item_desconhecido: RECUSADO,
   item_nao_limpavel: RECUSADO,
   item_tem_sub_itens: RECUSADO,
