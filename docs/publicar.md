@@ -3,7 +3,9 @@
 ## Uma vez, antes da primeira versão
 1. Criar o par de chaves do app (só para ele, com senha) e guardar uma cópia fora do GitHub, criptografada, com a senha em outro lugar.
 2. Pôr a chave pública em `plugins.updater.pubkey` no `src-tauri/tauri.conf.json`.
-3. No ambiente `release` do GitHub (aprovação obrigatória, só tags `v*`), guardar os segredos `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+3. No ambiente `release` do GitHub (aprovação obrigatória, só tags `v*`), guardar os segredos:
+   - `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: o conteúdo do arquivo da chave privada do passo 1 e a senha dela.
+   - `WINDOWS_CERTIFICATE`: o arquivo `.pfx` do certificado `CN=Sthevan.Dev` (com a chave privada) em base64, numa linha só. `WINDOWS_CERTIFICATE_PASSWORD`: a senha do `.pfx`.
 4. Manter as regras de proteção das tags `v*`.
 
 ## Cada versão
@@ -12,11 +14,17 @@
 3. Criar a tag `vX.Y.Z` nesse commit.
 4. Aprovar o job **Assinar**.
 5. Conferir o rascunho (setup.exe, .sig, latest.json, SHA256SUMS.txt), instalar e testar.
+   A CI já exige que o instalador, o app, o ajudante e o desinstalador estejam assinados
+   pelo certificado esperado (impressão digital em `IMPRESSAO_OFICIAL`, no `release.yml`)
+   e com carimbo de tempo.
 6. Publicar à mão, como release normal (não "pre-release"), para o `latest.json` ser encontrado.
 
 ## Se der errado
 - Antes de publicar: apagar o rascunho e a tag.
 - Depois de publicar: voltar o rascunho tira a versão do `latest`, mas quem já atualizou fica nela. O conserto é publicar uma versão **maior**; nunca repetir um número.
 
+## Trocar o certificado do Windows
+Guardar o novo `.pfx` nos dois segredos e pôr a impressão digital dele em `IMPRESSAO_OFICIAL`.
+
 ## Ensaio
-Um PR que mexa no `release.yml`, em `scripts/publicacao/` ou neste arquivo percorre o caminho com uma chave descartável, sem criar release.
+Um PR que mexa no `release.yml`, em `scripts/publicacao/`, na configuração do instalador ou neste arquivo percorre o caminho com chave e certificado descartáveis, sem criar release.
