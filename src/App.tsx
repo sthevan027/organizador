@@ -38,10 +38,9 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     limpezas: ResumoLimpeza[] | null;
     pagina: number;
     totalPaginas: number;
-    local: "d" | "pasta_do_app" | null;
     carregandoMais: boolean;
     erro: CodigoErro | null;
-  }>({ limpezas: null, pagina: 0, totalPaginas: 0, local: null, carregandoMais: false, erro: null });
+  }>({ limpezas: null, pagina: 0, totalPaginas: 0, carregandoMais: false, erro: null });
   const [religar, setReligar] = useState<EstadoReligar>({ t: "parado" });
   const [avisoTela, setAvisoTela] = useState<{
     estado: EstadoAvisoSemanal | null;
@@ -106,7 +105,7 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
 
   async function abrirHistorico() {
     const meu = ++pedidoHist.current;
-    setHist({ limpezas: null, pagina: 0, totalPaginas: 0, local: null, carregandoMais: false, erro: null });
+    setHist({ limpezas: null, pagina: 0, totalPaginas: 0, carregandoMais: false, erro: null });
     controle.irHistorico();
     try {
       const pg = await paginaDoHistorico(motor, 1);
@@ -115,7 +114,6 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
         limpezas: pg.limpezas,
         pagina: pg.pagina,
         totalPaginas: pg.total_paginas,
-        local: pg.local,
         carregandoMais: false,
         erro: null,
       });
@@ -135,7 +133,6 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
         limpezas: [...(h.limpezas ?? []), ...pg.limpezas],
         pagina: pg.pagina,
         totalPaginas: pg.total_paginas,
-        local: pg.local,
         carregandoMais: false,
         erro: null,
       }));
@@ -325,7 +322,6 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
       corpo = (
         <Historico
           limpezas={hist.limpezas}
-          local={hist.local}
           temMais={hist.limpezas !== null && temMaisPaginas(hist.pagina, hist.totalPaginas)}
           carregandoMais={hist.carregandoMais}
           erro={hist.erro}

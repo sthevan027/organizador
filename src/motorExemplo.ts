@@ -543,7 +543,6 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
         por_pagina: por,
         total: historicoLista.length,
         total_paginas: paginas,
-        local: "pasta_do_app",
         limpezas: historicoLista.slice(inicio, inicio + por),
       };
     },

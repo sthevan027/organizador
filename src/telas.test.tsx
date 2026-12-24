@@ -296,7 +296,7 @@ describe("apagado sem Lixeira e item grande demais", () => {
       bytes_liberados: 1, bytes_enviados_lixeira: 0, itens_apagados: 1, itens_pulados: 0, itens_com_erro: 0, itens_sem_lixeira: n,
     });
     const html = renderToStaticMarkup(
-      <Historico limpezas={[l(2), l(0)]} local="d" temMais={false} carregandoMais={false} erro={null} onCarregarMais={nada} onVoltar={nada} />,
+      <Historico limpezas={[l(2), l(0)]} temMais={false} carregandoMais={false} erro={null} onCarregarMais={nada} onVoltar={nada} />,
     );
     expect(html.match(/sem passar pela Lixeira/g)?.length).toBe(1);
     expect(html).toContain("2 itens foram apagados");

@@ -12,14 +12,17 @@
     testar-instalador.ps1 -Passo recusa -Instalador <setup.exe>
     testar-instalador.ps1 -Passo redirecionar
     testar-instalador.ps1 -Passo conferir-redirecionada
+    testar-instalador.ps1 -Passo duas-contas -Teste <binario de teste>
+    testar-instalador.ps1 -Passo conferir-contas
 
   A CI roda como administrador. Com administrador o app nao apaga os dados na
   desinstalacao: eles ficam e aparece o aviso. O apagamento e conferido a parte,
   com um usuario comum criado so para o teste (usuario-comum).
 #>
 param(
-  [Parameter(Mandatory)][ValidateSet('instalar', 'desinstalar', 'restos', 'recusa', 'redirecionar', 'conferir-redirecionada', 'semear', 'usuario-comum')][string]$Passo,
+  [Parameter(Mandatory)][ValidateSet('instalar', 'desinstalar', 'restos', 'recusa', 'redirecionar', 'conferir-redirecionada', 'semear', 'usuario-comum', 'duas-contas', 'conferir-contas')][string]$Passo,
   [string]$Instalador,
+  [string]$Teste,
   [switch]$ApagarDados,
   [switch]$ComAppAberto,
   # O app nao pode ser aberto na desinstalacao: os dados pedidos ficam.
@@ -66,8 +69,7 @@ function Atalhos {
 }
 
 function TarefaExiste {
-  & schtasks.exe /Query /TN $tarefa *> $null
-  return ($LASTEXITCODE -eq 0)
+  return ((TarefasDoAviso).Count -gt 0)
 }
 
 function ChavesDoAviso {
@@ -85,6 +87,33 @@ function ChaveDoInstalador {
       if (Test-Path $sub) { $sub }
     }
   }
+}
+
+# Sem isto o processo novo herda as variaveis de quem roda o teste.
+function ComoUsuario([string]$programa, [string]$argumentos, [switch]$Saida) {
+  $perfil = Join-Path $env:SystemDrive "Users\$nome"
+  $i = [Diagnostics.ProcessStartInfo]::new($programa, $argumentos)
+  $i.UserName = $nome
+  $i.Password = $senha
+  $i.Domain = $env:COMPUTERNAME
+  $i.LoadUserProfile = $true
+  $i.UseShellExecute = $false
+  $i.WorkingDirectory = $env:SystemRoot
+  $i.RedirectStandardOutput = [bool]$Saida
+  $i.RedirectStandardError = [bool]$Saida
+  $i.Environment['USERNAME'] = $nome
+  $i.Environment['USERDOMAIN'] = $env:COMPUTERNAME
+  $i.Environment['USERPROFILE'] = $perfil
+  $i.Environment['LOCALAPPDATA'] = Join-Path $perfil 'AppData\Local'
+  $i.Environment['APPDATA'] = Join-Path $perfil 'AppData\Roaming'
+  $i.Environment['TEMP'] = Join-Path $perfil 'AppData\Local\Temp'
+  $i.Environment['TMP'] = Join-Path $perfil 'AppData\Local\Temp'
+  [Diagnostics.Process]::Start($i)
+}
+
+# Tarefas do aviso no Agendador, de qualquer conta.
+function TarefasDoAviso {
+  @(Get-ScheduledTask -TaskPath '\' -TaskName "$tarefa*" -ErrorAction SilentlyContinue)
 }
 
 # Procura a caixa de aviso do desinstalador pelo texto e aperta OK.
@@ -189,23 +218,6 @@ switch ($Passo) {
     $senha = ConvertTo-SecureString ('Aa1!' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
     New-LocalUser -Name $nome -Password $senha | Out-Null
     $perfil = Join-Path $env:SystemDrive "Users\$nome"
-    # Sem isto o processo novo herda as variaveis de quem roda o teste.
-    function ComoUsuario([string]$programa, [string]$argumentos) {
-      $i = [Diagnostics.ProcessStartInfo]::new($programa, $argumentos)
-      $i.UserName = $nome
-      $i.Password = $senha
-      $i.Domain = $env:COMPUTERNAME
-      $i.LoadUserProfile = $true
-      $i.UseShellExecute = $false
-      $i.WorkingDirectory = $env:SystemRoot
-      $i.Environment['USERNAME'] = $nome
-      $i.Environment['USERPROFILE'] = $perfil
-      $i.Environment['LOCALAPPDATA'] = Join-Path $perfil 'AppData\Local'
-      $i.Environment['APPDATA'] = Join-Path $perfil 'AppData\Roaming'
-      $i.Environment['TEMP'] = Join-Path $perfil 'AppData\Local\Temp'
-      $i.Environment['TMP'] = Join-Path $perfil 'AppData\Local\Temp'
-      [Diagnostics.Process]::Start($i)
-    }
     try {
       (ComoUsuario "$env:SystemRoot\System32\cmd.exe" '/c exit').WaitForExit()
       $local = Join-Path $perfil 'AppData\Local'
@@ -244,6 +256,47 @@ switch ($Passo) {
         if (-not $sinal) { Erro 'arquivo preso: o app nao avisou o desinstalador' }
       } finally { $preso.Close() }
     } finally { Remove-LocalUser -Name $nome }
+  }
+  # Uma segunda conta, sem administrador, liga o proprio aviso com o da
+  # primeira ja ligado. A conta fica para 'conferir-contas'.
+  'duas-contas' {
+    $nome = 'varconta2'
+    $texto = 'Aa1!' + [guid]::NewGuid().ToString('N')
+    $senha = ConvertTo-SecureString $texto -AsPlainText -Force
+    New-LocalUser -Name $nome -Password $senha | Out-Null
+    (ComoUsuario "$env:SystemRoot\System32\cmd.exe" '/c exit').WaitForExit()
+    $comum = Join-Path $env:ProgramData 'varrebit-duas-contas'
+    New-Item -ItemType Directory -Force $comum | Out-Null
+    $copia = Join-Path $comum 'teste.exe'
+    Copy-Item $Teste $copia -Force
+    $p = ComoUsuario $copia 'real_instalacao_liga_o_aviso --include-ignored --nocapture' -Saida
+    $erroDele = $p.StandardError.ReadToEndAsync()
+    Write-Host $p.StandardOutput.ReadToEnd()
+    Write-Host $erroDele.Result
+    $p.WaitForExit()
+    if ($p.ExitCode -ne 0) { Erro "a segunda conta nao ligou o aviso (codigo $($p.ExitCode))" }
+    $tarefas = TarefasDoAviso
+    $tarefas | ForEach-Object { Write-Host "tarefa: $($_.TaskName) de $($_.Principal.UserId)" }
+    if ($tarefas.Count -ne 2) { Erro "esperava uma tarefa por conta, achei $($tarefas.Count)" }
+  }
+  # Depois de a primeira conta desinstalar: a tarefa dela saiu, a da outra ficou.
+  'conferir-contas' {
+    $outra = (Get-LocalUser 'varconta2').SID.Value
+    $nomes = @(TarefasDoAviso | ForEach-Object TaskName)
+    if (($nomes -join '|') -ne "$tarefa $outra") { Erro "esperava so a tarefa da outra conta, achei: $($nomes -join ', ')" }
+    # A garantia do gancho (o comando que esta no hooks.nsh), com uma tarefa
+    # desta conta registrada: sai a dela e a da outra conta fica.
+    $gancho = Get-Content -Raw (Join-Path $PSScriptRoot '..\src-tauri\windows\hooks.nsh')
+    if ($gancho -notmatch 'powershell\.exe" -NoProfile -NonInteractive -Command "([^"]+)"') { Erro 'comando do gancho nao encontrado'; break }
+    $comando = $Matches[1].Replace('$$', '$')
+    $minha = "$tarefa $([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)"
+    $acao = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\cmd.exe" -Argument '/c exit 0'
+    Register-ScheduledTask -TaskPath '\' -TaskName $minha -Action $acao | Out-Null
+    powershell.exe -NoProfile -NonInteractive -Command $comando
+    $nomes = @(TarefasDoAviso | ForEach-Object TaskName)
+    if (($nomes -join '|') -ne "$tarefa $outra") { Erro "o gancho devia tirar so a tarefa desta conta, sobrou: $($nomes -join ', ')" }
+    TarefasDoAviso | Unregister-ScheduledTask -Confirm:$false
+    Remove-LocalUser 'varconta2'
   }
   'desinstalar' {
     $chaves = @(ChavesDeProgramas)

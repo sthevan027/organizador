@@ -9,7 +9,6 @@ import { Caixa, Colunas, Fita } from "./comum";
 export interface HistoricoProps {
   /** `null` enquanto lê a primeira página. */
   limpezas: ResumoLimpeza[] | null;
-  local: "d" | "pasta_do_app" | null;
   temMais: boolean;
   carregandoMais: boolean;
   erro: CodigoErro | null;
@@ -43,9 +42,6 @@ export function Historico(p: HistoricoProps) {
       <h1 id="titulo-historico" tabIndex={-1}>
         Histórico
       </h1>
-      {p.local === "pasta_do_app" ? (
-        <Caixa tipo="info">O histórico está guardado na pasta do app, porque o disco D: não está disponível.</Caixa>
-      ) : null}
       {p.erro ? (
         <Caixa tipo="erro" papel="alert">
           {textoErro(p.erro)}
