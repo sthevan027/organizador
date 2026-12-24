@@ -1,0 +1,143 @@
+name: Instalador - casos
+
+# Casos do app instalado em maquinas descartaveis, sempre no commit da execucao. Sem segredos.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  construir:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      # So para o caso do app antigo junto do novo: o ultimo commit antes da troca de nome.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: 46a17506282070a6e124d2568b4a51efcc056e66
+          path: antigo
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            src-tauri
+            antigo/src-tauri
+      - name: Instaladores e testes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $saida = "$env:RUNNER_TEMP\instaladores"
+          New-Item -ItemType Directory -Force $saida | Out-Null
+          function Construir([string]$setup, [string]$testes, [string[]]$extra) {
+            $conf = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+            $ajudante = "$($conf.mainBinaryName)-ajudante"
+            cargo build --manifest-path src-tauri/Cargo.toml --release --locked --bin $ajudante
+            $alvo = (rustc -vV | Select-String '^host: ').Line.Substring(6)
+            New-Item -ItemType Directory -Force src-tauri/binaries | Out-Null
+            Copy-Item "src-tauri/target/release/$ajudante.exe" "src-tauri/binaries/$ajudante-$alvo.exe"
+            if (Test-Path src-tauri/target/release/bundle/nsis) { Remove-Item -Recurse src-tauri/target/release/bundle/nsis }
+            bun run tauri build --config src-tauri/tauri.instalador.conf.json @extra --bundles nsis
+            Copy-Item (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe) "$saida\$setup"
+            if ($testes) {
+              $json = cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --no-run --message-format=json
+              $exe = $json | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.executable -and $_.profile.test } | Select-Object -Last 1
+              Copy-Item $exe.executable "$saida\$testes"
+            }
+          }
+          bun install --frozen-lockfile
+          Construir atual-setup.exe testes.exe @()
+          '{"version":"9.9.9"}' | Set-Content versao.json
+          Construir novo-setup.exe '' @('--config', 'versao.json')
+          Push-Location antigo
+          bun install --frozen-lockfile
+          Construir antigo-setup.exe testes-antigo.exe @()
+          Pop-Location
+          # Versoes 2.0.0, 2.0.1 e 1.9.9 com chaves descartaveis, para os casos de atualizacao.
+          ./scripts/ensaio-atualizacao.ps1 -Passo construir
+          Get-FileHash "$saida\*" | Format-List Path, Hash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qa-instaladores
+          path: ${{ runner.temp }}/instaladores
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qa-ensaio-atualizacao
+          path: ${{ runner.temp }}/ensaio-atualizacao
+          retention-days: 1
+
+  caso:
+    needs: construir
+    runs-on: windows-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        caso:
+          - admin-apagando
+          - admin-mantendo
+          - comum-outro-admin
+          - executar-como-admin
+          - shell-elevado
+          - sem-area-sistema
+          - sem-area-sem-explorer
+          - mensagem-arquivo-preso
+          - espera-30s
+          - atualizacao
+          - juncoes
+          - duas-contas
+          - antigo-sai
+          - novo-sai
+          - contas
+          - sistema
+          - historico
+          - guia
+          - atualizacao-app
+          - tela-atualizacao
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: qa-instaladores
+          path: ${{ runner.temp }}/instaladores
+      # Os casos de atualizacao pelo app assinam com o tauri e usam os instaladores de ensaio.
+      - if: matrix.caso == 'atualizacao-app' || matrix.caso == 'tela-atualizacao'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: qa-ensaio-atualizacao
+          path: ${{ runner.temp }}/ensaio-atualizacao
+      - if: matrix.caso == 'atualizacao-app' || matrix.caso == 'tela-atualizacao'
+        run: bun install --frozen-lockfile
+      - name: ${{ matrix.caso }}
+        shell: pwsh
+        env:
+          QA_ARTEFATOS: ${{ runner.temp }}\instaladores
+          CASO: ${{ matrix.caso }}
+        run: |
+          $setup = "$env:QA_ARTEFATOS\atual-setup.exe"
+          switch ($env:CASO) {
+            { $_ -in 'contas', 'sistema' } { ./scripts/qa/contas.ps1 -Caso $env:CASO -Instalador $setup }
+            'historico' { ./scripts/qa/historico.ps1 -Instalador $setup }
+            'guia' { ./scripts/qa/guia.ps1 -Instalador $setup }
+            'atualizacao-app' { ./scripts/qa/atualizacao.ps1 -Fonte "$PWD" }
+            'tela-atualizacao' { ./scripts/qa/tela.ps1 -Fonte "$PWD" }
+            default { ./scripts/qa/casos.ps1 -Caso $env:CASO -Instalador $setup -InstaladorNovo "$env:QA_ARTEFATOS\novo-setup.exe" }
+          }
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-resultado-${{ matrix.caso }}
+          path: ${{ runner.temp }}/resultado
+          retention-days: 14
