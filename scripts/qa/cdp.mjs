@@ -45,7 +45,7 @@ if (expr === "@foto") {
   await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: tema }] });
   await cdp("Emulation.setDeviceMetricsOverride", { width: +largura, height: +altura, deviceScaleFactor: 1, mobile: false });
   await dorme(800);
-  const medida = await js(`(() => { const d = document.documentElement; return { sobraLateral: d.scrollWidth - d.clientWidth, fundo: getComputedStyle(document.body).backgroundColor, botoes: [...document.querySelectorAll('button')].filter((b) => b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return r.right <= innerWidth + 1 && r.left >= -1; }).every(Boolean) }; })()`);
+  const medida = await js(`(() => { const d = document.documentElement; return { sobraLateral: d.scrollWidth - d.clientWidth, fundo: getComputedStyle(document.querySelector('.app') ?? document.body).backgroundColor, botoes: [...document.querySelectorAll('button')].filter((b) => b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return r.right <= innerWidth + 1 && r.left >= -1; }).every(Boolean) }; })()`);
   const f = await cdp("Page.captureScreenshot", { format: "png" });
   writeFileSync(arquivo, Buffer.from(f.data, "base64"));
   console.log(JSON.stringify({ ok: medida }));

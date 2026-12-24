@@ -44,6 +44,13 @@ function Resumo($t) { "titulo=[$($t.titulo)] botoes=[$($t.botoes -join ' | ')] a
 # Abre o app sem consulta guardada do dia, como num primeiro uso.
 function Reabrir { FecharApp; Remove-Item $consulta -ErrorAction SilentlyContinue; AbrirApp; Start-Sleep 8 }
 function Pedidos { @(Select-String 'GET /setup.exe' "$Saida\servidor.err" -ErrorAction SilentlyContinue).Count }
+function Intacto([string]$rotulo) {
+  $e = Estado qaadmin
+  $mesmoExe = (Test-Path $N.Exe) -and (Get-FileHash $N.Exe).Hash -eq $script:hashExe
+  Conferir "$rotulo`: instalacao intacta" "versao $atual, mesmo executavel" $mesmoExe "versao $(VersaoInstalada), igual=$mesmoExe"
+  $xml = (Export-ScheduledTask -TaskName $script:tarefa -ErrorAction SilentlyContinue) -join "`n"
+  Conferir "$rotulo`: historico, configuracao e aviso" 'iguais' ($e.Hashes['historico.json'] -eq $antes.Hashes['historico.json'] -and $e.Hashes['aviso.json'] -eq $antes.Hashes['aviso.json'] -and $xml -eq $script:xml -and $e.Chaves -eq 2) "chaves=$($e.Chaves) tarefa='$($e.Tarefa)'"
+}
 # Clica em Atualizar agora e espera a mensagem de erro na tela.
 function ErroNaTela([string]$rotulo, [string]$frase, [int]$s = 90, [switch]$SemClique) {
   if (-not $SemClique) { Clicar 'Atualizar agora' }
@@ -165,7 +172,7 @@ httpd.serve_forever()
   ErroNaTela 'em-andamento' 'Uma atualização está sendo instalada.' 30 -SemClique
   # Com atualizacao rodando por fora, a tela nao deixa comecar analise.
   Clicar 'Início'; Clicar 'Analisar o disco'; Start-Sleep 4; $t = Tela
-  Conferir 'atualizando: Analisar o disco nao comeca analise' 'recusa explicada' ($t.texto -match 'atualiza') (Resumo $t)
+  Conferir 'atualizando: Analisar o disco nao comeca analise' 'recusa explicada' ($t.texto -match 'Uma atualização está sendo instalada') "$(Resumo $t) texto=$($t.texto)"
   Foto2 'analisar-durante-atualizacao' | Out-Null
 
   Reabrir; Esperar "Versão $maior disponível" | Out-Null
@@ -215,10 +222,10 @@ httpd.serve_forever()
   Reabrir; Esperar "Versão $maior disponível" | Out-Null
   NaSessao qaadmin '$d = Join-Path $env:TEMP "qa-lixo"; New-Item -ItemType Directory -Force $d | Out-Null; 1..20000 | ForEach-Object { $f = Join-Path $d "$_.tmp"; [IO.File]::WriteAllText($f, "x"); [IO.File]::SetLastWriteTime($f, (Get-Date).AddDays(-30)) }; "semeado"' -Segundos 300 | Out-Null
   Clicar 'Analisar o disco'; $ok = Esperar 'Limpar selecionados' 600
-  $sel = (Js "(async () => { const c = [...document.querySelectorAll('input[type=checkbox]')].filter(c => !c.disabled && !c.checked); c.forEach(x => x.click()); await new Promise(r => setTimeout(r, 2000)); __t.clica('Limpar selecionados'); await new Promise(r => setTimeout(r, 4000)); return { n: c.length, b: __t.botoes() } })()").ok
+  $sel = (Js "(async () => { const c = [...document.querySelectorAll('input[type=checkbox]')].filter(c => !c.disabled && !c.checked); c.forEach(x => { if (!x.checked && !x.disabled) x.click() }); await new Promise(r => setTimeout(r, 2000)); __t.clica('Limpar selecionados'); await new Promise(r => setTimeout(r, 4000)); return { n: c.length, b: __t.botoes() } })()").ok
   Write-Host "selecionados=$($sel.n) botoes=$($sel.b -join ' | ')"
   Foto2 'confirmacao' | Out-Null
-  $r = (Js "(async () => { const bt = [...document.querySelectorAll('button.perigo')][0]; if (!bt || bt.disabled) return { semBotao: __t.botoes() }; bt.click(); await __t.ate('espere a limpeza', 10); const b = __t.botoes(); __t.clica('Procurar atualização'); await new Promise(r => setTimeout(r, 300)); const h = document.querySelector('h1')?.innerText; let e = 'aceitou'; try { await __TAURI_INTERNALS__.invoke('instalar_atualizacao') } catch (x) { e = x.codigo } return { b, h, e, texto: document.querySelector('main').innerText } })()").ok
+  $r = (Js "(async () => { let bt; for (let i = 0; i < 60; i++) { bt = document.querySelector('button.perigo'); if (bt && !bt.disabled) break; await new Promise(r => setTimeout(r, 500)) } if (!bt || bt.disabled) return { semBotao: __t.botoes() }; bt.click(); await new Promise(r => setTimeout(r, 500)); const ps = document.querySelectorAll('button.perigo'); if (ps.length > 1) ps[ps.length - 1].click(); await __t.ate('espere a limpeza', 10); const b = __t.botoes(); __t.clica('Procurar atualização'); await new Promise(r => setTimeout(r, 300)); const h = document.querySelector('h1')?.innerText; let e = 'aceitou'; try { await __TAURI_INTERNALS__.invoke('instalar_atualizacao') } catch (x) { e = x.codigo } return { b, h, e, texto: document.querySelector('main').innerText } })()").ok
   Conferir 'limpeza pela tela: atualizacao desligada' 'motivo, sem sair da limpeza, recusa do motor' ($r.texto -match 'espere a limpeza terminar' -and ($r.b -contains 'Procurar atualização [off]') -and $r.h -ne 'Atualização' -and $r.e -eq 'atualizacao_bloqueada_por_operacao') "titulo=$($r.h) motor=$($r.e) botoes=$($r.b -join '|') $($r.semBotao -join '|')"
   Foto2 'limpando' | Out-Null
   FecharApp
