@@ -330,3 +330,14 @@ dialog.janela::backdrop {background:rgb(20 12 40 / .65)}
 dialog.janela h2 {display:flex;gap:var(--e2);align-items:center;font-size:var(--t-destaque);margin-bottom:var(--e3)}
 dialog.janela p+p {margin-top:var(--e2)}
 .app ul.janela-itens {list-style:square;padding-left:var(--e5);margin:var(--e2) 0}
+
+/* Atualização do app */
+.b-versao {flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--e2);padding-top:var(--e2);border-top:1px solid var(--linha);font-size:var(--t-apoio);color:var(--suave)}
+.b-versao .texto-botao {margin:0;padding:var(--e1) 0;font-size:var(--t-apoio)}
+.b-versao .texto-botao[aria-disabled=true] {color:var(--suave);cursor:not-allowed}
+.b-versao small {flex-basis:100%}
+.aviso-versao {align-self:stretch;max-width:560px}
+.aviso-versao h2 {font-size:var(--t-secao)}
+.aviso-versao .acoes {margin-top:var(--e3);align-items:center;gap:var(--e4)}
+.novidades {max-width:560px;max-height:9em;overflow:auto;margin:var(--e2) 0;padding:var(--e2) var(--e3);border-left:4px solid var(--linha);white-space:pre-wrap;overflow-wrap:anywhere}
+.situacao-versao {margin-top:var(--e3);font-size:var(--t-secao)}

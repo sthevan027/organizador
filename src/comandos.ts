@@ -3,9 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   EVENTO_PROGRESSO_ANALISE,
+  EVENTO_PROGRESSO_ATUALIZACAO,
   EVENTO_ABERTO_PELO_AVISO,
   EVENTO_PROGRESSO_LIMPEZA,
-  EVENTO_PROGRESSO_ATUALIZACAO,
   type EstadoAtualizacao,
   type ProgressoAtualizacao,
   ehErroContrato,
@@ -120,6 +120,9 @@ export interface Motor {
   ouvirProgressoAnalise(aoReceber: (p: ProgressoAnalise) => void): Promise<() => void>;
   ouvirProgressoLimpeza(aoReceber: (p: ProgressoLimpeza) => void): Promise<() => void>;
   ouvirAbertoPeloAviso(aoReceber: () => void): Promise<() => void>;
+  procurarAtualizacao(automatica: boolean): Promise<EstadoAtualizacao>;
+  instalarAtualizacao(): Promise<void>;
+  ouvirProgressoAtualizacao(aoReceber: (p: ProgressoAtualizacao) => void): Promise<() => void>;
 }
 
 export const motorReal: Motor = {
@@ -141,4 +144,7 @@ export const motorReal: Motor = {
   ouvirProgressoAnalise,
   ouvirProgressoLimpeza,
   ouvirAbertoPeloAviso,
+  procurarAtualizacao,
+  instalarAtualizacao,
+  ouvirProgressoAtualizacao,
 };
