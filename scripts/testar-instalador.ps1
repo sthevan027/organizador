@@ -6,26 +6,31 @@
   Uso (pela CI):
     testar-instalador.ps1 -Passo instalar -Instalador <setup.exe>
     testar-instalador.ps1 -Passo semear
-    testar-instalador.ps1 -Passo desinstalar [-ApagarDados] [-ComAppAberto] [-SemApp] [-Janela]
+    testar-instalador.ps1 -Passo desinstalar [-ApagarDados] [-ComAppAberto] [-SemApp] [-Janela] [-ComoSistema]
     testar-instalador.ps1 -Passo usuario-comum
     testar-instalador.ps1 -Passo restos [-ApagarDados] [-SemApp]
     testar-instalador.ps1 -Passo recusa -Instalador <setup.exe>
     testar-instalador.ps1 -Passo redirecionar
     testar-instalador.ps1 -Passo conferir-redirecionada
+    testar-instalador.ps1 -Passo duas-contas -Teste <binario de teste>
+    testar-instalador.ps1 -Passo conferir-contas
 
   A CI roda como administrador. Com administrador o app nao apaga os dados na
   desinstalacao: eles ficam e aparece o aviso. O apagamento e conferido a parte,
   com um usuario comum criado so para o teste (usuario-comum).
 #>
 param(
-  [Parameter(Mandatory)][ValidateSet('instalar', 'desinstalar', 'restos', 'recusa', 'redirecionar', 'conferir-redirecionada', 'semear', 'usuario-comum')][string]$Passo,
+  [Parameter(Mandatory)][ValidateSet('instalar', 'desinstalar', 'restos', 'recusa', 'redirecionar', 'conferir-redirecionada', 'semear', 'usuario-comum', 'duas-contas', 'conferir-contas')][string]$Passo,
   [string]$Instalador,
+  [string]$Teste,
   [switch]$ApagarDados,
   [switch]$ComAppAberto,
   # O app nao pode ser aberto na desinstalacao: os dados pedidos ficam.
   [switch]$SemApp,
   # Desinstala com a janela de progresso (/P) e confere o aviso na tela.
-  [switch]$Janela
+  [switch]$Janela,
+  # Desinstala como SYSTEM, com tarefas de aviso de outras contas registradas.
+  [switch]$ComoSistema
 )
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) {
@@ -66,8 +71,7 @@ function Atalhos {
 }
 
 function TarefaExiste {
-  & schtasks.exe /Query /TN $tarefa *> $null
-  return ($LASTEXITCODE -eq 0)
+  return ((TarefasDoAviso).Count -gt 0)
 }
 
 function ChavesDoAviso {
@@ -85,6 +89,33 @@ function ChaveDoInstalador {
       if (Test-Path $sub) { $sub }
     }
   }
+}
+
+# Sem isto o processo novo herda as variaveis de quem roda o teste.
+function ComoUsuario([string]$programa, [string]$argumentos, [switch]$Saida) {
+  $perfil = Join-Path $env:SystemDrive "Users\$nome"
+  $i = [Diagnostics.ProcessStartInfo]::new($programa, $argumentos)
+  $i.UserName = $nome
+  $i.Password = $senha
+  $i.Domain = $env:COMPUTERNAME
+  $i.LoadUserProfile = $true
+  $i.UseShellExecute = $false
+  $i.WorkingDirectory = $env:SystemRoot
+  $i.RedirectStandardOutput = [bool]$Saida
+  $i.RedirectStandardError = [bool]$Saida
+  $i.Environment['USERNAME'] = $nome
+  $i.Environment['USERDOMAIN'] = $env:COMPUTERNAME
+  $i.Environment['USERPROFILE'] = $perfil
+  $i.Environment['LOCALAPPDATA'] = Join-Path $perfil 'AppData\Local'
+  $i.Environment['APPDATA'] = Join-Path $perfil 'AppData\Roaming'
+  $i.Environment['TEMP'] = Join-Path $perfil 'AppData\Local\Temp'
+  $i.Environment['TMP'] = Join-Path $perfil 'AppData\Local\Temp'
+  [Diagnostics.Process]::Start($i)
+}
+
+# Tarefas do aviso no Agendador, de qualquer conta.
+function TarefasDoAviso {
+  @(Get-ScheduledTask -TaskPath '\' -TaskName "$tarefa*" -ErrorAction SilentlyContinue)
 }
 
 # Procura a caixa de aviso do desinstalador pelo texto e aperta OK.
@@ -189,23 +220,6 @@ switch ($Passo) {
     $senha = ConvertTo-SecureString ('Aa1!' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
     New-LocalUser -Name $nome -Password $senha | Out-Null
     $perfil = Join-Path $env:SystemDrive "Users\$nome"
-    # Sem isto o processo novo herda as variaveis de quem roda o teste.
-    function ComoUsuario([string]$programa, [string]$argumentos) {
-      $i = [Diagnostics.ProcessStartInfo]::new($programa, $argumentos)
-      $i.UserName = $nome
-      $i.Password = $senha
-      $i.Domain = $env:COMPUTERNAME
-      $i.LoadUserProfile = $true
-      $i.UseShellExecute = $false
-      $i.WorkingDirectory = $env:SystemRoot
-      $i.Environment['USERNAME'] = $nome
-      $i.Environment['USERPROFILE'] = $perfil
-      $i.Environment['LOCALAPPDATA'] = Join-Path $perfil 'AppData\Local'
-      $i.Environment['APPDATA'] = Join-Path $perfil 'AppData\Roaming'
-      $i.Environment['TEMP'] = Join-Path $perfil 'AppData\Local\Temp'
-      $i.Environment['TMP'] = Join-Path $perfil 'AppData\Local\Temp'
-      [Diagnostics.Process]::Start($i)
-    }
     try {
       (ComoUsuario "$env:SystemRoot\System32\cmd.exe" '/c exit').WaitForExit()
       $local = Join-Path $perfil 'AppData\Local'
@@ -245,6 +259,36 @@ switch ($Passo) {
       } finally { $preso.Close() }
     } finally { Remove-LocalUser -Name $nome }
   }
+  # Uma segunda conta, sem administrador, liga o proprio aviso com o da
+  # primeira ja ligado. A conta fica para 'conferir-contas'.
+  'duas-contas' {
+    $nome = 'varconta2'
+    $texto = 'Aa1!' + [guid]::NewGuid().ToString('N')
+    $senha = ConvertTo-SecureString $texto -AsPlainText -Force
+    New-LocalUser -Name $nome -Password $senha | Out-Null
+    (ComoUsuario "$env:SystemRoot\System32\cmd.exe" '/c exit').WaitForExit()
+    $comum = Join-Path $env:ProgramData 'varrebit-duas-contas'
+    New-Item -ItemType Directory -Force $comum | Out-Null
+    $copia = Join-Path $comum 'teste.exe'
+    Copy-Item $Teste $copia -Force
+    $p = ComoUsuario $copia 'real_instalacao_liga_o_aviso --include-ignored --nocapture' -Saida
+    $erroDele = $p.StandardError.ReadToEndAsync()
+    Write-Host $p.StandardOutput.ReadToEnd()
+    Write-Host $erroDele.Result
+    $p.WaitForExit()
+    if ($p.ExitCode -ne 0) { Erro "a segunda conta nao ligou o aviso (codigo $($p.ExitCode))" }
+    $tarefas = TarefasDoAviso
+    $tarefas | ForEach-Object { Write-Host "tarefa: $($_.TaskName) de $($_.Principal.UserId)" }
+    if ($tarefas.Count -ne 2) { Erro "esperava uma tarefa por conta, achei $($tarefas.Count)" }
+  }
+  # Depois de a primeira conta desinstalar: a tarefa dela saiu, a da outra ficou.
+  'conferir-contas' {
+    $outra = (Get-LocalUser 'varconta2').SID.Value
+    $nomes = @(TarefasDoAviso | ForEach-Object TaskName)
+    if (($nomes -join '|') -ne "$tarefa $outra") { Erro "esperava so a tarefa da outra conta, achei: $($nomes -join ', ')" }
+    TarefasDoAviso | Unregister-ScheduledTask -Confirm:$false
+    Remove-LocalUser 'varconta2'
+  }
   'desinstalar' {
     $chaves = @(ChavesDeProgramas)
     if ($chaves.Count -ne 1) { Erro 'sem entrada de desinstalacao'; break }
@@ -261,7 +305,15 @@ switch ($Passo) {
       if (-not (Test-Path $webview)) { Erro 'o navegador embutido nao abriu' ; break }
     }
     if ($SemApp) { Remove-Item $exe }
-    if ($Janela) {
+    if ($ComoSistema) {
+      $acao = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\cmd.exe" -Argument '/c exit 0'
+      foreach ($n in 1001, 1002) {
+        Register-ScheduledTask -TaskPath '\' -TaskName "$tarefa S-1-5-21-1-2-3-$n" -Action $acao | Out-Null
+      }
+      $acao = New-ScheduledTaskAction -Execute $un -Argument ($parametros -join ' ')
+      Register-ScheduledTask -TaskName 'varrebit-desinstalar' -Action $acao -User 'SYSTEM' -RunLevel Highest | Out-Null
+      Start-ScheduledTask -TaskName 'varrebit-desinstalar'
+    } elseif ($Janela) {
       Start-Process -FilePath $un -ArgumentList $parametros
       $limite = (Get-Date).AddMinutes(3)
       do { Start-Sleep -Milliseconds 500; $texto = [Aviso]::Fechar('podem ter ficado') } while (-not $texto -and (Get-Date) -lt $limite)
@@ -275,6 +327,12 @@ switch ($Passo) {
     $limite = (Get-Date).AddMinutes(2)
     while ((Test-Path $pasta) -and (Get-Date) -lt $limite) { Start-Sleep -Seconds 2 }
     Start-Sleep -Seconds 3
+    if ($ComoSistema) {
+      Unregister-ScheduledTask -TaskName 'varrebit-desinstalar' -Confirm:$false
+      if (Test-Path $pasta) { Erro 'como SYSTEM: a pasta do programa ficou' }
+      $sobrou = @(TarefasDoAviso | ForEach-Object TaskName)
+      if ($sobrou.Count -ne 0) { Erro "como SYSTEM: ficaram tarefas de aviso: $($sobrou -join ', ')" }
+    }
   }
   'restos' {
     if (Test-Path $pasta) { Erro "a pasta de Program Files ficou: $(Get-ChildItem $pasta -Force | ForEach-Object Name)" }

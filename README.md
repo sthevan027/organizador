@@ -1,115 +1,134 @@
-# Organizador
+<div align="center">
 
-Limpeza profunda do Windows 10/11: o app **analisa** o computador, mostra o que está
-parado ou ocupando espaço à toa e **só apaga o que você aprovar**.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/imagens/icone-escuro.svg">
+  <img src="docs/imagens/icone-claro.svg" width="96" height="96" alt="Ícone do Varrebit: um disquete em pixels">
+</picture>
 
-> **Versão de teste (2.0.0-beta.1).** O instalador ainda não foi publicado.
-> Ele sai como arquivo de teste do CI, e quem decide publicar é o dono do projeto.
+# Varrebit
 
-## O que o app faz
+**Mostra o que está ocupando espaço à toa no Windows e só apaga o que você aprovar.**
 
-- Analisa sem apagar nada: temporários do usuário, relatórios de erro do Windows,
-  cache de navegadores (Chrome,
-  Edge, Firefox), cache de ferramentas de desenvolvimento (npm, Yarn, pip, NuGet,
-  Cargo), Lixeira, downloads antigos, restos de programas, pastas de compilação,
-  arquivo de hibernação, temporários do Windows, componentes antigos do Windows e
-  os maiores programas e pastas.
-- Mostra cada item com tamanho, motivo e o que acontece se for limpo. Itens
-  seguros vêm marcados; os que dependem de você **não vêm marcados**.
-- Mostra uma prévia e pede confirmação antes de limpar.
-- Guarda um histórico do que foi limpo e, se você ligar, avisa uma vez por semana
-  quando houver bastante coisa para revisar.
+<sub>Antes chamado Organizador.</sub>
 
-## O que o app nunca faz
+[![CI do app](https://github.com/sthevan027/organizador/actions/workflows/app.yml/badge.svg?branch=main)](https://github.com/sthevan027/organizador/actions/workflows/app.yml)
 
-- **Nada sem confirmação.** Analisar só lê. Limpar só acontece depois da sua
-  confirmação, e só nos itens que você marcou.
-- **Nem tudo vai para a Lixeira, e a tela avisa antes de você confirmar.** Cada
-  item mostra o destino (Lixeira ou apagado de vez), e a prévia soma os dois.
-  - **Vão para a Lixeira (normalmente dá para desfazer):** só os **downloads antigos** e os
-    **possíveis restos de programas**.
-  - **São apagados de vez (sem volta):** arquivos temporários, relatórios de erro,
-    cache do Chrome, Edge e Firefox, cache do npm, Yarn, pip, NuGet e Cargo, pastas
-    de compilação, `node_modules` de projetos parados, a própria Lixeira esvaziada,
-    a hibernação (o arquivo é apagado), temporários do Windows e componentes antigos
-    do Windows. Os dois últimos usam a ferramenta do Windows ou a permissão de
-    administrador.
-  - Item grande demais para a Lixeira (mais de 90% da capacidade dela, ou capacidade
-    que não deu para ler) **não é enviado**: o app o deixa onde está e avisa, em vez
-    de deixar o Windows apagar de vez.
-  - Se a Lixeira recusar um item, o app nunca o apaga de vez no lugar dela. Se mesmo
-    assim o Windows apagar o item (ou parte dele) sem passar pela Lixeira, o
-    resultado e o histórico avisam.
-- **Não usa administrador no dia a dia.** O app roda como usuário comum. O
-  administrador é pedido (com a janela de permissão do Windows) só em **3 itens**:
-  temporários do Windows (`Windows\Temp`, só arquivos com mais de 7 dias),
-  componentes antigos do Windows (`Dism /StartComponentCleanup`, sem `/ResetBase`,
-  lento e sem volta) e hibernação (desliga e apaga o arquivo; dá para religar).
-  Se você negar a permissão, o app segue funcionando e o restante não muda.
-- Não manda nada para a internet, não coleta dados e não fica rodando em segundo
-  plano. O aviso semanal é uma tarefa do Agendador do Windows que só **lê** o disco.
-- Não segue atalhos de pasta (junction e link simbólico) para fora do que analisou.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/imagens/lista-escuro.png">
+  <img src="docs/imagens/lista-claro.png" width="900" alt="Tela da lista do Varrebit: grupos Seguro, Você decide e Só para saber, com o tamanho de cada item e o botão Limpar selecionados">
+</picture>
+
+</div>
+
+> [!IMPORTANT]
+> **A versão 2.0 ainda não foi publicada.**
+> A v1.0.0 em Releases é o app antigo, em Python, e não tem nada do que as imagens mostram.
+
+## O que faz
+
+- **Analisa sem apagar nada:** temporários, relatórios de erro, caches de navegadores
+  e de ferramentas de programação, Lixeira, downloads antigos, restos de programas,
+  pastas de compilação, hibernação, arquivos antigos do Windows e os maiores programas
+  e pastas.
+- **Explica cada item:** tamanho, motivo e o que acontece se for limpo.
+- **Deixa a escolha com você:** o que é seguro vem marcado, o resto não.
+- **Guarda um histórico** e, se você ligar, avisa uma vez por semana.
+
+## Como funciona
+
+As imagens usam dados de exemplo inventados.
+
+### 1. Analisa
+
+O app lê o disco e separa o que achou em três grupos.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/imagens/analisando-escuro.png">
+  <img src="docs/imagens/analisando-claro.png" width="700" alt="Tela de análise em andamento, com o progresso e o que já foi encontrado">
+</picture>
+
+### 2. Você escolhe
+
+Marque o que quiser. A conferência separa o que não tem volta do que vai para a Lixeira.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/imagens/confirmacao-escuro.png">
+  <img src="docs/imagens/confirmacao-claro.png" width="700" alt="Tela Confira antes de apagar, com os itens sem volta e os que vão para a Lixeira">
+</picture>
+
+### 3. Confirma
+
+Só depois do seu "sim" o app limpa. No fim ele mostra o que saiu e o que ficou.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/imagens/resultado-escuro.png">
+  <img src="docs/imagens/resultado-claro.png" width="700" alt="Tela Limpeza concluída, com o espaço liberado e a lista do que foi apagado ou enviado para a Lixeira">
+</picture>
+
+## O que ele nunca faz
+
+- **Nunca limpa sem confirmação.** Analisar só lê.
+- **Nunca esconde o destino.** Só os downloads antigos e os possíveis restos de programas
+  vão para a Lixeira. **Todo o resto é apagado de vez**, e a tela avisa antes.
+- **Nunca usa administrador no dia a dia.** A permissão do Windows é pedida só em 3 itens:
+  temporários do Windows, componentes antigos do Windows e hibernação.
+- **Não manda nada para a internet**, não coleta dados e não fica rodando em segundo plano.
+- **Não segue atalhos de pasta** para fora do que analisou.
+
+Detalhes em [Instalar, desinstalar e limites](docs/instalacao.md).
 
 ## Instalar
 
-1. Baixe o instalador `Organizador_<versão>_x64-setup.exe`.
-2. Dê dois cliques. O Windows pede permissão de administrador: o app é instalado
-   **para todos os usuários, em `C:\Program Files\Organizador`**. É nessa pasta que
-   o ajudante com administrador (`organizador-ajudante.exe`) é aceito; fora dela, o
-   app não pede administrador para nada.
-3. O instalador não é assinado, então o Windows SmartScreen pode avisar
-   "O Windows protegeu seu PC". Clique em "Mais informações" e depois em
-   "Executar assim mesmo".
+Quando o instalador for publicado: baixe o `Varrebit_<versão>_x64-setup.exe` e abra.
+Ele pede administrador para instalar em `C:\Program Files\Varrebit`. Como não é assinado,
+o Windows pode avisar "O Windows protegeu seu PC": clique em "Mais informações" e
+"Executar assim mesmo". Para remover, use "Aplicativos instalados" nas Configurações.
 
-Instalação silenciosa (para quem administra): `Organizador_<versão>_x64-setup.exe /S`.
+Antes de instalar ou remover, leia o [guia completo](docs/instalacao.md): o que fica no
+computador, o aviso semanal e os limites conhecidos. Só Windows 10/11 de 64 bits.
 
-## Desinstalar
+## Tecnologias
 
-Configurações do Windows > Aplicativos > Aplicativos instalados > Organizador >
-Desinstalar. Isso remove o programa, os atalhos, a entrada em "Aplicativos
-instalados" e o **aviso semanal** (tarefa do Agendador e chaves do seu usuário).
+<p>
+  <img src="docs/imagens/tecnologias/tauri.svg" width="20" height="20" alt=""> Tauri 2 &nbsp;&nbsp;
+  <img src="docs/imagens/tecnologias/rust.svg" width="20" height="20" alt=""> Rust 1.100 &nbsp;&nbsp;
+  <img src="docs/imagens/tecnologias/react.svg" width="20" height="20" alt=""> React 19 &nbsp;&nbsp;
+  <img src="docs/imagens/tecnologias/typescript.svg" width="20" height="20" alt=""> TypeScript 6 &nbsp;&nbsp;
+  <img src="docs/imagens/tecnologias/vite.svg" width="20" height="20" alt=""> Vite 8 &nbsp;&nbsp;
+  <img src="docs/imagens/tecnologias/vitest.svg" width="20" height="20" alt=""> Vitest 5 &nbsp;&nbsp;
+  <img src="docs/imagens/tecnologias/bun.svg" width="20" height="20" alt=""> Bun 1.4
+</p>
 
-O instalador só aceita pastas dentro de `Program Files`.
+<sub>[Origem e licença dos ícones](docs/imagens/tecnologias/LICENCAS.md)</sub>
 
-**O que fica:** o histórico de limpezas e a configuração do aviso, em
-`%LOCALAPPDATA%\Organizador`, além dos dados do navegador embutido
-(`%APPDATA%\com.sthevandev.organizador` e `%LOCALAPPDATA%\com.sthevandev.organizador`)
-e uma chave de instalação do Windows. Para apagar tudo, marque a caixa de **apagar os dados do
-aplicativo** no desinstalador (ou use `/S /DELETEAPPDATA` na linha de comando).
+## Estrutura do projeto
 
-Os dados são apagados pelo próprio app, como usuário comum, na conta que está com a
-área de trabalho aberta. **Sem área de trabalho aberta (por exemplo, numa instalação
-remota como serviço), os dados ficam**; apague as três pastas acima à mão. Se o app não abrir ou passar do prazo, o desinstalador avisa. Se uma
-delas for um atalho ou junção, ela e o destino ficam como estão. Se o app estiver
-aberto, o desinstalador o fecha antes (na tela, pergunta antes de fechar).
+| Pasta ou arquivo | O que tem |
+| --- | --- |
+| `src/` | Tela em React e TypeScript, com os testes |
+| `src/telas/` | Uma tela por arquivo |
+| `src-tauri/src/analise/` | Motor que analisa e limpa, em Rust |
+| `src-tauri/src/ajudante/` | Parte que roda com administrador |
+| `src-tauri/src/aviso/` | Aviso semanal |
+| `src-tauri/windows/` | Passos extras do instalador |
+| `contrato/` | Exemplos das mensagens entre a tela e o motor |
+| `docs/` | Documentação e imagens |
+| `scripts/` | Teste do instalador no CI |
 
-**Reinstalar ou atualizar à mão desliga o aviso semanal.** Ao rodar o instalador de
-novo e escolher "desinstalar antes de instalar" (a opção padrão), o Windows executa o
-desinstalador sem avisar que é uma atualização, e ele remove o aviso. O app continua
-instalado, mas o aviso fica desligado: **ligue de novo na tela "Aviso semanal" do app**.
-Isso não acontece quando o instalador é chamado com `/UPDATE`.
+## Rodar e testar
 
-Se o desinstalador for aberto por **outro** usuário administrador (você digita a
-senha de outra conta na janela de permissão), o aviso é removido na conta que está
-com a área de trabalho aberta. Se ele sobrar, só tenta abrir um programa que não
-existe mais e é inofensivo: entre com o usuário original e rode
-`schtasks /Delete /TN "Organizador - Aviso semanal" /F`. O melhor caminho é
-**desligar o aviso no app antes de desinstalar**.
+Precisa de Windows, [Rust](https://rustup.rs) e [Bun](https://bun.sh).
 
-## Compilar
+```sh
+bun install
+bun run tauri dev
+bun run test
+cargo test --manifest-path src-tauri/Cargo.toml --locked
+```
 
-Veja [docs/desenvolvimento.md](docs/desenvolvimento.md) (como rodar, testar e gerar o
-instalador). O contrato entre a tela e o motor está em [docs/contrato.md](docs/contrato.md).
-
-## Limites conhecidos
-
-- Só Windows 10/11 de 64 bits.
-- Sem assinatura de código: o SmartScreen avisa na primeira vez.
-- A limpeza de `Windows\Temp` pula pastas que outro programa mantém abertas e
-  nomes de arquivo com texto inválido (ver os limites em [docs/contrato.md](docs/contrato.md)).
-- O botão "Abrir/desinstalar" dos programas grandes ainda não está ligado.
-- O aviso semanal é por usuário: cada conta do computador liga o seu.
+Mais em [desenvolvimento](docs/desenvolvimento.md) e no
+[contrato entre tela e motor](docs/contrato.md).
 
 ## Licença
 
-[LICENSE](LICENSE).
+[MIT](LICENSE).

@@ -190,6 +190,7 @@ struct Estado {
     atual: Option<Atual>,
     /// `religar_hibernacao` em curso: conta como operação em andamento.
     religando: bool,
+    atualizando: bool,
     /// Da mais antiga para a mais nova.
     analises: Vec<(IdOperacao, Registro)>,
     /// Limpezas terminadas, da mais antiga para a mais nova.
@@ -197,6 +198,17 @@ struct Estado {
 }
 
 impl Estado {
+    /// Só uma operação por vez.
+    fn livre(&self) -> Result<(), ErroContrato> {
+        if self.atualizando {
+            return Err(ErroContrato::novo(CodigoErro::AtualizacaoEmAndamento));
+        }
+        if self.atual.is_some() || self.religando {
+            return Err(ErroContrato::novo(CodigoErro::JaExisteOperacaoEmAndamento));
+        }
+        Ok(())
+    }
+
     fn registro(&self, id: &IdOperacao) -> Option<&Registro> {
         self.analises.iter().find(|(i, _)| i == id).map(|(_, r)| r)
     }
@@ -239,6 +251,15 @@ struct Servicos {
     lixeira: Arc<dyn Lixeira>,
     admin: Arc<dyn Admin>,
     historico: Arc<Armazenamento>,
+}
+
+/// A vaga da atualização: solta quando sai de escopo (inclusive em erro).
+pub struct ReservaAtualizacao(Arc<Interno>);
+
+impl Drop for ReservaAtualizacao {
+    fn drop(&mut self) {
+        travar(&self.0.estado).atualizando = false;
+    }
 }
 
 #[derive(Clone)]
@@ -337,9 +358,7 @@ impl Motor {
         let cancelar = Arc::new(AtomicBool::new(false));
         {
             let mut estado = travar(&self.interno.estado);
-            if estado.atual.is_some() || estado.religando {
-                return Err(ErroContrato::novo(CodigoErro::JaExisteOperacaoEmAndamento));
-            }
+            estado.livre()?;
             let total = u32::try_from(TAREFAS.len()).unwrap_or(u32::MAX);
             estado.atual = Some(Atual {
                 id: id.clone(),
@@ -577,9 +596,7 @@ impl Motor {
             if !previa_ok {
                 return Err(ErroContrato::novo(CodigoErro::PreviaInvalida));
             }
-            if estado.atual.is_some() || estado.religando {
-                return Err(ErroContrato::novo(CodigoErro::JaExisteOperacaoEmAndamento));
-            }
+            estado.livre()?;
             if let Some(Registro::Concluida { usada, previa, .. }) =
                 estado.registro_mut(&pedido.analise_id)
             {
@@ -687,9 +704,7 @@ impl Motor {
         }
         {
             let mut estado = travar(&self.interno.estado);
-            if estado.atual.is_some() || estado.religando {
-                return Err(ErroContrato::novo(CodigoErro::JaExisteOperacaoEmAndamento));
-            }
+            estado.livre()?;
             estado.religando = true;
         }
         let _reserva = Reserva(&self.interno.estado);
@@ -706,6 +721,21 @@ impl Motor {
                     limpeza::FalhaAdmin::Incerto => CodigoErro::ResultadoIncerto,
                 })
             })
+    }
+
+    /// Reserva a vaga para instalar uma atualização: recusa se há análise,
+    /// limpeza ou religar em andamento, e impede que comecem enquanto a
+    /// reserva viver.
+    pub fn reservar_atualizacao(&self) -> Result<ReservaAtualizacao, ErroContrato> {
+        let mut estado = travar(&self.interno.estado);
+        estado.livre().map_err(|e| {
+            ErroContrato::novo(match e.codigo {
+                CodigoErro::AtualizacaoEmAndamento => e.codigo,
+                _ => CodigoErro::AtualizacaoBloqueadaPorOperacao,
+            })
+        })?;
+        estado.atualizando = true;
+        Ok(ReservaAtualizacao(self.interno.clone()))
     }
 
     pub fn historico(&self, pedido: &PedidoHistorico) -> Result<PaginaHistorico, ErroContrato> {
@@ -1000,17 +1030,14 @@ fn executar_limpeza(interno: &Interno, t: &Tarefa, cancelar: &AtomicBool, emisso
 // Serviços padrão
 // ---------------------------------------------------------------------------
 
-/// No app de verdade: Lixeira do Windows e histórico em `D:`. Com a pasta de
-/// teste (`raiz-de-teste`), nada disso é tocado.
+/// No app de verdade: Lixeira do Windows e histórico na pasta do usuário.
+/// Com a pasta de teste (`raiz-de-teste`), nada disso é tocado.
 #[cfg(not(feature = "raiz-de-teste"))]
 fn servicos_padrao(raizes: &Raizes) -> Servicos {
     Servicos {
         lixeira: Arc::new(lixeira::LixeiraReal),
         admin: admin_do_app(raizes),
-        historico: Arc::new(Armazenamento::novo(
-            std::path::PathBuf::from("D:\\"),
-            raizes.local_appdata.join("Varrebit"),
-        )),
+        historico: Arc::new(Armazenamento::novo(raizes.local_appdata.join("Varrebit"))),
     }
 }
 
@@ -1044,9 +1071,22 @@ fn servicos_de_teste(raizes: &Raizes) -> Servicos {
     Servicos {
         lixeira: Arc::new(lixeira::LixeiraDeTeste::novo(&raizes.disco)),
         admin: Arc::new(limpeza::AdminIndisponivel),
-        historico: Arc::new(Armazenamento::novo(
-            raizes.disco.join("sem-disco-d"),
-            raizes.local_appdata.join("Varrebit"),
-        )),
+        historico: Arc::new(Armazenamento::novo(raizes.local_appdata.join("Varrebit"))),
+    }
+}
+
+#[cfg(all(test, not(feature = "raiz-de-teste")))]
+mod testes_dos_servicos {
+    use super::*;
+
+    #[test]
+    fn historico_do_app_fica_na_pasta_do_usuario() {
+        let tmp = tempfile::tempdir().unwrap();
+        let raizes = Raizes::de_teste(tmp.path()).unwrap();
+        let servicos = servicos_padrao(&raizes);
+        assert_eq!(
+            servicos.historico.pasta(),
+            raizes.local_appdata.join("Varrebit")
+        );
     }
 }

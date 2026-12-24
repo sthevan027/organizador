@@ -5,6 +5,9 @@ import {
   EVENTO_PROGRESSO_ANALISE,
   EVENTO_ABERTO_PELO_AVISO,
   EVENTO_PROGRESSO_LIMPEZA,
+  EVENTO_PROGRESSO_ATUALIZACAO,
+  type EstadoAtualizacao,
+  type ProgressoAtualizacao,
   ehErroContrato,
   type Analise,
   type CodigoItem,
@@ -66,6 +69,18 @@ export const executarAcaoItem = (pedido: PedidoAcaoItem) =>
   chamar<void>("executar_acao_item", { pedido });
 /** Liga a hibernação de novo (depois de desligada na limpeza). Pede a permissão do Windows e espera a resposta. */
 export const religarHibernacao = () => chamar<void>("religar_hibernacao");
+
+/** `automatica`: ao abrir o app (no máximo uma consulta por dia). */
+export const procurarAtualizacao = (automatica: boolean) =>
+  chamar<EstadoAtualizacao>("procurar_atualizacao", { automatica });
+/** Só depois do clique da pessoa: o app fecha, instala e abre de novo. */
+export const instalarAtualizacao = () => chamar<void>("instalar_atualizacao");
+
+export function ouvirProgressoAtualizacao(
+  aoReceber: (p: ProgressoAtualizacao) => void,
+): Promise<UnlistenFn> {
+  return listen<ProgressoAtualizacao>(EVENTO_PROGRESSO_ATUALIZACAO, (e) => aoReceber(e.payload));
+}
 
 export function ouvirProgressoAnalise(aoReceber: (p: ProgressoAnalise) => void): Promise<UnlistenFn> {
   return listen<ProgressoAnalise>(EVENTO_PROGRESSO_ANALISE, (e) => aoReceber(e.payload));

@@ -87,7 +87,7 @@ describe("plurais e itens que ficaram de fora", () => {
 
   it("histórico: singular quando é 1", () => {
     const html = renderToStaticMarkup(
-      <Historico limpezas={[limpeza(1, 1, 1)]} local={null} temMais={false} carregandoMais={false} erro={null} onCarregarMais={nada} onVoltar={nada} />,
+      <Historico limpezas={[limpeza(1, 1, 1)]} temMais={false} carregandoMais={false} erro={null} onCarregarMais={nada} onVoltar={nada} />,
     );
     expect(html).toContain("1 apagado,");
     expect(html).toContain("1 pulado,");
@@ -97,7 +97,7 @@ describe("plurais e itens que ficaram de fora", () => {
 
   it("histórico: plural quando não é 1", () => {
     const html = renderToStaticMarkup(
-      <Historico limpezas={[limpeza(0, 2, 3)]} local={null} temMais={false} carregandoMais={false} erro={null} onCarregarMais={nada} onVoltar={nada} />,
+      <Historico limpezas={[limpeza(0, 2, 3)]} temMais={false} carregandoMais={false} erro={null} onCarregarMais={nada} onVoltar={nada} />,
     );
     expect(html).toContain("0 apagados,");
     expect(html).toContain("2 pulados,");

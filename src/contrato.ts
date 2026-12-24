@@ -254,13 +254,11 @@ export interface ResumoLimpeza {
   /** Itens apagados sem passar pela Lixeira (`sem_lixeira`). */
   itens_sem_lixeira: number;
 }
-export type LocalHistorico = "d" | "pasta_do_app";
 export interface PaginaHistorico {
   pagina: number;
   por_pagina: number;
   total: number;
   total_paginas: number;
-  local: LocalHistorico;
   limpezas: ResumoLimpeza[];
 }
 
@@ -316,6 +314,10 @@ export type CodigoErro =
   | "pagina_invalida"
   | "configuracao_invalida"
   | "agendamento_falhou"
+  | "atualizacao_bloqueada_por_operacao"
+  | "atualizacao_em_andamento"
+  | "atualizacao_indisponivel"
+  | "atualizacao_recusada"
   | "nao_implementado"
   | "interno";
 
@@ -416,7 +418,6 @@ const MOTIVOS_LISTAGEM: readonly MotivoListagem[] = [
   "pasta_grande",
 ];
 const ACOES: readonly AcaoItem[] = ["abrir_desinstalar"];
-const LOCAIS: readonly LocalHistorico[] = ["d", "pasta_do_app"];
 const TIPOS: readonly TipoOperacao[] = ["analise", "limpeza"];
 const ESTADOS: readonly EstadoOperacao[] = [
   "em_andamento",
@@ -475,6 +476,10 @@ export const CODIGOS_ERRO: readonly CodigoErro[] = [
   "pagina_invalida",
   "configuracao_invalida",
   "agendamento_falhou",
+  "atualizacao_bloqueada_por_operacao",
+  "atualizacao_em_andamento",
+  "atualizacao_indisponivel",
+  "atualizacao_recusada",
   "nao_implementado",
   "interno",
 ];
@@ -720,7 +725,6 @@ export function ehPaginaHistorico(v: unknown): v is PaginaHistorico {
     ehNumero(v.por_pagina) &&
     ehNumero(v.total) &&
     ehNumero(v.total_paginas) &&
-    emLista(LOCAIS, v.local) &&
     listaDe(
       v.limpezas,
       (x) =>
@@ -761,4 +765,22 @@ export function ehEstadoAvisoSemanal(v: unknown): v is EstadoAvisoSemanal {
 
 export function ehErroContrato(v: unknown): v is ErroContrato {
   return ehObj(v) && emLista(CODIGOS_ERRO, v.codigo) && textoOuNulo(v.item);
+}
+
+// Atualização do app. O plugin de atualização só é usado pelo Rust.
+export const EVENTO_PROGRESSO_ATUALIZACAO = "progresso_atualizacao";
+
+export type SituacaoAtualizacao = "em_dia" | "disponivel" | "erro";
+
+export interface EstadoAtualizacao {
+  situacao: SituacaoAtualizacao;
+  versao_atual: string;
+  versao_nova?: string;
+  /** Texto puro: mostrar sem interpretar HTML nem Markdown. */
+  novidades?: string;
+}
+
+export interface ProgressoAtualizacao {
+  baixado: number;
+  total: number | null;
 }

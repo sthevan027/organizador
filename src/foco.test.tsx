@@ -89,7 +89,7 @@ describe("foco no histórico e na confirmação", () => {
       itens_sem_lixeira: 0,
     };
     const html = renderToStaticMarkup(
-      <Historico limpezas={[limpeza]} local="d" temMais carregandoMais erro={null} onCarregarMais={nada} onVoltar={nada} />,
+      <Historico limpezas={[limpeza]} temMais carregandoMais erro={null} onCarregarMais={nada} onVoltar={nada} />,
     );
     expect(html).toMatch(/<button[^>]*aria-disabled="true"[^>]*>Carregando/);
     expect(html).toContain('<li tabindex="-1">');

@@ -42,9 +42,12 @@ Ganchos em `src-tauri/windows/hooks.nsh`:
 
 - instalar: só aceita pasta dentro de Program Files (vale também para `/D=`);
 - antes de apagar os arquivos: fecha o app (macro `CheckIfAppIsRunning` do Tauri) e roda
-  `varrebit.exe --remover-aviso` como usuário comum (tira a tarefa "Varrebit - Aviso semanal"
-  e as chaves do usuário). Se não houver área de trabalho aberta, a tarefa e as chaves saem pelas
-  ferramentas do Windows e o `aviso.json` fica como estava;
+  `varrebit.exe --remover-aviso` como usuário comum (tira a tarefa de aviso daquela conta,
+  "Varrebit - Aviso semanal <SID>", e as duas chaves do usuário). Como garantia, o gancho também
+  apaga a tarefa e as chaves da conta que está desinstalando. Rodando como SYSTEM (ferramenta de
+  gestão, sem área de trabalho), saem as tarefas de aviso de todas as contas, mas as duas chaves
+  em `HKCU` de cada pessoa e o `aviso.json` ficam. Sem ser SYSTEM, as tarefas de outras contas
+  ficam no Agendador (apontam para um programa que já não existe e não fazem nada);
 - com "apagar dados do aplicativo" marcado: a mesma chamada leva `--apagar-dados`
   (`src/apagar_dados.rs`: `%LOCALAPPDATA%\Varrebit` só com os arquivos que o app cria, e as duas
   pastas `com.sthevandev.varrebit`; pasta que é atalho ou junção fica como está). O gancho zera
@@ -57,6 +60,25 @@ A pasta `src-tauri/target` fica grande (vários GB). Apague com
 `cargo clean --manifest-path src-tauri/Cargo.toml` quando não precisar.
 
 O contrato entre tela e motor está em [`contrato.md`](contrato.md).
+
+## Atualização do app
+
+O app procura `latest.json` na última versão publicada no GitHub, só aceita versão final e maior,
+com assinatura que leve a mesma versão, e confere de novo o arquivo gravado antes de executar.
+A compilação não assina nada (`createUpdaterArtifacts` fica desligado): a assinatura do
+`setup.exe` é um passo separado da publicação, com
+`tauri signer sign --app-version <versão> <setup.exe>`.
+
+A chave pública em `src-tauri/tauri.conf.json` ainda é a de teste. Antes de publicar, este
+comando tem que passar (hoje ele falha de propósito):
+
+```sh
+cargo test --manifest-path src-tauri/Cargo.toml --locked --test publicacao -- --ignored
+```
+
+O ensaio de ponta a ponta (versão instalada recebe a seguinte, e o que não confere é recusado)
+roda só no CI: job `atualizacao`, com `scripts/ensaio-atualizacao.ps1`. A feature
+`ensaio-atualizacao` existe só para ele e não entra no app publicado.
 
 ## Motor de análise (só leitura)
 

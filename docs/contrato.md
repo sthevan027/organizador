@@ -155,7 +155,7 @@ Um canal por tipo de operação, sempre com `operacao_id` (o `analise_id` ou o `
 
 ## Histórico e aviso semanal
 
-- `PaginaHistorico`: `pagina`, `por_pagina`, `total`, `total_paginas`, `local` (`d` ou `pasta_do_app`), `limpezas`. Cada resumo traz `bytes_liberados`, `bytes_enviados_lixeira`, `itens_apagados`, `itens_pulados`, `itens_com_erro`. Detalhes: `resultado_limpeza(limpeza_id)`.
+- `PaginaHistorico`: `pagina`, `por_pagina`, `total`, `total_paginas`, `limpezas`. O histórico fica sempre em `%LOCALAPPDATA%\Varrebit`, um por conta. Cada resumo traz `bytes_liberados`, `bytes_enviados_lixeira`, `itens_apagados`, `itens_pulados`, `itens_com_erro`. Detalhes: `resultado_limpeza(limpeza_id)`.
 - `EstadoAvisoSemanal`: `config`, `agendamento_ativo` (falso com `ligado` verdadeiro = agendamento falhou), `proxima_execucao`, `ultimo_resultado`.
 
 ## Códigos de erro e nomes usados na tela
@@ -181,10 +181,38 @@ Cobertos: todos os P1 e os P2 da seção 6 de `organizador-telas.md`, com `valid
 ## Notas de desenho para as próximas etapas
 
 - **Aviso semanal:** fica só no Agendador de Tarefas do Windows, criado pelo app quando a pessoa liga o aviso e removido quando desliga. O app **não** usa a chave `Run` do Registro nem pasta Inicializar (o Defender trata isso como persistência). `agendamento_ativo` e o erro `agendamento_falhou` refletem esse agendamento.
-- **Aviso semanal (tarefa 7):** tarefa `Varrebit - Aviso semanal` no Agendador do usuário atual, sem administrador (`LeastPrivilege`), semanal, chamando o app com `--aviso-semanal`. Esse modo só analisa (nunca chama limpeza, Lixeira ou administrador; há teste que prova isso), grava o resultado em `aviso.json` e mostra uma notificação com o total (itens seguros e "você decide" sem administrador). Abaixo de 100 MiB, ou sem nada a limpar, **não há notificação**, mas o resultado fica salvo em `ultimo_resultado`. Clicar abre o app (`--abrir-analise`) e `aberto_pelo_aviso` devolve `true` uma vez. Desligar remove a tarefa e as chaves do usuário (`varrebit-aviso`, AppUserModelId). **Desinstalador (tarefa 9):** chamar `varrebit.exe --remover-aviso`; remove a tarefa, desliga o aviso e não cria nada. O teste real do Agendador roda só na CI (`GITHUB_ACTIONS`) e remove a tarefa no fim.
+- **Aviso semanal (tarefa 7):** tarefa `Varrebit - Aviso semanal <SID da conta>` (uma por conta do computador) no Agendador do usuário atual, sem administrador (`LeastPrivilege`), semanal, chamando o app com `--aviso-semanal`. Esse modo só analisa (nunca chama limpeza, Lixeira ou administrador; há teste que prova isso), grava o resultado em `aviso.json` e mostra uma notificação com o total (itens seguros e "você decide" sem administrador). Abaixo de 100 MiB, ou sem nada a limpar, **não há notificação**, mas o resultado fica salvo em `ultimo_resultado`. Clicar abre o app (`--abrir-analise`) e `aberto_pelo_aviso` devolve `true` uma vez. Desligar remove a tarefa e as chaves do usuário (`varrebit-aviso`, AppUserModelId). **Desinstalador (tarefa 9):** chamar `varrebit.exe --remover-aviso`; remove a tarefa, desliga o aviso e não cria nada. O teste real do Agendador roda só na CI (`GITHUB_ACTIONS`) e remove a tarefa no fim.
 - **Testes da Etapa 3:** o motor, no build de teste, exige uma raiz de teste e aborta se ela faltar. Esse desvio existe só no build de teste (`cfg(test)` ou recurso de teste) e nunca no app final. Não faz parte do contrato com a tela.
 - **Ajudante com administrador (tarefa 8):** programa separado (`varrebit-ajudante.exe`), instalado em Program Files ao lado do app, aberto só quando preciso, pelo pedido de permissão do Windows (UAC), e fechado ao terminar. Nunca fica em segundo plano. Lista fixa por código: `temporarios_windows` (só `Windows\Temp`, arquivos com mais de 7 dias, sem seguir atalho), `componentes_windows` (só `Dism /Online /Cleanup-Image /StartComponentCleanup`, **sem** `/ResetBase`; lento e **sem volta**), `hibernacao` (desliga; apaga o arquivo de hibernação) e `religar_hibernacao` (comando `religar_hibernacao`). O app manda só o código, nunca caminho; o ajudante recusa qualquer outro pedido (código de saída 2), recusa se não estiver com administrador e confere tudo de novo do lado dele. A resposta volta no código de saída do processo, sem canal aberto. Permissão negada vira `admin_negado` (nada mudou); falha ou prazo estourado depois de começar vira `resultado_incerto`, tanto no pulo do item quanto no comando, e os bytes não contam como liberados; o app segue e os itens sem administrador não mudam. Fora de Program Files (ex.: build de desenvolvimento) o ajudante conta como indisponível: itens `precisa_admin` seguem recusados com `nao_implementado`. **O instalador (NSIS, por máquina, em Program Files, com o ajudante ao lado do app) é a tarefa 9; ver `docs/desenvolvimento.md`.** Tela: o botão "Religar hibernação" é com a haynna; só faz sentido depois de `hibernacao` concluída e deve avisar que pede permissão.
 - **Prazo e cancelamento no passo com administrador:** (1) Se o DISM passar do prazo (2 h), o ajudante **não o mata**: matar o `Dism.exe` no meio do `StartComponentCleanup` pode deixar o serviço de componentes pela metade. Ele só para de esperar e devolve falha (o app mostra `resultado_incerto` no item); o DISM termina sozinho. O `powercfg` (instantâneo, prazo de 60 s) é encerrado normalmente. (2) Cancelar durante um passo com administrador **não interrompe o ajudante**: o passo termina e entra na conta; o motor vê o pedido logo em seguida e não começa o passo seguinte (os que faltam saem como `cancelado`). A tela deve dizer "para depois deste passo". (3) Para a tarefa 9: o instalador coloca `varrebit-ajudante.exe` na mesma pasta do app em Program Files.
 - **Apagar `Windows\Temp` com administrador sem corrida de atalho:** o ajudante não apaga por caminho. Abre cada pasta e arquivo por handle sem seguir atalho (ponto de reparse é pulado), lê tipo, idade e tamanho do próprio handle, confere que o caminho final está dentro de `Windows\Temp`, mantém cada pasta aberta sem permitir renomear/apagar enquanto trabalha nela e apaga pelo handle. Subpastas continuam sendo limpas (pasta só sai se ficou vazia e já era velha); arquivo com mais de um link duro fica. Código em `src-tauri/src/ajudante/seguro.rs`. `Program Files` (que decide se o ajudante é confiável) vem das pastas conhecidas do Windows, não de variável de ambiente. `religar_hibernacao` reserva a vaga da operação durante a chamada (limpeza, análise ou outro religar nesse meio recebem `ja_existe_operacao_em_andamento`).
 - **Limites conhecidos da limpeza de `Windows\Temp` com administrador:** (a) uma pasta que outro programa mantém aberta sem permitir apagar/renomear (sem `FILE_SHARE_DELETE`) é pulada junto com o conteúdo velho dela; fica para a próxima limpeza. (b) Um nome com UTF-16 inválido (par substituto solto) nunca é apagado, porque o caminho é convertido com perda. Nos dois casos o erro é para o lado seguro: nada é apagado a mais.
 - **CI:** o job `sondagem-windows` só informa admin, UAC, unidades C: e D: e `LongPathsEnabled` do runner, sem variáveis de ambiente.
+
+## Atualização do app
+
+A tela não fala com a internet nem com o plugin de atualização: só com os dois comandos e o evento abaixo.
+
+| Comando | Entrada | Saída |
+|---|---|---|
+| `procurar_atualizacao` | `{ automatica }` | `EstadoAtualizacao` |
+| `instalar_atualizacao` | , | , (o app fecha, instala e reabre sozinho) |
+
+`EstadoAtualizacao`: `{ situacao, versao_atual, versao_nova?, novidades? }`, com `situacao` em `em_dia`, `disponivel` ou `erro`. `versao_nova` e `novidades` só existem em `disponivel`.
+
+- `automatica: true` é a procura ao abrir o app: vai à internet no máximo uma vez por dia; antes disso devolve o último resultado guardado (só `em_dia` e `disponivel` são guardados; `erro` não conta como procura do dia). `automatica: false` é o botão: procura na hora.
+- `situacao: "erro"` (sem internet, por exemplo): na procura automática a tela não mostra nada; no botão, "Não consegui verificar agora".
+- `novidades` é texto de fora do app: mostrar como texto puro, nunca como HTML ou link clicável.
+- `instalar_atualizacao` só é chamada depois do clique da pessoa. Antes de fechar, o Windows pede permissão de administrador.
+
+Evento `progresso_atualizacao`: `{ baixado, total }`, em bytes. `total` pode ser `null` (barra indeterminada).
+
+Erros de `instalar_atualizacao`:
+
+| Código | Quando |
+|---|---|
+| `atualizacao_bloqueada_por_operacao` | há análise, limpeza ou religar hibernação em andamento |
+| `atualizacao_em_andamento` | já há uma instalação em curso. `iniciar_analise`, `limpar` e `religar_hibernacao` também respondem isto enquanto ela durar |
+| `atualizacao_indisponivel` | não há versão maior, ou não deu para consultar ou baixar |
+| `atualizacao_recusada` | o arquivo baixado não passou nas conferências. Nada foi executado |
+| `admin_negado` | a permissão do Windows foi negada. Nada mudou |

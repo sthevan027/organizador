@@ -25,17 +25,20 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
+semver = "1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 # Uma instância só: abrir de novo (ex.: clique no aviso) repassa os argumentos à
 # janela que já está aberta, em vez de criar outro motor.
 tauri-plugin-single-instance = "2"
+# Atualização do app, usada só pelo Rust (a tela não tem permissão nenhuma dele).
+tauri-plugin-updater = { version = "2.14", default-features = false, features = ["rustls-tls", "system-proxy"] }
 
 [target.'cfg(windows)'.dependencies]
 # Leitura (só leitura) da lista de programas instalados.
 winreg = "0.55"
 # Lixeira do Windows (enviar para a Lixeira e esvaziá-la). Só estas chamadas.
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_System_Threading", "Win32_Security", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_System_Threading", "Win32_Security", "Win32_Security_Authorization", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging"] }
 # O macro `implement` do `windows` procura este crate pelo nome.
 windows-core = "0.62"
 
@@ -46,6 +49,9 @@ tempfile = "3"
 # Só para os testes: deixa apontar o motor para uma pasta de teste. O app final
 # não usa este recurso e não tem nenhum código dele (caso E24).
 raiz-de-teste = []
+# Só para a CI: `varrebit.exe --ensaio-atualizar <arquivo>` procura e instala a
+# atualização sem clique. O app final não tem esse código.
+ensaio-atualizacao = []
 
 [profile.release]
 codegen-units = 1
