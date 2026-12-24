@@ -33,7 +33,7 @@ param(
   [switch]$ComoSistema
 )
 $ErrorActionPreference = 'Stop'
-if (-not $env:GITHUB_ACTIONS) {
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
   Write-Host 'Recusado: este teste instala e desinstala de verdade e so roda na CI.'
   exit 2
 }

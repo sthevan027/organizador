@@ -26,6 +26,19 @@ function Assert-SemCertificados([string]$quando) {
     Write-Host "nenhum certificado do ensaio na máquina ($quando)"
 }
 
+# O arquivo real da raiz não é usado para conferir no ensaio, mas um arquivo errado
+# tem de aparecer no PR, não na publicação. Ser igual ao próprio certificado em DER
+# garante que não vem chave privada nem outra coisa junto.
+$arquivo = Join-Path $PSScriptRoot 'raiz-sthevan-dev.cer'
+if (-not (Test-Path -LiteralPath $arquivo)) { throw "falta o certificado público da raiz: $arquivo" }
+$bytes = [IO.File]::ReadAllBytes($arquivo)
+$publica = [Security.Cryptography.X509Certificates.X509Certificate2]::new($bytes)
+if ($publica.Thumbprint -ne $env:IMPRESSAO_RAIZ_OFICIAL) { throw "raiz-sthevan-dev.cer não é a raiz esperada: $($publica.Thumbprint)" }
+if ($publica.HasPrivateKey -or [Convert]::ToBase64String($bytes) -ne [Convert]::ToBase64String($publica.RawData)) {
+    throw 'raiz-sthevan-dev.cer tem de ser só o certificado público, em DER'
+}
+Write-Host "arquivo real da raiz conferido: $($publica.Thumbprint) ($($publica.Subject))"
+
 # O passo "Remover o certificado" já rodou depois de assinar e conferir.
 Assert-SemCertificados 'depois de assinar'
 
