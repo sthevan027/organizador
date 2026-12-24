@@ -66,6 +66,9 @@ try {
       $outro = PastasDe $U.qaoutro.Perfil
       $psexec = "$env:RUNNER_TEMP\PsExec64.exe"
       Invoke-WebRequest https://live.sysinternals.com/PsExec64.exe -OutFile $psexec
+      $ass = Get-AuthenticodeSignature $psexec
+      if ($ass.Status -ne 'Valid' -or $ass.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation(,|$)') { throw "PsExec64 sem assinatura valida da Microsoft: $($ass.Status)" }
+      Nota "PsExec64: assinatura $($ass.Status), $($ass.SignerCertificate.Subject)"
       $cred = @('-accepteula', '-nobanner', '-u', "$env:COMPUTERNAME\qaoutro", '-p', $U.qaoutro.Senha, '-h')
       $mk = "`$d=@(`"`$env:LOCALAPPDATA\$($N.PastaDados)`",`"`$env:LOCALAPPDATA\$($N.Identificador)`",`"`$env:APPDATA\$($N.Identificador)`"); foreach(`$x in `$d){New-Item -ItemType Directory -Force `$x|Out-Null; Set-Content (Join-Path `$x 'historico.json') '[]'}; New-Item -Force 'HKCU:\Software\Classes\$($N.Protocolo)'|Out-Null"
       Set-Content "$Raiz\admin-semeia.ps1" $mk

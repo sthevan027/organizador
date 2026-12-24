@@ -1,6 +1,6 @@
 # Funcoes dos casos do instalador. So roda na CI (maquina descartavel do GitHub).
 $ErrorActionPreference = 'Stop'
-if (-not $env:GITHUB_ACTIONS) { Write-Host 'Recusado: so roda na CI.'; exit 2 }
+if (-not $env:GITHUB_ACTIONS -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Recusado: so roda na CI.' }
 
 # Nomes: vem do tauri.conf.json do ramo testado; o que nao esta la, por variavel.
 $conf = Get-Content (Join-Path $PSScriptRoot '..\..\src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json

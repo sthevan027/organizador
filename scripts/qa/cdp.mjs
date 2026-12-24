@@ -3,6 +3,8 @@
 //   node cdp.mjs @foto <arquivo> <light|dark> <largura> <altura>
 //   node cdp.mjs @tecla <Tab|Enter|ShiftTab>
 import { writeFileSync } from "node:fs";
+
+if (!process.env.GITHUB_ACTIONS || process.env.RUNNER_ENVIRONMENT !== "github-hosted") throw new Error("Recusado: so roda na CI.");
 const [expr, ...resto] = process.argv.slice(2);
 const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
 let alvo;
