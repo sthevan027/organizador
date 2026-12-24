@@ -36,8 +36,8 @@ function GravarHistorico([int]$qtd) {
 
 Preparar $Instalador
 NovoUsuario comum; AbrirSessao comum
-# No commit testado o historico fica no D: quando ele existe.
-$PastaHist = if (Test-Path 'D:\') { "D:\$($N.PastaDados)" } else { "$($U.comum.Perfil)\AppData\Local\$($N.PastaDados)" }
+# O historico fica na conta de quem usa o app.
+$PastaHist = "$($U.comum.Perfil)\AppData\Local\$($N.PastaDados)"
 Nota "instalador $((Get-FileHash $Instalador).Hash); historico em $PastaHist; existe antes: $(Test-Path "$PastaHist\historico.json")"
 
 Rodar zero

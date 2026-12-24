@@ -128,7 +128,12 @@ try {
         EsperarSaida
       }
       $e = Estado qaadmin
-      ConferirProgramaSaiu; ConferirFicou $e; ConferirAvisoSaiu $e
+      ConferirProgramaSaiu; ConferirFicou $e
+      if ($Caso -eq 'sem-area-sistema') {
+        # docs/instalacao.md: como SYSTEM saem as tarefas; as chaves de cada pessoa ficam.
+        Conferir 'aviso semanal como SYSTEM' 'sem tarefa, chaves da pessoa ficam' ($e.Tarefa -eq '' -and $e.Chaves -eq $antes.Chaves) "tarefa='$($e.Tarefa)' chaves=$($e.Chaves) antes=$($antes.Chaves)"
+      }
+      else { ConferirAvisoSaiu $e }
       Conferir 'conteudo intacto' 'historico igual' ($e.Hashes['historico.json'] -eq $antes.Hashes['historico.json']) 'comparado por hash'
     }
     'mensagem-arquivo-preso' {
