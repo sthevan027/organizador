@@ -26,8 +26,10 @@ env:
   PREFIXO: ${{ github.event_name != 'push' && 'TESTE-nao-publicar-' || '' }}
   CLI_URL: https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-x86_64-pc-windows-msvc.zip
   CLI_SHA256: b4ecddd30c3150e0c9ca829a2b65d8c56e03adfb94bb9bb2437cafb2c0b32f3c
-  # Impressão digital (pública) do certificado próprio CN=Sthevan.Dev.
+  # Impressões digitais (públicas) do certificado próprio CN=Sthevan.Dev e da raiz
+  # que o emitiu, CN=Sthevan.Dev Root CA.
   IMPRESSAO_OFICIAL: 85E5421C4B9092020766ADCC4C6C4D64E40BF9E9
+  IMPRESSAO_RAIZ_OFICIAL: 81456CB439244991FBFC7851926DF91335DD3595
 
 jobs:
   preparar:
@@ -187,10 +189,11 @@ jobs:
         shell: pwsh
         env:
           IMPRESSAO: ${{ env.IMPRESSAO_OFICIAL }}
+          IMPRESSAO_RAIZ: ${{ env.IMPRESSAO_RAIZ_OFICIAL }}
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
-          "IMPRESSAO=$env:IMPRESSAO" >> $env:GITHUB_ENV
+          "IMPRESSAO=$env:IMPRESSAO", "IMPRESSAO_RAIZ=$env:IMPRESSAO_RAIZ" >> $env:GITHUB_ENV
           ./scripts/publicacao/assinatura-windows.ps1 -Passo importar
 
       # O Tauri assina o app, o ajudante, os plugins e o desinstalador enquanto
@@ -251,15 +254,17 @@ jobs:
     outputs:
       publica: ${{ steps.assinar.outputs.publica }}
       impressao: ${{ steps.certificado.outputs.impressao }}
+      impressao_raiz: ${{ steps.certificado.outputs.impressao_raiz }}
+      raiz: ${{ steps.certificado.outputs.raiz }}
     steps:
       - *codigo
       - *baixar_programas
       - *conferir_e_baixar_cli
 
-      - name: Criar certificado descartável
+      - name: Criar certificados descartáveis
         id: certificado
         shell: pwsh
-        run: ./scripts/publicacao/assinatura-windows.ps1 -Passo ensaio
+        run: ./scripts/publicacao/assinatura-windows.ps1 -Passo ensaio -Arquivos compilado/varrebit.exe
 
       - name: Certificado do Windows
         shell: pwsh
@@ -325,6 +330,8 @@ jobs:
         shell: pwsh
         env:
           IMPRESSAO: ${{ github.event_name == 'push' && env.IMPRESSAO_OFICIAL || needs.assinar-ensaio.outputs.impressao }}
+          IMPRESSAO_RAIZ: ${{ github.event_name == 'push' && env.IMPRESSAO_RAIZ_OFICIAL || needs.assinar-ensaio.outputs.impressao_raiz }}
+          RAIZ_ENSAIO: ${{ needs.assinar-ensaio.outputs.raiz }}
         run: |
           $conferir = './scripts/publicacao/assinatura-windows.ps1'
           & $conferir -Passo conferir -Arquivos "publicar/$env:INSTALADOR"
@@ -332,6 +339,11 @@ jobs:
           if ($p.ExitCode) { throw "a instalação falhou: $($p.ExitCode)" }
           $pasta = Join-Path $env:ProgramFiles 'Varrebit'
           & $conferir -Passo conferir -Arquivos "$pasta\varrebit.exe", "$pasta\varrebit-ajudante.exe", "$pasta\uninstall.exe"
+
+      - name: Remover o certificado
+        if: always()
+        shell: pwsh
+        run: ./scripts/publicacao/assinatura-windows.ps1 -Passo remover
 
       - name: Conferir o .sig e gerar latest.json e SHA-256
         env:

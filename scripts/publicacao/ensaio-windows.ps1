@@ -2,7 +2,9 @@
 # na máquina descartável do GitHub, depois de o instalador assinado ser conferido.
 param([Parameter(Mandatory)][string]$Instalador, [Parameter(Mandatory)][string]$SemAssinatura)
 $ErrorActionPreference = 'Stop'
-if (-not $env:GITHUB_ACTIONS) { throw 'este script só roda no GitHub Actions' }
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+    throw 'este script só roda em máquina descartável do GitHub Actions'
+}
 $script = Join-Path $PSScriptRoot 'assinatura-windows.ps1'
 
 function Assert-Recusa([string]$caso, [string]$esperado, [scriptblock]$acao) {
@@ -14,7 +16,22 @@ function Assert-Recusa([string]$caso, [string]$esperado, [scriptblock]$acao) {
     throw "${caso}: devia ter sido recusado"
 }
 
+function Assert-SemCertificados([string]$quando) {
+    $sobrou = @(foreach ($local in 'CurrentUser', 'LocalMachine') {
+        foreach ($loja in 'My', 'CA', 'Root') {
+            Get-ChildItem "Cert:\$local\$loja" | Where-Object Subject -like 'CN=Ensaio*' | ForEach-Object { "$local\${loja}: $($_.Subject)" }
+        }
+    })
+    if ($sobrou) { throw "${quando}: ficaram certificados: $($sobrou -join '; ')" }
+    Write-Host "nenhum certificado do ensaio na máquina ($quando)"
+}
+
+# O passo "Remover o certificado" já rodou depois de assinar e conferir.
+Assert-SemCertificados 'depois de assinar'
+
 $certa = $env:IMPRESSAO
+$raizCerta = $env:IMPRESSAO_RAIZ
+$recusar = Join-Path $env:RUNNER_TEMP 'recusar'
 & $script -Passo conferir -Arquivos $Instalador
 
 Assert-Recusa 'arquivo sem assinatura' 'sem assinatura' { & $script -Passo conferir -Arquivos $SemAssinatura }
@@ -25,7 +42,29 @@ $bytes[$bytes.Length -shr 1] = $bytes[$bytes.Length -shr 1] -bxor 1
 [IO.File]::WriteAllBytes($alterado, $bytes)
 Assert-Recusa 'arquivo alterado' 'assinatura inválida' { & $script -Passo conferir -Arquivos $alterado }
 
+# Mesma raiz, outro certificado de assinatura.
+Assert-Recusa 'outro certificado da mesma raiz' 'assinante errado' {
+    & $script -Passo conferir -Arquivos (Join-Path $recusar 'outro-assinante.exe')
+}
+
+# Raiz diferente, com a impressão digital do assinante aceita e a outra raiz confiada
+# pelo Windows: só a raiz fixada pode recusar.
+$deFora = Join-Path $recusar 'outra-raiz.exe'
+$outraRaiz = Import-Certificate -FilePath (Join-Path $recusar 'outra-raiz.cer') -CertStoreLocation Cert:\LocalMachine\Root
 try {
+    $a = Get-AuthenticodeSignature -LiteralPath $deFora
+    if ($a.Status -ne 'Valid') { throw "o caso de outra raiz devia ser válido para o Windows: $($a.Status)" }
+    $env:IMPRESSAO = $a.SignerCertificate.Thumbprint
+    Assert-Recusa 'assinado por raiz diferente' 'não termina na raiz esperada' { & $script -Passo conferir -Arquivos $deFora }
+} finally {
+    $env:IMPRESSAO = $certa
+    Remove-Item "Cert:\LocalMachine\Root\$($outraRaiz.Thumbprint)"
+}
+
+try {
+    $env:IMPRESSAO_RAIZ = '0' * 40
+    Assert-Recusa 'raiz pública errada' 'raiz não é o esperado' { & $script -Passo conferir -Arquivos $Instalador }
+    $env:IMPRESSAO_RAIZ = $raizCerta
     $env:IMPRESSAO = '0' * 40
     Assert-Recusa 'assinante errado no arquivo' 'assinante errado' { & $script -Passo conferir -Arquivos $Instalador }
     $env:WINDOWS_CERTIFICATE = $env:ENSAIO_PFX
@@ -40,6 +79,10 @@ try {
     Assert-Recusa 'senha ausente' 'falta o segredo WINDOWS_CERTIFICATE_PASSWORD' { & $script -Passo importar }
 } finally {
     $env:IMPRESSAO = $certa
+    $env:IMPRESSAO_RAIZ = $raizCerta
     $env:WINDOWS_CERTIFICATE = ''
     $env:WINDOWS_CERTIFICATE_PASSWORD = ''
 }
+
+& $script -Passo remover
+Assert-SemCertificados 'no fim do ensaio'
