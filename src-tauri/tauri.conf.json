@@ -48,7 +48,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEUwM0Y3MkI2ODlFQTIyNzYKUldSMkl1cUp0bkkvNEVpN3JUVHRaeUtFbHp4S1NaNVI5ZzJzdVc0dnM4YkVjeXB3ZVZ1VTh5QkkK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI0QjAyMDM0OTZBRTRCODkKUldTSlM2NldOQ0N3dE43VWw3cVJoVWl0MG12dkMwUmxuMmJiVElmcXo4WmJoVGpBOUtqSitjQjAK",
       "endpoints": ["https://github.com/sthevan027/organizador/releases/latest/download/latest.json"],
       "requireSignedVersion": true,
       "allowDowngrades": false,
