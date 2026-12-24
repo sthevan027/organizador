@@ -39,7 +39,7 @@ function Foto2([string]$nome, [string]$tema = 'light', [int]$l = 900, [int]$a = 
 function Tecla([string]$t) { ((& bun (Join-Path $PSScriptRoot 'cdp.mjs') '@tecla' $t | Out-String).Trim() | ConvertFrom-Json).ok }
 function Tela { (Js '__t.tela()').ok }
 function Clicar([string]$t) { $r = Js "__t.clica('$t')"; if (-not $r.ok) { Write-Host "BOTAO AUSENTE: $t" }; Start-Sleep 1 }
-function Esperar([string]$t, [int]$s = 30) { [bool](Js "__t.ate('$t', $s)").ok }
+function EsperarTela([string]$t, [int]$s = 30) { [bool](Js "__t.ate('$t', $s)").ok }
 function Resumo($t) { "titulo=[$($t.titulo)] botoes=[$($t.botoes -join ' | ')] alertas=[$($t.alertas -join ' ')] foco=[$($t.foco)]" }
 # Abre o app sem consulta guardada do dia, como num primeiro uso.
 function Reabrir { FecharApp; Remove-Item $consulta -ErrorAction SilentlyContinue; AbrirApp; Start-Sleep 8 }
@@ -54,7 +54,7 @@ function Intacto([string]$rotulo) {
 # Clica em Atualizar agora e espera a mensagem de erro na tela.
 function ErroNaTela([string]$rotulo, [string]$frase, [int]$s = 90, [switch]$SemClique) {
   if (-not $SemClique) { Clicar 'Atualizar agora' }
-  $ok = Esperar $frase $s; $t = Tela
+  $ok = EsperarTela $frase $s; $t = Tela
   Conferir "$rotulo`: mensagem na tela" $frase ($ok -and ($t.alertas -join ' ') -like "*$frase*") (Resumo $t)
   Conferir "$rotulo`: tela volta a funcionar" 'tentar de novo, procurar e navegacao' (($t.botoes -contains 'Tentar de novo') -and ($t.botoes -contains 'Procurar atualização') -and ($t.botoes -contains 'Início') -and $t.barra.Count -eq 0) (Resumo $t)
   Conferir "$rotulo`: foco nao se perde" 'fora do body' ($t.foco -notlike 'BODY*') $t.foco
@@ -80,7 +80,7 @@ try {
   Reabrir; $t = Tela
   Conferir 'abrir sem internet: nada aparece' 'sem aviso nem erro' ($t.alertas.Count -eq 0 -and $t.texto -notmatch 'disponível|Não consegui|Atualizar agora') (Resumo $t)
   Foto2 'inicio-sem-internet' | Out-Null
-  Clicar 'Procurar atualização'; $ok = Esperar 'Não consegui verificar agora'; $t = Tela
+  Clicar 'Procurar atualização'; $ok = EsperarTela 'Não consegui verificar agora'; $t = Tela
   Conferir 'botao sem internet' 'Não consegui verificar agora' ($ok -and $t.botoes -contains 'Tentar de novo') (Resumo $t)
 
   $servidor = Join-Path $trabalho 'servidor-tela.py'
@@ -124,13 +124,13 @@ httpd.serve_forever()
   Anunciar (Instalador2 $atual) (Assinar (Instalador2 $atual) 'certa' $atual) 'ok' $atual
   Reabrir; $t = Tela
   Conferir 'abrir em dia: nada aparece' 'sem aviso' ($t.alertas.Count -eq 0 -and $t.texto -notmatch 'disponível|Atualizar agora' -and $t.texto -match "Versão $atual") (Resumo $t)
-  Clicar 'Procurar atualização'; $ok = Esperar 'Você já está na versão mais nova'
+  Clicar 'Procurar atualização'; $ok = EsperarTela 'Você já está na versão mais nova'
   Conferir 'botao em dia' 'Você já está na versão mais nova.' $ok (Resumo (Tela))
 
   # 3. Versao nova, novidades com marcacao e endereco.
   $notas = "Linha um`n<a href=`"https://exemplo.invalid`">clique</a> <img src=x onerror=`"window.__qaxss=1`">`nhttps://exemplo.invalid/pagina [link](https://exemplo.invalid) " + ('texto longo ' * 60)
   Anunciar $novo $assinatura 'ok' $maior $notas
-  Reabrir; $ok = Esperar "Versão $maior disponível"; $t = Tela
+  Reabrir; $ok = EsperarTela "Versão $maior disponível"; $t = Tela
   Conferir 'abrir com versao nova: aviso no Inicio' "Versão $maior disponível" ($ok -and $t.botoes -contains 'Atualizar agora' -and $t.botoes -contains 'Depois' -and $t.botoes -contains 'Analisar o disco') (Resumo $t)
   $n2 = (Js "(() => { const n = document.querySelector('.novidades'); return { filhos: n.children.length, texto: n.textContent.slice(0, 120), xss: window.__qaxss ?? null, links: document.querySelectorAll('a').length, imgs: n.querySelectorAll('img').length } })()").ok
   Conferir 'novidades: texto puro' 'sem elementos, sem link, nada executado' ($n2.filhos -eq 0 -and $n2.links -eq 0 -and $n2.imgs -eq 0 -and $null -eq $n2.xss -and $n2.texto -like '*<a href=*') "filhos=$($n2.filhos) links=$($n2.links) xss=$($n2.xss)"
@@ -147,7 +147,7 @@ httpd.serve_forever()
 
   # 4a. Recusada (outra chave), iniciada pelo teclado.
   Anunciar $novo (Assinar $novo 'outra' $maior) 'ok'
-  Reabrir; Esperar "Versão $maior disponível" | Out-Null
+  Reabrir; EsperarTela "Versão $maior disponível" | Out-Null
   foreach ($i in 1..15) { $f = Tecla 'Tab'; if ($f.texto -eq 'Atualizar agora') { break } }
   Tecla 'Enter' | Out-Null
   ErroNaTela 'recusada' 'O arquivo baixado não passou na conferência. Nada foi instalado.' -SemClique
@@ -155,7 +155,7 @@ httpd.serve_forever()
 
   # 4b. Indisponivel: servidor some depois do aviso; e download cortado.
   Anunciar $novo $assinatura
-  Reabrir; Esperar "Versão $maior disponível" | Out-Null
+  Reabrir; EsperarTela "Versão $maior disponível" | Out-Null
   Stop-Process -Id $web.Id -Force; Start-Sleep 3
   ErroNaTela 'indisponivel' 'Não deu para baixar a atualização.'
   $web = LigarServidor; Start-Sleep 3
@@ -165,7 +165,7 @@ httpd.serve_forever()
 
   # 4c. Ja em andamento e operacao em andamento (o motor responde; a tela tem de explicar).
   Anunciar $novo $assinatura 'parado'
-  Reabrir; Esperar "Versão $maior disponível" | Out-Null
+  Reabrir; EsperarTela "Versão $maior disponível" | Out-Null
   Js "(() => { __TAURI_INTERNALS__.invoke('instalar_atualizacao').catch(() => {}); return 1 })()" | Out-Null
   Start-Sleep 5
   Clicar 'Atualizar agora'
@@ -175,25 +175,25 @@ httpd.serve_forever()
   Conferir 'atualizando: Analisar o disco nao comeca analise' 'recusa explicada' ($t.texto -match 'Uma atualização está sendo instalada') "$(Resumo $t) texto=$($t.texto)"
   Foto2 'analisar-durante-atualizacao' | Out-Null
 
-  Reabrir; Esperar "Versão $maior disponível" | Out-Null
+  Reabrir; EsperarTela "Versão $maior disponível" | Out-Null
   Js "__TAURI_INTERNALS__.invoke('iniciar_analise')" | Out-Null
   Clicar 'Atualizar agora'
   ErroNaTela 'operacao-em-andamento' 'Espere terminar e tente de novo.' 30 -SemClique
 
   # 5a. Analise em andamento pela tela: procurar e atualizar ficam desligados, com o motivo.
-  Reabrir; Esperar "Versão $maior disponível" | Out-Null
+  Reabrir; EsperarTela "Versão $maior disponível" | Out-Null
   $r = (Js "(async () => { __t.clica('Analisar o disco'); await __t.ate('espere a análise', 10); const b = __t.botoes(); const clicou = __t.clica('Procurar atualização'); await new Promise(r => setTimeout(r, 500)); const depois = document.querySelector('h1')?.innerText; let e = 'aceitou'; try { await __TAURI_INTERNALS__.invoke('instalar_atualizacao') } catch (x) { e = x.codigo } return { b, depois, e, texto: document.querySelector('main').innerText } })()").ok
   Conferir 'analise pela tela: atualizacao desligada' '[off], motivo, recusa do motor' (($r.b -contains 'Procurar atualização [off]') -and $r.texto -match 'espere a análise terminar' -and $r.depois -ne 'Atualização' -and $r.e -eq 'atualizacao_bloqueada_por_operacao') "botoes=$($r.b -join '|') titulo=$($r.depois) motor=$($r.e)"
 
   # 3b. Barra de progresso com total e sem total.
   Anunciar $novo $assinatura 'parado'
-  Reabrir; Esperar "Versão $maior disponível" | Out-Null
+  Reabrir; EsperarTela "Versão $maior disponível" | Out-Null
   Clicar 'Atualizar agora'; Start-Sleep 5; $t = Tela
   Conferir 'barra com total' 'valor e maximo, metade' ($t.barra.Count -eq 1 -and $null -ne $t.barra[0].max -and [double]$t.barra[0].agora -gt 0 -and [double]$t.barra[0].agora -lt [double]$t.barra[0].max) "$($t.barra | ConvertTo-Json -Compress) :: $($t.texto)"
   Conferir 'durante o download: sem caminho para analise ou limpeza' 'sem navegacao e sem botoes' (@($t.botoes).Count -eq 0) (Resumo $t)
   Foto2 'baixando-com-total' | Out-Null; Foto2 'baixando-com-total-escuro' 'dark' 720 480 | Out-Null
   Anunciar $novo $assinatura 'semtotal'
-  Reabrir; Esperar "Versão $maior disponível" | Out-Null
+  Reabrir; EsperarTela "Versão $maior disponível" | Out-Null
   Clicar 'Atualizar agora'; Start-Sleep 5; $t = Tela
   Conferir 'barra sem total' 'sem numero inventado' ($t.barra.Count -eq 1 -and $t.barra[0].classe -match 'sem-total' -and $null -eq $t.barra[0].agora) "$($t.barra | ConvertTo-Json -Compress) :: $($t.texto)"
   Foto2 'baixando-sem-total' | Out-Null
@@ -208,8 +208,8 @@ httpd.serve_forever()
   Set-ItemProperty $pol ConsentPromptBehaviorUser 0
   NovoUsuario qacomum; AbrirSessao qacomum
   NaSessao qacomum "`$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9222'; Start-Process `$N.Exe -Wait" -SemEsperar | Out-Null
-  Start-Sleep 10; Esperar "Versão $maior disponível" | Out-Null
-  Clicar 'Atualizar agora'; $ok = Esperar 'Você não deu permissão ao Windows.' 90; $t = Tela
+  Start-Sleep 10; EsperarTela "Versão $maior disponível" | Out-Null
+  Clicar 'Atualizar agora'; $ok = EsperarTela 'Você não deu permissão ao Windows.' 90; $t = Tela
   Conferir 'admin negado: mensagem e tela volta' 'mensagem, tentar de novo, navegacao' ($ok -and $t.botoes -contains 'Tentar de novo' -and $t.botoes -contains 'Início' -and (Get-FileHash $N.Exe).Hash -eq $script:hashExe) (Resumo $t)
   Foto2 'erro-admin-negado' | Out-Null
   FecharApp
@@ -219,9 +219,9 @@ httpd.serve_forever()
   AbrirSessao qaadmin
 
   # 5b. Limpeza em andamento pela tela (maquina descartavel).
-  Reabrir; Esperar "Versão $maior disponível" | Out-Null
+  Reabrir; EsperarTela "Versão $maior disponível" | Out-Null
   NaSessao qaadmin '$d = Join-Path $env:TEMP "qa-lixo"; New-Item -ItemType Directory -Force $d | Out-Null; 1..20000 | ForEach-Object { $f = Join-Path $d "$_.tmp"; [IO.File]::WriteAllText($f, "x"); [IO.File]::SetLastWriteTime($f, (Get-Date).AddDays(-30)) }; "semeado"' -Segundos 300 | Out-Null
-  Clicar 'Analisar o disco'; $ok = Esperar 'Limpar selecionados' 600
+  Clicar 'Analisar o disco'; $ok = EsperarTela 'Limpar selecionados' 600
   $sel = (Js "(async () => { const c = [...document.querySelectorAll('input[type=checkbox]')].filter(c => !c.disabled && !c.checked); c.forEach(x => { if (!x.checked && !x.disabled) x.click() }); await new Promise(r => setTimeout(r, 2000)); __t.clica('Limpar selecionados'); await new Promise(r => setTimeout(r, 4000)); return { n: c.length, b: __t.botoes() } })()").ok
   Write-Host "selecionados=$($sel.n) botoes=$($sel.b -join ' | ')"
   Foto2 'confirmacao' | Out-Null
@@ -233,7 +233,7 @@ httpd.serve_forever()
   # 8. Atualizacao de verdade pelo botao da tela.
   Anunciar $novo $assinatura 'lento'
   $antes = Estado qaadmin; $script:xml = (Export-ScheduledTask -TaskName $script:tarefa) -join "`n"
-  Reabrir; Esperar "Versão $maior disponível" | Out-Null
+  Reabrir; EsperarTela "Versão $maior disponível" | Out-Null
   Clicar 'Atualizar agora'
   Start-Sleep 4; $t1 = Tela; Start-Sleep 6; $t2 = Tela
   Conferir 'barra avanca durante o download' 'cresce' ([double]$t2.barra[0].agora -gt [double]$t1.barra[0].agora) "$($t1.barra[0].agora) -> $($t2.barra[0].agora) de $($t2.barra[0].max)"
