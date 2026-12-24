@@ -93,6 +93,10 @@ export const TEXTO_ERRO: Record<CodigoErro, string> = {
   pagina_invalida: "Essa página do histórico não existe.",
   configuracao_invalida: "Dia ou hora inválidos para o aviso semanal.",
   agendamento_falhou: "Não conseguimos criar o agendamento no Windows.",
+  atualizacao_bloqueada_por_operacao: "Espere a análise ou a limpeza terminar para atualizar.",
+  atualizacao_em_andamento: "O app está sendo atualizado. Espere terminar.",
+  atualizacao_indisponivel: "Não consegui baixar a atualização agora.",
+  atualizacao_recusada: "A atualização não passou na conferência e não foi instalada.",
   nao_implementado: "Esta parte do motor ainda não existe nesta versão.",
   interno: "O motor do app não respondeu.",
 };

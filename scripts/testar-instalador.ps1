@@ -6,7 +6,7 @@
   Uso (pela CI):
     testar-instalador.ps1 -Passo instalar -Instalador <setup.exe>
     testar-instalador.ps1 -Passo semear
-    testar-instalador.ps1 -Passo desinstalar [-ApagarDados] [-ComAppAberto] [-SemApp] [-Janela]
+    testar-instalador.ps1 -Passo desinstalar [-ApagarDados] [-ComAppAberto] [-SemApp] [-Janela] [-ComoSistema]
     testar-instalador.ps1 -Passo usuario-comum
     testar-instalador.ps1 -Passo restos [-ApagarDados] [-SemApp]
     testar-instalador.ps1 -Passo recusa -Instalador <setup.exe>
@@ -28,7 +28,9 @@ param(
   # O app nao pode ser aberto na desinstalacao: os dados pedidos ficam.
   [switch]$SemApp,
   # Desinstala com a janela de progresso (/P) e confere o aviso na tela.
-  [switch]$Janela
+  [switch]$Janela,
+  # Desinstala como SYSTEM, com tarefas de aviso de outras contas registradas.
+  [switch]$ComoSistema
 )
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) {
@@ -284,17 +286,6 @@ switch ($Passo) {
     $outra = (Get-LocalUser 'varconta2').SID.Value
     $nomes = @(TarefasDoAviso | ForEach-Object TaskName)
     if (($nomes -join '|') -ne "$tarefa $outra") { Erro "esperava so a tarefa da outra conta, achei: $($nomes -join ', ')" }
-    # A garantia do gancho (o comando que esta no hooks.nsh), com uma tarefa
-    # desta conta registrada: sai a dela e a da outra conta fica.
-    $gancho = Get-Content -Raw (Join-Path $PSScriptRoot '..\src-tauri\windows\hooks.nsh')
-    if ($gancho -notmatch 'powershell\.exe" -NoProfile -NonInteractive -Command "([^"]+)"') { Erro 'comando do gancho nao encontrado'; break }
-    $comando = $Matches[1].Replace('$$', '$')
-    $minha = "$tarefa $([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)"
-    $acao = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\cmd.exe" -Argument '/c exit 0'
-    Register-ScheduledTask -TaskPath '\' -TaskName $minha -Action $acao | Out-Null
-    powershell.exe -NoProfile -NonInteractive -Command $comando
-    $nomes = @(TarefasDoAviso | ForEach-Object TaskName)
-    if (($nomes -join '|') -ne "$tarefa $outra") { Erro "o gancho devia tirar so a tarefa desta conta, sobrou: $($nomes -join ', ')" }
     TarefasDoAviso | Unregister-ScheduledTask -Confirm:$false
     Remove-LocalUser 'varconta2'
   }
@@ -314,7 +305,15 @@ switch ($Passo) {
       if (-not (Test-Path $webview)) { Erro 'o navegador embutido nao abriu' ; break }
     }
     if ($SemApp) { Remove-Item $exe }
-    if ($Janela) {
+    if ($ComoSistema) {
+      $acao = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\cmd.exe" -Argument '/c exit 0'
+      foreach ($n in 1001, 1002) {
+        Register-ScheduledTask -TaskPath '\' -TaskName "$tarefa S-1-5-21-1-2-3-$n" -Action $acao | Out-Null
+      }
+      $acao = New-ScheduledTaskAction -Execute $un -Argument ($parametros -join ' ')
+      Register-ScheduledTask -TaskName 'varrebit-desinstalar' -Action $acao -User 'SYSTEM' -RunLevel Highest | Out-Null
+      Start-ScheduledTask -TaskName 'varrebit-desinstalar'
+    } elseif ($Janela) {
       Start-Process -FilePath $un -ArgumentList $parametros
       $limite = (Get-Date).AddMinutes(3)
       do { Start-Sleep -Milliseconds 500; $texto = [Aviso]::Fechar('podem ter ficado') } while (-not $texto -and (Get-Date) -lt $limite)
@@ -328,6 +327,12 @@ switch ($Passo) {
     $limite = (Get-Date).AddMinutes(2)
     while ((Test-Path $pasta) -and (Get-Date) -lt $limite) { Start-Sleep -Seconds 2 }
     Start-Sleep -Seconds 3
+    if ($ComoSistema) {
+      Unregister-ScheduledTask -TaskName 'varrebit-desinstalar' -Confirm:$false
+      if (Test-Path $pasta) { Erro 'como SYSTEM: a pasta do programa ficou' }
+      $sobrou = @(TarefasDoAviso | ForEach-Object TaskName)
+      if ($sobrou.Count -ne 0) { Erro "como SYSTEM: ficaram tarefas de aviso: $($sobrou -join ', ')" }
+    }
   }
   'restos' {
     if (Test-Path $pasta) { Erro "a pasta de Program Files ficou: $(Get-ChildItem $pasta -Force | ForEach-Object Name)" }

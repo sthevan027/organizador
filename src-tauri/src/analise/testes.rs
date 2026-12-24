@@ -2106,3 +2106,57 @@ fn caso12_git_com_indice_esparso_nao_sabe() {
     }
     assert!(restam.is_empty(), "{restam:?}");
 }
+
+#[test]
+fn a_atualizacao_e_as_operacoes_nao_rodam_juntas() {
+    let arv = arvore_completa();
+    let (m, analise) = analisar_com_motor(&arv, Falso::novo());
+
+    let Ok(reserva) = m.reservar_atualizacao() else {
+        panic!("motor livre");
+    };
+    let codigo = |e: ErroContrato| e.codigo;
+    let ocupado = CodigoErro::AtualizacaoEmAndamento;
+    assert_eq!(
+        m.iniciar_analise(Arc::new(Coletor::default()))
+            .map_err(codigo)
+            .err(),
+        Some(ocupado)
+    );
+    assert_eq!(m.religar_hibernacao().map_err(codigo).err(), Some(ocupado));
+    // Pedido válido de verdade, para a recusa ser a da atualização.
+    let codigos = vec![CodigoItem("cache_npm".into())];
+    let previa = m
+        .previa_limpeza(&crate::contrato::PedidoPrevia {
+            analise_id: analise.analise_id.clone(),
+            codigos: codigos.clone(),
+        })
+        .expect("prévia");
+    let pedido = PedidoLimpeza {
+        analise_id: analise.analise_id.clone(),
+        previa_id: previa.previa_id,
+        codigos,
+        confirmacao: crate::contrato::Confirmacao {
+            confirmado: true,
+            bytes_exibidos: previa.bytes_total,
+        },
+    };
+    assert_eq!(
+        m.limpar(&pedido, Arc::new(Coletor::default()))
+            .map_err(codigo)
+            .err(),
+        Some(ocupado)
+    );
+    assert_eq!(
+        m.reservar_atualizacao().map_err(codigo).err(),
+        Some(ocupado)
+    );
+
+    // Soltou a reserva: tudo volta a funcionar.
+    drop(reserva);
+    assert!(m.iniciar_analise(Arc::new(Coletor::default())).is_ok());
+    assert_eq!(
+        m.reservar_atualizacao().map_err(codigo).err(),
+        Some(CodigoErro::AtualizacaoBloqueadaPorOperacao)
+    );
+}

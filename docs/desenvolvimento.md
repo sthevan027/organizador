@@ -61,6 +61,25 @@ A pasta `src-tauri/target` fica grande (vários GB). Apague com
 
 O contrato entre tela e motor está em [`contrato.md`](contrato.md).
 
+## Atualização do app
+
+O app procura `latest.json` na última versão publicada no GitHub, só aceita versão final e maior,
+com assinatura que leve a mesma versão, e confere de novo o arquivo gravado antes de executar.
+A compilação não assina nada (`createUpdaterArtifacts` fica desligado): a assinatura do
+`setup.exe` é um passo separado da publicação, com
+`tauri signer sign --app-version <versão> <setup.exe>`.
+
+A chave pública em `src-tauri/tauri.conf.json` ainda é a de teste. Antes de publicar, este
+comando tem que passar (hoje ele falha de propósito):
+
+```sh
+cargo test --manifest-path src-tauri/Cargo.toml --locked --test publicacao -- --ignored
+```
+
+O ensaio de ponta a ponta (versão instalada recebe a seguinte, e o que não confere é recusado)
+roda só no CI: job `atualizacao`, com `scripts/ensaio-atualizacao.ps1`. A feature
+`ensaio-atualizacao` existe só para ele e não entra no app publicado.
+
 ## Motor de análise (só leitura)
 
 O motor fica em `src-tauri/src/analise/`. Ele só lê o disco: não cria, não muda
