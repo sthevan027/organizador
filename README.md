@@ -72,14 +72,20 @@ Só depois do seu "sim" o app limpa. No fim ele mostra o que saiu e o que ficou.
   vão para a Lixeira. **Todo o resto é apagado de vez**, e a tela avisa antes.
 - **Nunca usa administrador no dia a dia.** A permissão do Windows é pedida só em 3 itens:
   temporários do Windows, componentes antigos do Windows e hibernação.
-- **Não manda nada para a internet**, não coleta dados e não fica rodando em segundo plano.
+- **Não envia nenhum dado seu.** Só consulta o GitHub para saber se há versão nova e
+  baixa a atualização quando você clica. Não fica rodando em segundo plano.
 - **Não segue atalhos de pasta** para fora do que analisou.
 
 Detalhes em [Instalar, desinstalar e limites](docs/instalacao.md).
 
 ## Instalar
 
-Quando o instalador for publicado: baixe o `Varrebit_<versão>_x64-setup.exe` e abra.
+Quando o instalador for publicado: baixe o `Varrebit_<versão>_x64-setup.exe` **só pela
+[página Releases deste repositório](https://github.com/sthevan027/organizador/releases)**. Antes de abrir, confira o
+SHA-256 (a "impressão digital" do arquivo): no PowerShell, na pasta do download, rode
+`Get-FileHash .\Varrebit_<versão>_x64-setup.exe` e compare o resultado com a linha desse
+arquivo no `SHA256SUMS.txt`, que vem junto na mesma página. Se for diferente, não abra.
+
 Ele pede administrador para instalar em `C:\Program Files\Varrebit`. Como não é assinado,
 o Windows pode avisar "O Windows protegeu seu PC": clique em "Mais informações" e
 "Executar assim mesmo". Para remover, use "Aplicativos instalados" nas Configurações.

@@ -784,3 +784,10 @@ export interface ProgressoAtualizacao {
   baixado: number;
   total: number | null;
 }
+
+export function ehEstadoAtualizacao(v: unknown): v is EstadoAtualizacao {
+  if (!ehObj(v) || !ehTexto(v.versao_atual)) return false;
+  if (v.novidades !== undefined && !textoOuNulo(v.novidades)) return false;
+  if (v.situacao === "disponivel") return ehTexto(v.versao_nova);
+  return v.situacao === "em_dia" || v.situacao === "erro";
+}

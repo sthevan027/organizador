@@ -56,7 +56,8 @@ export type Tela =
   | { t: "erro_limpeza"; codigo: CodigoErro | null; limpezaId: IdOperacao | null }
   | { t: "resultado"; resultado: ResultadoLimpeza; foraDaLimpeza: ForaDaLimpeza[] }
   | { t: "historico" }
-  | { t: "aviso" };
+  | { t: "aviso" }
+  | { t: "atualizacao" };
 
 export interface EstadoControle {
   tela: Tela;
@@ -272,6 +273,10 @@ export class Controle {
 
   irAviso() {
     this.ir({ t: "aviso" });
+  }
+
+  irAtualizacao() {
+    this.ir({ t: "atualizacao" });
   }
 
   voltarParaLista() {
