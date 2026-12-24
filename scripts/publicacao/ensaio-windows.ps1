@@ -85,6 +85,9 @@ try {
     Assert-Recusa 'certificado errado no segredo' 'não é o esperado' { & $script -Passo importar }
     if (Test-Path "Cert:\CurrentUser\My\$certa") { throw 'o certificado recusado ficou instalado' }
     $env:IMPRESSAO = $certa
+    $env:WINDOWS_CERTIFICATE = $env:ENSAIO_PFX_DUAS
+    Assert-Recusa 'chave a mais no .pfx' 'exatamente uma chave privada' { & $script -Passo importar }
+    Assert-SemCertificados 'depois de recusar o .pfx'
     $env:WINDOWS_CERTIFICATE = ''
     Assert-Recusa 'segredo ausente' 'falta o segredo WINDOWS_CERTIFICATE' { & $script -Passo importar }
     $env:WINDOWS_CERTIFICATE = $env:ENSAIO_PFX

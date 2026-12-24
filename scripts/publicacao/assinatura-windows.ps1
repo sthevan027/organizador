@@ -2,7 +2,8 @@
 Assinatura do Windows (Authenticode) na publicação. Só roda na máquina descartável
 do GitHub: instala certificado, confia nele para conferir e instala o app.
 
-  importar  põe o certificado dos segredos no armazenamento do usuário
+  importar  põe o certificado dos segredos no armazenamento do usuário; o .pfx só pode
+            ter uma chave privada, a do assinante esperado
   conferir  exige assinatura íntegra, com carimbo de tempo, do certificado esperado,
             com a cadeia terminando na raiz esperada
   remover   tira do armazenamento tudo o que este script pôs lá
@@ -41,7 +42,7 @@ function Get-Raiz {
 
 # Limpeza: antes de pôr um certificado na máquina, anota a impressão digital e onde
 # ele já existia. Remover apaga só o que apareceu depois.
-$lojas = 'LocalMachine\Root', 'LocalMachine\CA', 'CurrentUser\My', 'CurrentUser\CA'
+$lojas = 'LocalMachine\Root', 'LocalMachine\CA', 'CurrentUser\My', 'CurrentUser\CA', 'CurrentUser\Root'
 $anotacao = Join-Path $env:RUNNER_TEMP 'certificados.json'
 
 function Get-Anotacao {
@@ -87,6 +88,12 @@ switch ($Passo) {
         # O .pfx pode trazer outros certificados da cadeia: todos entram na anotação.
         $conteudo = [Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
         $conteudo.Import($bytes, $env:WINDOWS_CERTIFICATE_PASSWORD, 'EphemeralKeySet')
+        # Conferido antes de qualquer certificado entrar no armazenamento.
+        $comChave = @($conteudo | Where-Object HasPrivateKey)
+        if ($comChave.Count -ne 1) {
+            throw "o .pfx tem de ter exatamente uma chave privada, a do certificado de assinatura (tem $($comChave.Count))"
+        }
+        if ($comChave[0].Thumbprint -ne $impressao) { throw "o certificado do segredo não é o esperado (impressão digital $impressao)" }
         Add-Anotacao (@($conteudo | ForEach-Object Thumbprint) + $raiz.Thumbprint)
         $pfx = Join-Path $env:RUNNER_TEMP 'assinatura.pfx'
         try {
@@ -99,7 +106,7 @@ switch ($Passo) {
         $certificado = Get-Item "Cert:\CurrentUser\My\$impressao" -ErrorAction SilentlyContinue
         if (-not $certificado.HasPrivateKey) {
             Remove-Anotados
-            throw "o certificado do segredo não é o esperado (impressão digital $impressao)"
+            throw "o certificado não foi importado com a chave privada (impressão digital $impressao)"
         }
         Write-Host "certificado importado: $impressao"
     }
@@ -160,18 +167,24 @@ switch ($Passo) {
 
         $texto = [Guid]::NewGuid().ToString('N')
         $pfx = Join-Path $env:RUNNER_TEMP 'ensaio.pfx'
-        Export-PfxCertificate -Cert $certo -FilePath $pfx -Password (ConvertTo-SecureString $texto -AsPlainText -Force) | Out-Null
+        $senha = ConvertTo-SecureString $texto -AsPlainText -Force
+        Export-PfxCertificate -Cert $certo -FilePath $pfx -Password $senha | Out-Null
+        # Caso de recusa: o mesmo .pfx com a chave da raiz junto.
+        $pfxDuas = Join-Path $env:RUNNER_TEMP 'ensaio-duas.pfx'
+        $certo, $raiz | Export-PfxCertificate -FilePath $pfxDuas -Password $senha | Out-Null
         foreach ($x in $certo, $outro, $deFora, $raiz, $outraRaiz) {
             Remove-Item "Cert:\CurrentUser\My\$($x.Thumbprint)" -DeleteKey
             Remove-Item "Cert:\CurrentUser\CA\$($x.Thumbprint)" -ErrorAction SilentlyContinue
         }
         $base64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($pfx))
-        Remove-Item $pfx -Force
+        $duas = [Convert]::ToBase64String([IO.File]::ReadAllBytes($pfxDuas))
+        Remove-Item $pfx, $pfxDuas -Force
         Write-Host "::add-mask::$texto"
         Write-Host "::add-mask::$base64"
+        Write-Host "::add-mask::$duas"
         $publica = [Convert]::ToBase64String($raiz.RawData)
         "IMPRESSAO=$($certo.Thumbprint)", "IMPRESSAO_RAIZ=$($raiz.Thumbprint)", "RAIZ_ENSAIO=$publica",
-            "ENSAIO_PFX=$base64", "ENSAIO_PFX_SENHA=$texto" >> $env:GITHUB_ENV
+            "ENSAIO_PFX=$base64", "ENSAIO_PFX_DUAS=$duas", "ENSAIO_PFX_SENHA=$texto" >> $env:GITHUB_ENV
         "impressao=$($certo.Thumbprint)", "impressao_raiz=$($raiz.Thumbprint)", "raiz=$publica" >> $env:GITHUB_OUTPUT
     }
 }

@@ -26,6 +26,12 @@ env:
   PREFIXO: ${{ github.event_name != 'push' && 'TESTE-nao-publicar-' || '' }}
   CLI_URL: https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-x86_64-pc-windows-msvc.zip
   CLI_SHA256: b4ecddd30c3150e0c9ca829a2b65d8c56e03adfb94bb9bb2437cafb2c0b32f3c
+  # O NSIS e o plugin que essa CLI usa. Versões e pastas vêm do código dela: ao trocar
+  # a CLI, conferir os quatro valores e as pastas.
+  NSIS_URL: https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip
+  NSIS_SHA256: ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8
+  NSIS_UTILS_URL: https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.6.1/nsis_tauri_utils.zip
+  NSIS_UTILS_SHA256: 83aede92017ac290a7f2bd606b01950cab2c0e88093d5f2dc9d2ae83bd94db96
   # Impressões digitais (públicas) do certificado próprio CN=Sthevan.Dev e da raiz
   # que o emitiu, CN=Sthevan.Dev Root CA.
   IMPRESSAO_OFICIAL: 85E5421C4B9092020766ADCC4C6C4D64E40BF9E9
@@ -145,7 +151,8 @@ jobs:
 
   # Nestes dois jobs nenhuma dependência do projeto roda: não há bun install nem
   # compilação. Do repositório vêm só a configuração, os ícones, os ganchos do
-  # instalador e o script de assinatura; o resto é a CLI da Tauri com SHA-256 fixo.
+  # instalador e o script de assinatura; o resto são a CLI da Tauri, o NSIS e o plugin
+  # dele, todos com SHA-256 fixo e baixados antes do certificado.
   assinar:
     name: Assinar
     if: github.event_name == 'push'
@@ -168,7 +175,7 @@ jobs:
           path: compilado
 
       - &conferir_e_baixar_cli
-        name: Conferir os programas e baixar a CLI da Tauri 2.13.1
+        name: Conferir os programas e baixar a CLI da Tauri 2.13.1 e o NSIS
         shell: bash
         env:
           AJUDANTE: ${{ needs.preparar.outputs.ajudante }}
@@ -184,6 +191,16 @@ jobs:
           curl -fsSL --proto '=https' -o cli.zip "$CLI_URL"
           echo "$CLI_SHA256  cli.zip" | sha256sum -c -
           7z x -y -ocli cli.zip > /dev/null
+          curl -fsSL --proto '=https' -o nsis.zip "$NSIS_URL"
+          echo "$NSIS_SHA256  nsis.zip" | sha256sum -c -
+          curl -fsSL --proto '=https' -o nsis-utils.zip "$NSIS_UTILS_URL"
+          echo "$NSIS_UTILS_SHA256  nsis-utils.zip" | sha256sum -c -
+          # Onde a CLI procura antes de baixar.
+          ferramentas="$(cygpath -m "$LOCALAPPDATA")/tauri"
+          rm -rf "$ferramentas/NSIS-3.13" "$ferramentas/NSIS-plugins"
+          7z x -y -o"$ferramentas" nsis.zip > /dev/null
+          mv "$ferramentas/nsis-3.13" "$ferramentas/NSIS-3.13"
+          7z x -y -o"$ferramentas/NSIS-plugins/nsis_tauri_utils-0.6.1" nsis-utils.zip > /dev/null
 
       - name: Certificado do Windows
         shell: pwsh
@@ -203,6 +220,8 @@ jobs:
         shell: pwsh
         env:
           INSTALADOR: ${{ needs.preparar.outputs.instalador }}
+          # Com o certificado na máquina a CLI não baixa nada: endereço que não responde.
+          TAURI_BUNDLER_TOOLS_GITHUB_MIRROR: http://127.0.0.1:9
         run: |
           $conf = Join-Path $env:RUNNER_TEMP 'assinatura.json'
           @{ bundle = @{ createUpdaterArtifacts = $false; windows = @{
@@ -241,7 +260,7 @@ jobs:
           name: ${{ env.PREFIXO }}assinado
           path: assinado
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
 
   assinar-ensaio:
     name: Assinar (ensaio, chaves descartáveis)
