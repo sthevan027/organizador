@@ -69,12 +69,16 @@ switch ($Passo) {
         if (Test-Path $caminho) { Remove-Item $caminho -DeleteKey }
     }
     'ensaio' {
-        $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Ensaio descartavel' `
+        # Mesmo formato do certificado real: uma raiz própria emite o de assinatura.
+        $r = New-SelfSignedCertificate -Type Custom -Subject 'CN=Ensaio Raiz' -KeyUsage CertSign, CRLSign, DigitalSignature `
+            -TextExtension '2.5.29.19={critical}{text}ca=true' -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(2)
+        $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Ensaio descartavel' -Signer $r `
             -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(1)
         $texto = [Guid]::NewGuid().ToString('N')
         $pfx = Join-Path $env:RUNNER_TEMP 'ensaio.pfx'
         Export-PfxCertificate -Cert $c -FilePath $pfx -Password (ConvertTo-SecureString $texto -AsPlainText -Force) | Out-Null
-        Remove-Item "Cert:\CurrentUser\My\$($c.Thumbprint)" -DeleteKey
+        foreach ($x in $c, $r) { Remove-Item "Cert:\CurrentUser\My\$($x.Thumbprint)" -DeleteKey }
+        Remove-Item "Cert:\CurrentUser\CA\$($r.Thumbprint)" -ErrorAction SilentlyContinue
         $base64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($pfx))
         Remove-Item $pfx -Force
         Write-Host "::add-mask::$texto"
