@@ -86,9 +86,13 @@ SHA-256 (a "impressão digital" do arquivo): no PowerShell, na pasta do download
 `Get-FileHash .\Varrebit_<versão>_x64-setup.exe` e compare o resultado com a linha desse
 arquivo no `SHA256SUMS.txt`, que vem junto na mesma página. Se for diferente, não abra.
 
-Ele pede administrador para instalar em `C:\Program Files\Varrebit`. Como não é assinado,
-o Windows pode avisar "O Windows protegeu seu PC": clique em "Mais informações" e
-"Executar assim mesmo". Para remover, use "Aplicativos instalados" nas Configurações.
+Ele pede administrador para instalar em `C:\Program Files\Varrebit`. O instalador é assinado
+com um certificado próprio (`Sthevan.Dev`), não emitido por uma autoridade que o Windows já
+conheça. Por isso o Windows ainda pode avisar "O Windows protegeu seu PC" ou mostrar
+"Editor desconhecido": confira o SHA-256 antes, depois clique em "Mais informações" e
+"Executar assim mesmo". Se o computador não tiver o WebView2 (componente da Microsoft que
+mostra a tela do app), a primeira instalação precisa de internet; sem ela, o app não é
+instalado. Para remover, use "Aplicativos instalados" nas Configurações.
 
 Antes de instalar ou remover, leia o [guia completo](docs/instalacao.md): o que fica no
 computador, o aviso semanal e os limites conhecidos. Só Windows 10/11 de 64 bits.

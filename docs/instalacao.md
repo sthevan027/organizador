@@ -24,9 +24,15 @@ Nada é migrado: os dados antigos ficam para trás.
    **para todos os usuários, em `C:\Program Files\Varrebit`**. É nessa pasta que
    o ajudante com administrador (`varrebit-ajudante.exe`) é aceito; fora dela, o
    app não pede administrador para nada.
-4. O instalador não é assinado, então o Windows SmartScreen pode avisar
-   "O Windows protegeu seu PC". Clique em "Mais informações" e depois em
-   "Executar assim mesmo".
+4. O instalador é assinado com um certificado próprio (`Sthevan.Dev`), não emitido
+   por uma autoridade que o Windows já conheça. Por isso o Windows SmartScreen ainda
+   pode avisar "O Windows protegeu seu PC", e o pedido de administrador pode mostrar
+   "Editor desconhecido". Depois de conferir o SHA-256, clique em "Mais informações"
+   e em "Executar assim mesmo".
+
+Se o computador não tiver o WebView2 (componente da Microsoft que mostra a tela do
+app), o instalador o baixa: a primeira instalação precisa de internet. Sem internet
+nesse caso, o app não é instalado.
 
 O instalador só aceita pastas dentro de `Program Files`.
 
@@ -114,7 +120,7 @@ Se você negar a permissão, o app segue funcionando e o restante não muda.
 ## Limites conhecidos
 
 - Só Windows 10/11 de 64 bits.
-- Sem assinatura de código: o SmartScreen avisa na primeira vez.
+- Assinatura com certificado próprio: o Windows ainda pode avisar na primeira vez.
 - A limpeza de `Windows\Temp` pula pastas que outro programa mantém abertas e
   nomes de arquivo com texto inválido (ver os limites em [contrato.md](contrato.md)).
 - O botão "Abrir/desinstalar" dos programas grandes ainda não está ligado.

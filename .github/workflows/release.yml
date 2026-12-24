@@ -1,7 +1,7 @@
 name: Publicação
 
 # Tag vX.Y.Z cria um RASCUNHO de release. PR que mexe aqui roda o ensaio,
-# com chave descartável, sem ambiente, sem segredo e sem criar release.
+# com chave e certificado descartáveis, sem ambiente, sem segredo e sem criar release.
 on:
   push:
     tags: ["v*"]
@@ -9,6 +9,8 @@ on:
     paths:
       - ".github/workflows/release.yml"
       - "scripts/publicacao/**"
+      - "src-tauri/tauri*.json"
+      - "src-tauri/windows/**"
       - "docs/publicar.md"
 
 permissions:
@@ -24,6 +26,16 @@ env:
   PREFIXO: ${{ github.event_name != 'push' && 'TESTE-nao-publicar-' || '' }}
   CLI_URL: https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-x86_64-pc-windows-msvc.zip
   CLI_SHA256: b4ecddd30c3150e0c9ca829a2b65d8c56e03adfb94bb9bb2437cafb2c0b32f3c
+  # O NSIS e o plugin que essa CLI usa. Versões e pastas vêm do código dela: ao trocar
+  # a CLI, conferir os quatro valores e as pastas.
+  NSIS_URL: https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip
+  NSIS_SHA256: ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8
+  NSIS_UTILS_URL: https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.6.1/nsis_tauri_utils.zip
+  NSIS_UTILS_SHA256: 83aede92017ac290a7f2bd606b01950cab2c0e88093d5f2dc9d2ae83bd94db96
+  # Impressões digitais (públicas) do certificado próprio CN=Sthevan.Dev e da raiz
+  # que o emitiu, CN=Sthevan.Dev Root CA.
+  IMPRESSAO_OFICIAL: 85E5421C4B9092020766ADCC4C6C4D64E40BF9E9
+  IMPRESSAO_RAIZ_OFICIAL: 81456CB439244991FBFC7851926DF91335DD3595
 
 jobs:
   preparar:
@@ -72,7 +84,8 @@ jobs:
     permissions:
       contents: read
     outputs:
-      sha256: ${{ steps.hash.outputs.sha256 }}
+      sha256_app: ${{ steps.hash.outputs.app }}
+      sha256_ajudante: ${{ steps.hash.outputs.ajudante }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -103,9 +116,9 @@ jobs:
         if: github.event_name == 'push'
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --test publicacao -- --ignored
 
-      # Igual ao job "instalador" do app.yml. A assinatura fica para o outro job,
-      # por isso o Tauri não gera os arquivos de atualização aqui.
-      - name: Instalador NSIS com o ajudante
+      # Só os programas. O instalador é montado no job que assina, porque o que vai
+      # dentro dele precisa estar assinado antes.
+      - name: App e ajudante, sem instalador
         shell: bash
         env:
           AJUDANTE: ${{ needs.preparar.outputs.ajudante }}
@@ -115,19 +128,19 @@ jobs:
           alvo=$(rustc -vV | sed -n 's/^host: //p')
           mkdir -p src-tauri/binaries
           cp "src-tauri/target/release/$AJUDANTE.exe" "src-tauri/binaries/$AJUDANTE-$alvo.exe"
-          echo '{"bundle":{"createUpdaterArtifacts":false}}' > "$RUNNER_TEMP/sem-assinar.json"
-          bun run tauri build --config src-tauri/tauri.instalador.conf.json --config "$(cygpath -m "$RUNNER_TEMP/sem-assinar.json")" --bundles nsis
+          bun run tauri build --config src-tauri/tauri.instalador.conf.json --no-bundle
 
-      - name: Separar o instalador e anotar o SHA-256
+      - name: Separar os programas e anotar o SHA-256
         id: hash
         shell: bash
         env:
-          INSTALADOR: ${{ needs.preparar.outputs.instalador }}
+          AJUDANTE: ${{ needs.preparar.outputs.ajudante }}
         run: |
           set -euo pipefail
           mkdir compilado
-          cp "src-tauri/target/release/bundle/nsis/$INSTALADOR" compilado/
-          echo "sha256=$(sha256sum "compilado/$INSTALADOR" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          cp src-tauri/target/release/varrebit.exe "src-tauri/target/release/$AJUDANTE.exe" compilado/
+          echo "app=$(sha256sum compilado/varrebit.exe | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "ajudante=$(sha256sum "compilado/$AJUDANTE.exe" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -136,36 +149,99 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Sem checkout: nenhum código nem dependência do projeto roda nestes dois jobs.
+  # Nestes dois jobs nenhuma dependência do projeto roda: não há bun install nem
+  # compilação. Do repositório vêm só a configuração, os ícones, os ganchos do
+  # instalador e o script de assinatura; o resto são a CLI da Tauri, o NSIS e o plugin
+  # dele, todos com SHA-256 fixo e baixados antes do certificado.
   assinar:
     name: Assinar
     if: github.event_name == 'push'
     needs: [preparar, compilar]
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     environment: release
-    permissions: {}
+    permissions:
+      contents: read
     steps:
-      - &baixar_instalador
+      - &codigo
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - &baixar_programas
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ env.PREFIXO }}compilado
-          path: assinado
+          path: compilado
 
       - &conferir_e_baixar_cli
-        name: Conferir o instalador e baixar a CLI da Tauri 2.13.1
+        name: Conferir os programas e baixar a CLI da Tauri 2.13.1 e o NSIS
         shell: bash
         env:
-          INSTALADOR: ${{ needs.preparar.outputs.instalador }}
-          SHA256: ${{ needs.compilar.outputs.sha256 }}
+          AJUDANTE: ${{ needs.preparar.outputs.ajudante }}
+          SHA256_APP: ${{ needs.compilar.outputs.sha256_app }}
+          SHA256_AJUDANTE: ${{ needs.compilar.outputs.sha256_ajudante }}
         run: |
           set -euo pipefail
-          echo "$SHA256  assinado/$INSTALADOR" | sha256sum -c -
+          echo "$SHA256_APP  compilado/varrebit.exe" | sha256sum -c -
+          echo "$SHA256_AJUDANTE  compilado/$AJUDANTE.exe" | sha256sum -c -
+          mkdir -p src-tauri/target/release src-tauri/binaries
+          cp compilado/varrebit.exe "compilado/$AJUDANTE.exe" src-tauri/target/release/
+          cp "compilado/$AJUDANTE.exe" "src-tauri/binaries/$AJUDANTE-x86_64-pc-windows-msvc.exe"
           curl -fsSL --proto '=https' -o cli.zip "$CLI_URL"
           echo "$CLI_SHA256  cli.zip" | sha256sum -c -
           7z x -y -ocli cli.zip > /dev/null
+          curl -fsSL --proto '=https' -o nsis.zip "$NSIS_URL"
+          echo "$NSIS_SHA256  nsis.zip" | sha256sum -c -
+          curl -fsSL --proto '=https' -o nsis-utils.zip "$NSIS_UTILS_URL"
+          echo "$NSIS_UTILS_SHA256  nsis-utils.zip" | sha256sum -c -
+          # Onde a CLI procura antes de baixar (NSIS-3.13: no Windows, maiúsculas não importam).
+          ferramentas="$(cygpath -m "$LOCALAPPDATA")/tauri"
+          rm -rf "$ferramentas/NSIS-3.13" "$ferramentas/NSIS-plugins"
+          7z x -y -o"$ferramentas" nsis.zip > /dev/null
+          7z x -y -o"$ferramentas/NSIS-plugins/nsis_tauri_utils-0.6.1" nsis-utils.zip > /dev/null
 
-      - name: Assinar
+      - name: Certificado do Windows
+        shell: pwsh
+        env:
+          IMPRESSAO: ${{ env.IMPRESSAO_OFICIAL }}
+          IMPRESSAO_RAIZ: ${{ env.IMPRESSAO_RAIZ_OFICIAL }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          "IMPRESSAO=$env:IMPRESSAO", "IMPRESSAO_RAIZ=$env:IMPRESSAO_RAIZ" >> $env:GITHUB_ENV
+          ./scripts/publicacao/assinatura-windows.ps1 -Passo importar
+
+      # O Tauri assina o app, o ajudante, os plugins e o desinstalador enquanto
+      # monta o instalador, e por último o próprio instalador.
+      - &montar_assinado
+        name: Montar o instalador, assinando tudo
+        shell: pwsh
+        env:
+          INSTALADOR: ${{ needs.preparar.outputs.instalador }}
+          # Com o certificado na máquina a CLI não baixa nada: endereço que não responde.
+          TAURI_BUNDLER_TOOLS_GITHUB_MIRROR: http://127.0.0.1:9
+        run: |
+          $conf = Join-Path $env:RUNNER_TEMP 'assinatura.json'
+          @{ bundle = @{ createUpdaterArtifacts = $false; windows = @{
+            certificateThumbprint = $env:IMPRESSAO
+            digestAlgorithm = 'sha256'
+            timestampUrl = 'http://timestamp.digicert.com'
+          } } } | ConvertTo-Json -Depth 5 | Set-Content $conf
+          ./cli/cargo-tauri.exe bundle --bundles nsis --config src-tauri/tauri.instalador.conf.json --config $conf
+          if ($LASTEXITCODE) { throw 'não foi possível montar e assinar o instalador' }
+          New-Item -ItemType Directory assinado | Out-Null
+          Copy-Item "src-tauri/target/release/bundle/nsis/$env:INSTALADOR" assinado/
+          ./scripts/publicacao/assinatura-windows.ps1 -Passo conferir -Arquivos "assinado/$env:INSTALADOR"
+
+      - &remover_certificado
+        name: Remover o certificado
+        if: always() && env.IMPRESSAO != ''
+        shell: pwsh
+        run: ./scripts/publicacao/assinatura-windows.ps1 -Passo remover
+
+      # A assinatura da atualização vem depois: a do Windows muda o arquivo.
+      - name: Assinar a atualização
         shell: bash
         env:
           INSTALADOR: ${{ needs.preparar.outputs.instalador }}
@@ -174,7 +250,7 @@ jobs:
           VERSAO: ${{ needs.preparar.outputs.versao }}
         run: |
           set -euo pipefail
-          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ] || { echo "::error::faltam os segredos de assinatura no ambiente release"; exit 1; }
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ] || { echo "::error::faltam os segredos TAURI_SIGNING_PRIVATE_KEY e TAURI_SIGNING_PRIVATE_KEY_PASSWORD no ambiente release"; exit 1; }
           ./cli/cargo-tauri.exe signer sign --app-version "$VERSAO" "assinado/$INSTALADOR"
 
       - &subir_assinado
@@ -183,22 +259,48 @@ jobs:
           name: ${{ env.PREFIXO }}assinado
           path: assinado
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
 
   assinar-ensaio:
-    name: Assinar (ensaio, chave descartável)
+    name: Assinar (ensaio, chaves descartáveis)
     if: github.event_name == 'pull_request'
     needs: [preparar, compilar]
     runs-on: windows-latest
-    timeout-minutes: 10
-    permissions: {}
+    timeout-minutes: 20
+    permissions:
+      contents: read
     outputs:
       publica: ${{ steps.assinar.outputs.publica }}
+      impressao: ${{ steps.certificado.outputs.impressao }}
+      impressao_raiz: ${{ steps.certificado.outputs.impressao_raiz }}
+      raiz: ${{ steps.certificado.outputs.raiz }}
     steps:
-      - *baixar_instalador
+      - *codigo
+      - *baixar_programas
       - *conferir_e_baixar_cli
 
-      - name: Criar chave descartável e assinar
+      - name: Criar certificados descartáveis
+        id: certificado
+        shell: pwsh
+        run: ./scripts/publicacao/assinatura-windows.ps1 -Passo ensaio -Arquivos compilado/varrebit.exe
+
+      - name: Certificado do Windows
+        shell: pwsh
+        run: |
+          $env:WINDOWS_CERTIFICATE = $env:ENSAIO_PFX
+          $env:WINDOWS_CERTIFICATE_PASSWORD = $env:ENSAIO_PFX_SENHA
+          ./scripts/publicacao/assinatura-windows.ps1 -Passo importar
+
+      - *montar_assinado
+      - *remover_certificado
+
+      - name: Ensaio - recusar assinatura do Windows errada
+        shell: pwsh
+        env:
+          INSTALADOR: ${{ needs.preparar.outputs.instalador }}
+        run: ./scripts/publicacao/ensaio-windows.ps1 -Instalador "assinado/$env:INSTALADOR" -SemAssinatura compilado/varrebit.exe
+
+      - name: Criar chave descartável e assinar a atualização
         id: assinar
         shell: bash
         env:
@@ -239,6 +341,27 @@ jobs:
         with:
           name: ${{ env.PREFIXO }}assinado
           path: publicar
+
+      # Sem segredo aqui: instala nesta máquina descartável e confere o que foi
+      # instalado, inclusive o desinstalador.
+      - name: Conferir a assinatura do Windows no instalador e no que ele instala
+        shell: pwsh
+        env:
+          IMPRESSAO: ${{ github.event_name == 'push' && env.IMPRESSAO_OFICIAL || needs.assinar-ensaio.outputs.impressao }}
+          IMPRESSAO_RAIZ: ${{ github.event_name == 'push' && env.IMPRESSAO_RAIZ_OFICIAL || needs.assinar-ensaio.outputs.impressao_raiz }}
+          RAIZ_ENSAIO: ${{ needs.assinar-ensaio.outputs.raiz }}
+        run: |
+          $conferir = './scripts/publicacao/assinatura-windows.ps1'
+          & $conferir -Passo conferir -Arquivos "publicar/$env:INSTALADOR"
+          $p = Start-Process (Resolve-Path "publicar/$env:INSTALADOR") '/S' -Wait -PassThru
+          if ($p.ExitCode) { throw "a instalação falhou: $($p.ExitCode)" }
+          $pasta = Join-Path $env:ProgramFiles 'Varrebit'
+          & $conferir -Passo conferir -Arquivos "$pasta\varrebit.exe", "$pasta\varrebit-ajudante.exe", "$pasta\uninstall.exe"
+
+      - name: Remover o certificado
+        if: always()
+        shell: pwsh
+        run: ./scripts/publicacao/assinatura-windows.ps1 -Passo remover
 
       - name: Conferir o .sig e gerar latest.json e SHA-256
         env:

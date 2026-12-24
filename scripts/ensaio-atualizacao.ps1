@@ -14,7 +14,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-if (-not $env:GITHUB_ACTIONS) {
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
   Write-Host 'Recusado: este ensaio instala de verdade e so roda na CI.'
   exit 2
 }
