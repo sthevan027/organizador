@@ -195,11 +195,10 @@ jobs:
           echo "$NSIS_SHA256  nsis.zip" | sha256sum -c -
           curl -fsSL --proto '=https' -o nsis-utils.zip "$NSIS_UTILS_URL"
           echo "$NSIS_UTILS_SHA256  nsis-utils.zip" | sha256sum -c -
-          # Onde a CLI procura antes de baixar.
+          # Onde a CLI procura antes de baixar (NSIS-3.13: no Windows, maiúsculas não importam).
           ferramentas="$(cygpath -m "$LOCALAPPDATA")/tauri"
           rm -rf "$ferramentas/NSIS-3.13" "$ferramentas/NSIS-plugins"
           7z x -y -o"$ferramentas" nsis.zip > /dev/null
-          mv "$ferramentas/nsis-3.13" "$ferramentas/NSIS-3.13"
           7z x -y -o"$ferramentas/NSIS-plugins/nsis_tauri_utils-0.6.1" nsis-utils.zip > /dev/null
 
       - name: Certificado do Windows
