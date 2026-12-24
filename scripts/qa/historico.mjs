@@ -1,6 +1,8 @@
 // Dirige a janela do app INSTALADO pela porta de depuracao do WebView2. So roda na CI.
 import { writeFileSync } from "node:fs";
 
+if (!process.env.GITHUB_ACTIONS || process.env.RUNNER_ENVIRONMENT !== "github-hosted") throw new Error("Recusado: so roda na CI.");
+
 const [cenario, n] = [process.argv[2], Number(process.argv[3] ?? 0)];
 const saida = process.env.QA_SAIDA;
 const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
