@@ -185,8 +185,8 @@ impl Armazem {
         self.pasta.join(NOME_ARQUIVO).is_file()
     }
 
+    /// Só `mudar` chama, já com a trava.
     fn gravar(&self, g: &Guardado) -> Result<(), Falhou> {
-        let _g = self.escrita.lock().unwrap_or_else(|e| e.into_inner());
         fs::create_dir_all(&self.pasta).map_err(|_| Falhou)?;
         let texto = serde_json::to_vec(g).map_err(|_| Falhou)?;
         let provisorio = self
@@ -197,6 +197,8 @@ impl Armazem {
     }
 
     fn mudar(&self, f: impl FnOnce(&mut Guardado)) -> Result<(), Falhou> {
+        // Ler, mudar e gravar na mesma trava: duas mudanças não se atropelam.
+        let _trava = self.escrita.lock().unwrap_or_else(|e| e.into_inner());
         let mut g = self.ler();
         f(&mut g);
         self.gravar(&g)

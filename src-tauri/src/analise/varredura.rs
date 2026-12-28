@@ -1,6 +1,7 @@
 //! Leitura de pastas, só leitura. Nunca segue atalho de pasta (junção ou
 //! link simbólico) e nunca para por falta de permissão.
 
+use super::limpeza::{dentro, partes};
 use crate::contrato::MotivoPulo;
 use std::fs;
 use std::io;
@@ -78,6 +79,8 @@ pub struct Contexto<'a> {
     pub cancelar: &'a AtomicBool,
     pub agora: SystemTime,
     pub pulos: Pulos,
+    /// Pastas em que nada é lido (veja `Raizes::bases_recusadas`).
+    pub fora: Vec<PathBuf>,
     passos: u32,
 }
 
@@ -87,8 +90,17 @@ impl<'a> Contexto<'a> {
             cancelar,
             agora,
             pulos: Pulos::default(),
+            fora: Vec::new(),
             passos: 0,
         }
+    }
+
+    fn esta_fora(&self, caminho: &Path) -> bool {
+        partes(caminho).is_some_and(|p| {
+            self.fora
+                .iter()
+                .any(|f| partes(f).is_some_and(|f| dentro(&p, &f, false)))
+        })
     }
 
     pub fn cancelado(&self) -> bool {
@@ -189,6 +201,10 @@ pub fn varrer(
     ctx: &mut Contexto,
 ) -> Result<Varrido, Cancelado> {
     ctx.conferir_ja()?;
+    if ctx.esta_fora(raiz) {
+        ctx.pulos.atalhos += 1;
+        return Ok(Varrido::Atalho);
+    }
     let raiz = caminho_longo(raiz);
     match fs::symlink_metadata(&raiz) {
         Ok(m) if eh_atalho(&m) => {
@@ -226,6 +242,8 @@ pub fn varrer(
                 continue;
             }
         };
+        // Um repositório sem `.git` (bare) tem estes três lado a lado.
+        let (mut head, mut objects, mut refs) = (false, false, false);
         for entrada in lista {
             ctx.conferir()?;
             let Ok(entrada) = entrada else {
@@ -241,6 +259,10 @@ pub fn varrer(
                 ctx.pulos.atalhos += 1;
                 continue;
             }
+            let nome = entrada.file_name();
+            head |= meta.is_file() && nome.eq_ignore_ascii_case("HEAD");
+            objects |= meta.is_dir() && nome.eq_ignore_ascii_case("objects");
+            refs |= meta.is_dir() && nome.eq_ignore_ascii_case("refs");
             if meta.is_dir() {
                 pilha.push(entrada.path());
             } else if meta.is_file() {
@@ -258,6 +280,7 @@ pub fn varrer(
                 medida.ultimo = medida.ultimo.max(data_mais_nova(&meta));
             }
         }
+        medida.tem_git |= head && objects && refs;
     }
     Ok(Varrido::Medido(medida))
 }
@@ -293,6 +316,10 @@ pub fn varrer_varios(
 
 /// Pastas filhas (sem seguir atalhos), com a data da última alteração.
 pub fn filhos(pasta: &Path, ctx: &mut Contexto) -> Result<Vec<(PathBuf, fs::Metadata)>, Cancelado> {
+    if ctx.esta_fora(pasta) {
+        ctx.pulos.atalhos += 1;
+        return Ok(Vec::new());
+    }
     let pasta = caminho_longo(pasta);
     let lista = match fs::read_dir(&pasta) {
         Ok(l) => l,

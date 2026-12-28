@@ -1869,6 +1869,43 @@ fn caso12_git_com_indice_dividido() {
 }
 
 #[test]
+fn caso12_git_indice_conferido() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let projeto = temp.path().join("projeto");
+    projeto_com_modulos(&projeto);
+    git_init(&projeto);
+    git_no(&projeto, &["add", "-f", ".gitignore", "node_modules/a.js"]);
+    let indice = projeto.join(".git").join("index");
+    let inteiro = fs::read(&indice).unwrap();
+    for n in (12..inteiro.len()).step_by(4) {
+        fs::write(&indice, &inteiro[..n]).unwrap();
+        assert_ne!(
+            sistema::git_versionados_real(&projeto, "node_modules"),
+            Some(false),
+            "cortado em {n} de {}",
+            inteiro.len()
+        );
+    }
+    fs::write(&indice, &inteiro).unwrap();
+    assert_eq!(respostas(&projeto, "node_modules"), (false, Some(true)));
+}
+
+/// Com `index.skipHash` o Git grava zeros no lugar da soma do índice.
+#[test]
+fn caso12_git_indice_skiphash() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let projeto = temp.path().join("projeto");
+    projeto_com_modulos(&projeto);
+    git_init(&projeto);
+    git_no(&projeto, &["config", "index.skipHash", "true"]);
+    assert_eq!(respostas(&projeto, "node_modules"), (true, Some(false)));
+    git_no(&projeto, &["add", "-f", "node_modules/a.js"]);
+    assert_eq!(respostas(&projeto, "node_modules"), (false, Some(true)));
+}
+
+#[test]
 fn caso12_git_sem_indice_ou_com_git_fora_do_comum_nao_sabe() {
     precisa_de_git!();
     let temp = tempfile::tempdir().unwrap();

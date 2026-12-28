@@ -65,6 +65,43 @@ impl Raizes {
     pub fn temp_usuario(&self) -> PathBuf {
         self.local_appdata.join("Temp")
     }
+
+    /// Das três pastas do usuário, as que o motor não usa: há no caminho (da
+    /// pasta do usuário até ela) um atalho que não leva a uma pasta de mesmo
+    /// nome num disco deste computador. Um perfil movido de disco continua
+    /// valendo; um atalho para a raiz de um disco, outra pasta ou a rede, não.
+    pub(crate) fn bases_recusadas(&self) -> Vec<&PathBuf> {
+        [&self.usuario, &self.local_appdata, &self.appdata]
+            .into_iter()
+            .filter(|base| {
+                !base
+                    .ancestors()
+                    .filter(|p| p == &base.as_path() || p.starts_with(&self.usuario))
+                    .all(atalho_aceito)
+            })
+            .collect()
+    }
+}
+
+/// Não é atalho, ou é um que só muda a pasta de disco ou de lugar.
+#[cfg(windows)]
+fn atalho_aceito(pasta: &std::path::Path) -> bool {
+    let e_atalho = std::fs::symlink_metadata(pasta).is_ok_and(|m| super::varredura::eh_atalho(&m));
+    !e_atalho
+        || std::fs::canonicalize(pasta).is_ok_and(|destino| {
+            super::sistema::em_disco_local(&destino)
+                && destino
+                    .file_name()
+                    .zip(pasta.file_name())
+                    .is_some_and(|(a, b)| {
+                        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+                    })
+        })
+}
+
+#[cfg(not(windows))]
+fn atalho_aceito(_pasta: &std::path::Path) -> bool {
+    true
 }
 
 /// Texto dos parâmetros de teste. Só existe no build de teste.
@@ -220,6 +257,34 @@ pub(super) fn pastas_de_programas() -> Vec<PathBuf> {
         }
     }
     pastas
+}
+
+/// A pasta que o Windows informa para os nomes de variável mais comuns no PATH
+/// (sem diferenciar maiúsculas). `None` para os outros.
+#[cfg(windows)]
+pub(super) fn pasta_da_variavel(nome: &str) -> Option<PathBuf> {
+    use windows::Win32::UI::Shell as s;
+    let id = match nome.to_ascii_lowercase().as_str() {
+        "systemroot" | "windir" => return pasta_do_windows(),
+        "systemdrive" => return Some(pasta_do_windows()?.components().take(1).collect()),
+        "programdata" | "allusersprofile" => {
+            return pasta_program_data(
+                &pasta_do_windows()?
+                    .components()
+                    .take(2)
+                    .collect::<PathBuf>(),
+            )
+        }
+        "userprofile" => s::FOLDERID_Profile,
+        "localappdata" => s::FOLDERID_LocalAppData,
+        "appdata" => s::FOLDERID_RoamingAppData,
+        "programfiles" | "programw6432" => s::FOLDERID_ProgramFiles,
+        "programfiles(x86)" => s::FOLDERID_ProgramFilesX86,
+        "commonprogramfiles" | "commonprogramw6432" => s::FOLDERID_ProgramFilesCommon,
+        "commonprogramfiles(x86)" => s::FOLDERID_ProgramFilesCommonX86,
+        _ => return None,
+    };
+    pasta_conhecida(&id)
 }
 
 /// `%LOCALAPPDATA%\Programs` (instalações só do usuário), como o Windows a

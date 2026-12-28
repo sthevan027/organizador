@@ -77,7 +77,9 @@ pub fn analisar(
     mut progresso: impl FnMut(Passo),
 ) -> Result<Saida, Cancelado> {
     let total = u32::try_from(TAREFAS.len()).unwrap_or(u32::MAX);
-    let mut corpo = Corpo::novo(raizes, sistema, Contexto::novo(cancelar, agora));
+    let mut ctx = Contexto::novo(cancelar, agora);
+    ctx.fora = raizes.bases_recusadas().into_iter().cloned().collect();
+    let mut corpo = Corpo::novo(raizes, sistema, ctx);
     for (i, (codigo, tarefa)) in TAREFAS.iter().enumerate() {
         corpo.ctx.conferir_ja()?;
         progresso(Passo {

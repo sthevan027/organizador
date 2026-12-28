@@ -493,6 +493,33 @@ fn duas_gravacoes_ao_mesmo_tempo_nao_corrompem_nem_deixam_provisorio() {
     assert!(sobras.is_empty(), "sobrou provisório: {sobras:?}");
 }
 
+#[test]
+fn duas_mudancas_ao_mesmo_tempo_ficam_as_duas() {
+    let pasta = tempfile::tempdir().unwrap();
+    let a = Armazem::novo(pasta.path().to_path_buf());
+    let (li, leu) = std::sync::mpsc::channel();
+    let (fim, terminou) = std::sync::mpsc::channel();
+    std::thread::scope(|s| {
+        let a = &a;
+        s.spawn(move || {
+            a.mudar(|g| {
+                li.send(()).unwrap();
+                // Dá tempo para a outra linha tentar mudar no meio.
+                let _ = terminou.recv_timeout(Dur::from_millis(300));
+                g.config.hora = 7;
+            })
+            .unwrap();
+        });
+        s.spawn(move || {
+            leu.recv().unwrap();
+            a.mudar(|g| g.config.minuto = 45).unwrap();
+            let _ = fim.send(());
+        });
+    });
+    let g = a.ler();
+    assert_eq!((g.config.hora, g.config.minuto), (7, 45));
+}
+
 // ---------------------------------------------------------------------------
 // Criar o aviso sem deixar sobra (ressalva A da tarefa 7)
 // ---------------------------------------------------------------------------

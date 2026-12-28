@@ -30,8 +30,9 @@ pub trait Sistema: Sync {
     /// O Git do projeto versiona algum arquivo dentro de `alvo`? `None` quando
     /// o Git falhou: quem apaga não pode seguir sem a resposta.
     fn git_versionados(&self, projeto: &Path, alvo: &str) -> Option<bool>;
-    /// Pastas do PATH (do usuário e da máquina). `None` se não deu para ler:
-    /// quem depende disso deve, na dúvida, não listar nada.
+    /// Pastas do PATH (do usuário e da máquina). `None` se não deu para ler ou
+    /// se há um `%NOME%` sem valor conhecido: quem depende disso deve, na
+    /// dúvida, não listar nada.
     fn pastas_do_path(&self) -> Option<Vec<PathBuf>>;
 }
 
@@ -104,7 +105,7 @@ fn git_confiavel() -> Option<PathBuf> {
 /// Caminho em disco deste computador: com letra de unidade, e a unidade não é
 /// um mapeamento de rede.
 #[cfg(windows)]
-fn em_disco_local(caminho: &Path) -> bool {
+pub(super) fn em_disco_local(caminho: &Path) -> bool {
     use std::path::{Component, Prefix};
     use windows::core::HSTRING;
     use windows::Win32::Storage::FileSystem::GetDriveTypeW;
@@ -211,6 +212,9 @@ pub(super) fn raiz_do_repositorio(projeto: &Path, alvo: &str) -> Option<PathBuf>
     if !git.is_dir() || eh_atalho(&git) || !comum(&olhar(raiz.join(".git").join("index"))??) {
         return None;
     }
+    if !indice_inteiro(&std::fs::read(caminho_longo(&raiz.join(".git").join("index"))).ok()?) {
+        return None;
+    }
     for item in std::fs::read_dir(caminho_longo(&raiz.join(".git"))).ok()? {
         let item = item.ok()?;
         let nome = item.file_name().to_string_lossy().to_lowercase();
@@ -233,6 +237,33 @@ pub(super) fn raiz_do_repositorio(projeto: &Path, alvo: &str) -> Option<PathBuf>
         }
     }
     Some(raiz.to_path_buf())
+}
+
+/// O índice termina com a soma SHA-1 do que vem antes; sem bater, é "não sei".
+/// Zeros no lugar da soma é o que o Git grava com `index.skipHash`.
+fn indice_inteiro(indice: &[u8]) -> bool {
+    let Some(corte) = indice.len().checked_sub(20) else {
+        return false;
+    };
+    let (conteudo, soma) = indice.split_at(corte);
+    soma == [0; 20] || sha1(conteudo).is_some_and(|s| s == soma)
+}
+
+#[cfg(windows)]
+fn sha1(dados: &[u8]) -> Option<[u8; 20]> {
+    use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA1_ALG_HANDLE};
+    let mut soma = [0; 20];
+    // SAFETY: o identificador é uma constante do Windows e os dois buffers vivem
+    // durante a chamada.
+    unsafe { BCryptHash(BCRYPT_SHA1_ALG_HANDLE, None, dados, &mut soma) }
+        .is_ok()
+        .then_some(soma)
+}
+
+/// Sem como somar fora do Windows: só o índice sem soma é aceito.
+#[cfg(not(windows))]
+fn sha1(_dados: &[u8]) -> Option<[u8; 20]> {
+    None
 }
 
 /// Repositório sem nada, criado para uma pergunta e desfeito depois dela.
@@ -503,7 +534,6 @@ impl Sistema for SistemaReal {
     fn pastas_do_path(&self) -> Option<Vec<PathBuf>> {
         use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
         use winreg::RegKey;
-        let mut texto = String::new();
         // A da máquina precisa existir; a do usuário pode não existir.
         let maquina = RegKey::predef(HKEY_LOCAL_MACHINE)
             .open_subkey_with_flags(
@@ -513,32 +543,29 @@ impl Sistema for SistemaReal {
             .ok()?
             .get_value::<String, _>("Path")
             .ok()?;
-        texto.push_str(&maquina);
+        let mut usuario = String::new();
         match RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags("Environment", KEY_READ) {
             Ok(k) => match k.get_value::<String, _>("Path") {
-                Ok(u) => {
-                    texto.push(';');
-                    texto.push_str(&u);
-                }
+                Ok(u) => usuario = u,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(_) => return None,
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => return None,
         }
-        // O PATH do próprio processo também vale (pode ter mais pastas).
-        if let Some(p) = std::env::var_os("PATH") {
-            texto.push(';');
-            texto.push_str(&p.to_string_lossy());
+        let mut pastas = Vec::new();
+        for (texto, do_usuario) in [(maquina, false), (usuario, true)] {
+            for t in entradas(&texto) {
+                let valor = |nome: &str| variavel_confiavel(nome, do_usuario);
+                pastas.push(PathBuf::from(expandir(t, &valor, 0)?));
+            }
         }
-        Some(
-            texto
-                .split(';')
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
-                .map(|t| PathBuf::from(expandir_variaveis(t.trim_matches('"'))))
-                .collect(),
-        )
+        // O PATH do próprio processo também vale (pode ter mais pastas). Já vem
+        // expandido: entra como está.
+        if let Some(p) = std::env::var_os("PATH") {
+            pastas.extend(entradas(&p.to_string_lossy()).map(PathBuf::from));
+        }
+        Some(pastas)
     }
 
     #[cfg(not(windows))]
@@ -547,36 +574,105 @@ impl Sistema for SistemaReal {
     }
 }
 
-/// Troca `%NOME%` pelo valor da variável de ambiente (as que não existem ficam
-/// como estão).
 #[cfg(windows)]
-fn expandir_variaveis(t: &str) -> String {
+fn entradas(path: &str) -> impl Iterator<Item = &str> {
+    path.split(';')
+        .map(|t| t.trim().trim_matches('"'))
+        .filter(|t| !t.is_empty())
+}
+
+/// Valor de uma variável usada no PATH do registro. Vem só do Windows: pastas
+/// conhecidas e as variáveis gravadas no registro. Nunca do ambiente deste
+/// processo, que quem abriu o app pode ter mudado.
+#[cfg(windows)]
+fn variavel_confiavel(nome: &str, do_usuario: bool) -> Option<String> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
+    use winreg::RegKey;
+    if let Some(p) = super::raizes::pasta_da_variavel(nome) {
+        return p.into_os_string().into_string().ok();
+    }
+    let ler = |raiz, chave| {
+        RegKey::predef(raiz)
+            .open_subkey_with_flags(chave, KEY_READ)
+            .ok()?
+            .get_value::<String, _>(nome)
+            .ok()
+    };
+    do_usuario
+        .then(|| ler(HKEY_CURRENT_USER, "Environment"))
+        .flatten()
+        .or_else(|| {
+            ler(
+                HKEY_LOCAL_MACHINE,
+                r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+            )
+        })
+}
+
+/// Troca cada `%NOME%` pelo que `valor` informar, inclusive dentro do próprio
+/// valor. `None` se algum nome ficar sem resposta: não dá para saber que pasta é.
+#[cfg(windows)]
+fn expandir(t: &str, valor: &dyn Fn(&str) -> Option<String>, nivel: u8) -> Option<String> {
     let mut saida = String::new();
     let mut resto = t;
-    while let Some(i) = resto.find('%') {
-        saida.push_str(&resto[..i]);
-        let depois = &resto[i + 1..];
-        match depois.find('%') {
-            Some(j) => {
-                let nome = &depois[..j];
-                match std::env::var(nome) {
-                    Ok(v) if !nome.is_empty() => saida.push_str(&v),
-                    _ => {
-                        saida.push('%');
-                        saida.push_str(nome);
-                        saida.push('%');
-                    }
+    while let Some((antes, depois)) = resto.split_once('%') {
+        saida.push_str(antes);
+        match depois.split_once('%') {
+            Some((nome, sobra)) if !nome.is_empty() => {
+                // Um valor que chama a si mesmo não termina.
+                if nivel >= 5 {
+                    return None;
                 }
-                resto = &depois[j + 1..];
+                saida.push_str(&expandir(&valor(nome)?, valor, nivel + 1)?);
+                resto = sobra;
             }
-            None => {
+            // `%` solto ou `%%` é parte do nome da pasta.
+            _ => {
                 saida.push('%');
                 resto = depois;
             }
         }
     }
     saida.push_str(resto);
-    saida
+    Some(saida)
+}
+
+#[cfg(all(test, windows))]
+mod testes_do_path {
+    use super::*;
+
+    fn valor(nome: &str) -> Option<String> {
+        match nome {
+            "BASE" => Some(r"C:\base".into()),
+            "DENTRO" => Some(r"%BASE%\dentro".into()),
+            "VOLTA" => Some("%VOLTA%".into()),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn expande_o_que_conhece() {
+        let e = |t| expandir(t, &valor, 0);
+        assert_eq!(e(r"%BASE%\bin").as_deref(), Some(r"C:\base\bin"));
+        assert_eq!(e("%DENTRO%").as_deref(), Some(r"C:\base\dentro"));
+        assert_eq!(e(r"C:\100%\bin").as_deref(), Some(r"C:\100%\bin"));
+    }
+
+    #[test]
+    fn sem_resposta_nao_expande() {
+        for t in [r"%NAO_EXISTE%\bin", "%VOLTA%", r"%BASE%\%NAO_EXISTE%"] {
+            assert_eq!(expandir(t, &valor, 0), None, "{t}");
+        }
+    }
+
+    #[test]
+    fn variavel_so_do_processo_nao_vale() {
+        std::env::set_var("VARREBIT_SO_NO_PROCESSO", r"C:\qualquer");
+        assert_eq!(variavel_confiavel("VARREBIT_SO_NO_PROCESSO", true), None);
+        for nome in ["SystemRoot", "USERPROFILE", "ProgramFiles", "SystemDrive"] {
+            assert!(variavel_confiavel(nome, false).is_some(), "{nome}");
+        }
+    }
 }
 
 #[cfg(all(test, windows))]
