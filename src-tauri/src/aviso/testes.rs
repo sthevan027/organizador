@@ -467,8 +467,8 @@ fn os_arquivos_gravados_usam_provisorio_unico_e_renomeiam() {
 #[test]
 fn duas_gravacoes_ao_mesmo_tempo_nao_corrompem_nem_deixam_provisorio() {
     let pasta = tempfile::tempdir().unwrap();
+    // Um `Armazem` só para as duas linhas, como no app (um por processo).
     let a = Armazem::novo(pasta.path().to_path_buf());
-    let b = Armazem::novo(pasta.path().to_path_buf());
     std::thread::scope(|s| {
         s.spawn(|| {
             for h in 0..40u8 {
@@ -477,7 +477,7 @@ fn duas_gravacoes_ao_mesmo_tempo_nao_corrompem_nem_deixam_provisorio() {
         });
         s.spawn(|| {
             for m in 0..40u8 {
-                let _ = b.mudar(|g| g.config.minuto = m % 60);
+                let _ = a.mudar(|g| g.config.minuto = m % 60);
             }
         });
     });
