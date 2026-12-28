@@ -596,7 +596,7 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
     // Versões e novidades inventadas. Nada é baixado nem instalado.
     async procurarAtualizacao() {
       await espera(passoMs);
-      const versao_atual = "2.0.0";
+      const versao_atual = "2.0.1";
       if (cenario === "atualizacao_sem_internet") return { situacao: "erro", versao_atual };
       if (cenario !== "atualizacao" && cenario !== "atualizacao_negada") return { situacao: "em_dia", versao_atual };
       return {
