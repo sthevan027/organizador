@@ -196,14 +196,14 @@ A tela não fala com a internet nem com o plugin de atualização: só com os do
 | Comando | Entrada | Saída |
 |---|---|---|
 | `procurar_atualizacao` | `{ automatica }` | `EstadoAtualizacao` |
-| `instalar_atualizacao` | , | , (o app fecha, instala e reabre sozinho) |
+| `instalar_atualizacao` | `{ versao }` | , (o app fecha, instala e reabre sozinho) |
 
 `EstadoAtualizacao`: `{ situacao, versao_atual, versao_nova?, novidades? }`, com `situacao` em `em_dia`, `disponivel` ou `erro`. `versao_nova` e `novidades` só existem em `disponivel`.
 
 - `automatica: true` é a procura ao abrir o app: vai à internet no máximo uma vez por dia; antes disso devolve o último resultado guardado (só `em_dia` e `disponivel` são guardados; `erro` não conta como procura do dia). `automatica: false` é o botão: procura na hora.
 - `situacao: "erro"` (sem internet, por exemplo): na procura automática a tela não mostra nada; no botão, "Não consegui verificar agora".
 - `novidades` é texto de fora do app: mostrar como texto puro, nunca como HTML ou link clicável.
-- `instalar_atualizacao` só é chamada depois do clique da pessoa. Antes de fechar, o Windows pede permissão de administrador.
+- `instalar_atualizacao` só é chamada depois do clique da pessoa. `versao` é a `versao_nova` que ela viu: o motor consulta de novo e só instala essa. Antes de fechar, o Windows pede permissão de administrador.
 
 Evento `progresso_atualizacao`: `{ baixado, total }`, em bytes. `total` pode ser `null` (barra indeterminada).
 
@@ -215,4 +215,5 @@ Erros de `instalar_atualizacao`:
 | `atualizacao_em_andamento` | já há uma instalação em curso. `iniciar_analise`, `limpar` e `religar_hibernacao` também respondem isto enquanto ela durar |
 | `atualizacao_indisponivel` | não há versão maior, ou não deu para consultar ou baixar |
 | `atualizacao_recusada` | o arquivo baixado não passou nas conferências. Nada foi executado |
+| `atualizacao_mudou` | a versão disponível já não é a de `versao`. Nada foi baixado; a tela procura de novo e pede outro clique |
 | `admin_negado` | a permissão do Windows foi negada. Nada mudou |

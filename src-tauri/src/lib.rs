@@ -235,10 +235,11 @@ async fn instalar_atualizacao(
     app: AppHandle,
     motor: State<'_, Motor>,
     raizes: State<'_, Raizes>,
+    versao: String,
 ) -> Result<(), ErroContrato> {
     let motor = motor.inner().clone();
     let raizes = raizes.inner().clone();
-    atualizacao::instalar(app, motor, raizes).await
+    atualizacao::instalar(app, motor, raizes, versao).await
 }
 
 pub fn run() {

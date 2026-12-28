@@ -45,7 +45,7 @@ function Procurar([bool]$automatica) {
   $r = Js "__TAURI_INTERNALS__.invoke('procurar_atualizacao', { automatica: $("$automatica".ToLower()) })"
   "$($r.ok.situacao) $($r.ok.versao_nova)".Trim()
 }
-function Comando([string]$nome) { "$((Js "__TAURI_INTERNALS__.invoke('$nome')").erro)" }
+function Comando([string]$nome) { "$((Js "__TAURI_INTERNALS__.invoke('$nome', { versao: '$maior' })").erro)" }
 function AppAbre([string]$quem, [string]$rotulo) {
   $t = NaSessao $quem "`$p = Start-Process `$N.Exe -PassThru; Start-Sleep 20; `"aberto: `$(-not `$p.HasExited)`"; Foto '$rotulo'; Stop-Process -Id `$p.Id -Force; Start-Sleep 3"
   Conferir "$rotulo`: app instalado segue abrindo" 'aberto' ($t -cmatch 'aberto: True') ($t -replace '\s+', ' ')
@@ -139,14 +139,14 @@ httpd.serve_forever()
   $web = LigarServidor; Start-Sleep 3
 
   # Analise em andamento recusa a atualizacao.
-  $r = Js "(async () => { const i = __TAURI_INTERNALS__.invoke; const a = await i('iniciar_analise'); let u = 'aceitou'; try { await i('instalar_atualizacao') } catch (e) { u = e.codigo } try { await i('cancelar', { operacaoId: a.analise_id }) } catch {} return u })()"
+  $r = Js "(async () => { const i = __TAURI_INTERNALS__.invoke; const a = await i('iniciar_analise'); let u = 'aceitou'; try { await i('instalar_atualizacao', { versao: '$maior' }) } catch (e) { u = e.codigo } try { await i('cancelar', { operacaoId: a.analise_id }) } catch {} return u })()"
   Conferir 'analise em andamento: atualizacao recusada' 'atualizacao_bloqueada_por_operacao' ($r.ok -eq 'atualizacao_bloqueada_por_operacao') "$($r.ok)$($r.erro)"
   FecharApp
 
   # Atualizacao baixando recusa analise, religar e outra atualizacao.
   Anunciar $novo $assinatura 'parado'
   AbrirApp
-  Js "(() => { window.__qa = __TAURI_INTERNALS__.invoke('instalar_atualizacao').catch(e => e); return 'pedido' })()" | Out-Null
+  Js "(() => { window.__qa = __TAURI_INTERNALS__.invoke('instalar_atualizacao', { versao: '$maior' }).catch(e => e); return 'pedido' })()" | Out-Null
   Start-Sleep 8
   foreach ($c in 'iniciar_analise', 'religar_hibernacao', 'instalar_atualizacao') {
     $v = Comando $c

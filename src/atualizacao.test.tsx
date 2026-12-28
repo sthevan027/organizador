@@ -97,10 +97,23 @@ describe("instalar atualização", () => {
     expect(atualizacao.lerEstado().fase.t).toBe("nao_procurou");
   });
 
+  it("saiu outra versão depois do clique: nada instala até a pessoa confirmar de novo", async () => {
+    const { atualizacao } = montar("atualizacao_mudou");
+    await atualizacao.procurar(false);
+    expect(atualizacao.lerEstado().fase).toMatchObject({ t: "disponivel", versao: "2.1.0" });
+    await atualizacao.instalar();
+    const fase = atualizacao.lerEstado().fase;
+    expect(fase).toMatchObject({ t: "disponivel", versao: "2.2.0", mudou: true });
+    expect(tela(fase)).toContain("Saiu outra versão antes de instalar");
+    expect(tela(fase)).toContain("A versão 2.2.0 está disponível.");
+    await atualizacao.instalar();
+    expect(atualizacao.lerEstado().fase).toMatchObject({ t: "instalando", versao: "2.2.0" });
+  });
+
   it("o motor de exemplo recusa durante uma análise", async () => {
     const motor = criarMotorExemplo({ passoMs: 5, cenario: "atualizacao" });
     await motor.iniciarAnalise();
-    await expect(motor.instalarAtualizacao()).rejects.toMatchObject({ codigo: "atualizacao_bloqueada_por_operacao" });
+    await expect(motor.instalarAtualizacao("2.1.0")).rejects.toMatchObject({ codigo: "atualizacao_bloqueada_por_operacao" });
   });
 });
 
@@ -159,6 +172,7 @@ describe("contrato da atualização", () => {
       "atualizacao_em_andamento",
       "atualizacao_indisponivel",
       "atualizacao_recusada",
+      "atualizacao_mudou",
     ])
       expect(ehErroContrato({ codigo, item: null })).toBe(true);
   });

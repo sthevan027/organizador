@@ -65,6 +65,14 @@ fn versao_aceita(atual: &str, nova: &str) -> Option<[u16; 4]> {
 }
 
 /// Texto puro e curto: sem caracteres de controle.
+/// Só instala a versão que a pessoa viu na tela.
+fn e_a_vista(vista: &str, achada: &str) -> Result<(), ErroContrato> {
+    if vista == achada {
+        return Ok(());
+    }
+    Err(erro(CodigoErro::AtualizacaoMudou))
+}
+
 fn limpar_novidades(texto: &str) -> Option<String> {
     let limpo: String = texto
         .chars()
@@ -296,8 +304,13 @@ fn abrir_instalador(_: &Path) -> Result<(), ErroContrato> {
 }
 
 /// Baixa, confere e abre o instalador; depois o app fecha.
-pub async fn instalar(app: AppHandle, motor: Motor, raizes: Raizes) -> Result<(), ErroContrato> {
-    let _reserva = baixar_e_abrir(&app, &motor, &raizes).await?;
+pub async fn instalar(
+    app: AppHandle,
+    motor: Motor,
+    raizes: Raizes,
+    vista: String,
+) -> Result<(), ErroContrato> {
+    let _reserva = baixar_e_abrir(&app, &motor, &raizes, &vista).await?;
     app.cleanup_before_exit();
     std::process::exit(0);
 }
@@ -308,6 +321,7 @@ async fn baixar_e_abrir(
     app: &AppHandle,
     motor: &Motor,
     raizes: &Raizes,
+    vista: &str,
 ) -> Result<ReservaAtualizacao, ErroContrato> {
     let reserva = motor.reservar_atualizacao()?;
     let mut update = consultar(app)
@@ -318,6 +332,7 @@ async fn baixar_e_abrir(
     let atual = app.package_info().version.to_string();
     let versao = versao_aceita(&atual, &update.version)
         .ok_or_else(|| erro(CodigoErro::AtualizacaoRecusada))?;
+    e_a_vista(vista, &update.version)?;
     if update.download_url.scheme() != "https" {
         return Err(erro(CodigoErro::AtualizacaoRecusada));
     }
@@ -375,7 +390,14 @@ pub async fn ensaiar(app: AppHandle, motor: Motor, raizes: Raizes, arquivo: Path
     let resposta = procurar(&app, &raizes, false).await;
     let mut reserva = None;
     let resultado = match resposta.situacao {
-        SituacaoAtualizacao::Disponivel => match baixar_e_abrir(&app, &motor, &raizes).await {
+        SituacaoAtualizacao::Disponivel => match baixar_e_abrir(
+            &app,
+            &motor,
+            &raizes,
+            resposta.versao_nova.as_deref().unwrap_or_default(),
+        )
+        .await
+        {
             Ok(r) => {
                 reserva = Some(r);
                 "instalando".to_string()
@@ -405,6 +427,15 @@ fn codigo_do_download(e: &tauri_plugin_updater::Error) -> CodigoErro {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn so_instala_a_versao_que_a_pessoa_viu() {
+        assert!(e_a_vista("2.1.0", "2.1.0").is_ok());
+        for achada in ["2.2.0", "2.0.5", ""] {
+            let e = e_a_vista("2.1.0", achada).unwrap_err();
+            assert_eq!(e.codigo, CodigoErro::AtualizacaoMudou, "{achada}");
+        }
+    }
 
     #[test]
     fn so_aceita_versao_final_e_maior() {

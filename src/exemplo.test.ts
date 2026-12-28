@@ -149,3 +149,63 @@ describe("motor de exemplo", () => {
   });
 });
 
+describe("o exemplo recusa como o motor", () => {
+  const codigoDe = (p: Promise<unknown>) => p.then(() => "aceitou", (e: { codigo: string }) => e.codigo);
+  const previaDe = (id: string) => ({ analise_id: id, codigos: ["temporarios_usuario"] });
+  const fim = () => new Promise((r) => setTimeout(r, 120));
+
+  it("análise em andamento, cancelada ou com falha", async () => {
+    const motor = criarMotorExemplo({ passoMs: 2 });
+    const { analise_id } = await motor.iniciarAnalise();
+    const pedido = { ...previaDe(analise_id), previa_id: "x", confirmacao: { confirmado: true, bytes_exibidos: 0 } };
+    for (const p of [
+      motor.resultadoAnalise(analise_id),
+      motor.previaLimpeza(previaDe(analise_id)),
+      motor.limpar(pedido),
+      motor.verificarItem(analise_id, "temporarios_usuario"),
+    ])
+      expect(await codigoDe(p)).toBe("analise_em_andamento");
+    await motor.cancelar(analise_id);
+    await fim();
+    expect(await codigoDe(motor.resultadoAnalise(analise_id))).toBe("operacao_cancelada");
+    expect(await codigoDe(motor.previaLimpeza(previaDe(analise_id)))).toBe("operacao_cancelada");
+    expect((await motor.cancelar(analise_id)).estado).toBe("cancelada");
+
+    motor.definirCenario("erro_analise");
+    const falha = await motor.iniciarAnalise();
+    await fim();
+    expect(await codigoDe(motor.resultadoAnalise(falha.analise_id))).toBe("interno");
+  });
+
+  it("ordem do limpar, limpeza em andamento e cancelar o que já terminou", async () => {
+    const { motor, analise } = await analisar();
+    const id = analise.analise_id;
+    expect((await motor.cancelar(id)).estado).toBe("concluida");
+    const previa = await motor.previaLimpeza(previaDe(id));
+    const pedido = {
+      ...previaDe(id),
+      previa_id: previa.previa_id,
+      confirmacao: { confirmado: true, bytes_exibidos: previa.bytes_total },
+    };
+    const errado = { ...pedido, previa_id: "outra", confirmacao: { confirmado: true, bytes_exibidos: 1 } };
+    expect(await codigoDe(motor.limpar({ ...errado, codigos: [] }))).toBe("nenhum_item_selecionado");
+    expect(await codigoDe(motor.limpar(errado))).toBe("confirmacao_divergente");
+    expect(await codigoDe(motor.limpar({ ...pedido, previa_id: "outra" }))).toBe("previa_invalida");
+    const { limpeza_id } = await motor.limpar(pedido);
+    expect(await codigoDe(motor.resultadoLimpeza(limpeza_id))).toBe("limpeza_em_andamento");
+    expect(await codigoDe(motor.limpar(pedido))).toBe("analise_ja_usada");
+    await fim();
+    expect((await motor.cancelar(limpeza_id)).estado).toBe("concluida");
+    expect(await codigoDe(motor.cancelar("nao_existe"))).toBe("operacao_nao_encontrada");
+  });
+
+  it("horário inválido e ação de item", async () => {
+    const motor = criarMotorExemplo({ passoMs: 0 });
+    for (const [hora, minuto] of [[24, 0], [0, 60], [-1, 0]] as const)
+      expect(await codigoDe(motor.avisoSemanal({ ligado: true, dia: "sexta", hora, minuto }))).toBe("configuracao_invalida");
+    expect((await motor.lerAvisoSemanal()).config.ligado).toBe(false);
+    expect(await codigoDe(motor.executarAcaoItem({ analise_id: "a", codigo: "programa_grande_01", acao: "abrir_desinstalar" }))).toBe(
+      "nao_implementado",
+    );
+  });
+});

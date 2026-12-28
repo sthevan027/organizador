@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { CodigoErro } from "./contrato";
 import { focoPerdido } from "./foco";
-import { manterFocoNoClique } from "./JanelaPermissao";
+import { devolverFoco, manterFocoNoClique } from "./JanelaPermissao";
+import { AvisoSemanal } from "./telas/Aviso";
 import { Confirmacao } from "./telas/Confirmacao";
 import { ReligarHibernacao, textoErroReligar } from "./telas/Hibernacao";
 import { Historico } from "./telas/Historico";
@@ -100,5 +101,41 @@ describe("foco no histórico e na confirmação", () => {
       <Confirmacao previa={null} erro={null} enviando={false} onVoltar={nada} onConfirmar={nada} onAnalisarDeNovo={nada} />,
     );
     expect(html).not.toContain("autofocus");
+  });
+});
+
+describe("fechar a janela de permissão", () => {
+  const botao = (textContent: string, isConnected = true) => ({ textContent, isConnected, focus: vi.fn() });
+  const doc = (botoes: unknown[]) => ({ querySelectorAll: () => botoes }) as unknown as Document;
+
+  it("devolve o foco a quem abriu", () => {
+    const quem = botao("Apagar o que marquei");
+    devolverFoco(quem, quem.textContent, doc([]));
+    expect(quem.focus).toHaveBeenCalled();
+  });
+
+  it("botão recriado pela mudança de largura: foca o de mesmo texto", () => {
+    const velho = botao("Apagar o que marquei", false);
+    const voltar = botao("Voltar para a lista");
+    const novo = botao("Apagar o que marquei");
+    devolverFoco(velho, velho.textContent, doc([voltar, novo]));
+    expect(novo.focus).toHaveBeenCalled();
+    expect(voltar.focus).not.toHaveBeenCalled();
+    expect(velho.focus).not.toHaveBeenCalled();
+  });
+});
+
+describe("salvar o aviso semanal", () => {
+  it("o botão não é desativado enquanto salva, para o foco ficar nele", () => {
+    const estado = {
+      config: { ligado: true, dia: "sexta", hora: 18, minuto: 0 },
+      agendamento_ativo: true,
+      proxima_execucao: null,
+      ultimo_resultado: null,
+    } as const;
+    const html = renderToStaticMarkup(<AvisoSemanal estado={estado} erro={null} salvando onSalvar={nada} onVoltar={nada} />);
+    const salvar = html.match(/<button type="submit"[^>]*>/)![0];
+    expect(salvar).toContain('aria-disabled="true"');
+    expect(salvar).not.toContain(" disabled");
   });
 });

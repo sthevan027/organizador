@@ -11,6 +11,7 @@ import { ReligarHibernacao, religarAoEntrarNaTela } from "./telas/Hibernacao";
 import { AvisoSemanal } from "./telas/Aviso";
 import { AVISO_POR_CODIGO } from "./textos";
 import { Limpando, ResultadoTela } from "./telas/Limpeza";
+import { formatarBytes } from "./formato";
 
 const nada = () => {};
 
@@ -374,5 +375,31 @@ describe("tarefa 8: hibernação e passos com administrador", () => {
     const comum = renderToStaticMarkup(<Limpando {...props} progresso={prog("temporarios_usuario")} />);
     expect(comum).not.toContain("não para no meio");
     expect(comum).toContain("Cancelar limpeza");
+  });
+});
+
+describe("resultado com item sem confirmação", () => {
+  const religar = { estado: { t: "parado" } as const, onReligar: nada };
+  const tela = (r: Parameters<typeof ResultadoTela>[0]["resultado"]) =>
+    renderToStaticMarkup(<ResultadoTela resultado={r} onAnalisarDeNovo={nada} onHistorico={nada} religar={religar} />);
+
+  it("o título não diz concluída, os totais saem separados e dá para religar", async () => {
+    const { resultado } = await limpar("resultado_incerto", ["temporarios_usuario", "hibernacao"]);
+    const html = tela(resultado);
+    expect(html).toContain("Limpeza terminou sem confirmar tudo");
+    expect(html).not.toContain("Limpeza concluída");
+    expect(html).toContain(`Ficou sem apagar: ${formatarBytes(20_000_000)}.`);
+    expect(html).toContain(`Sem confirmação de que foi apagado: ${formatarBytes(6_400_000_000)}.`);
+    expect(html).toContain("Não deu para confirmar se a hibernação foi desligada.");
+    expect(html).toContain("Religar hibernação");
+    expect(html).not.toContain("ficaram desligadas");
+  });
+
+  it("sem dúvida nenhuma, segue concluída e sem a segunda linha", async () => {
+    const { resultado } = await limpar("normal", ["temporarios_usuario"]);
+    const html = tela(resultado);
+    expect(html).toContain("Limpeza concluída");
+    expect(html).not.toContain("Sem confirmação");
+    expect(html).not.toContain("Religar hibernação");
   });
 });

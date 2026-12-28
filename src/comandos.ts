@@ -74,7 +74,7 @@ export const religarHibernacao = () => chamar<void>("religar_hibernacao");
 export const procurarAtualizacao = (automatica: boolean) =>
   chamar<EstadoAtualizacao>("procurar_atualizacao", { automatica });
 /** Só depois do clique da pessoa: o app fecha, instala e abre de novo. */
-export const instalarAtualizacao = () => chamar<void>("instalar_atualizacao");
+export const instalarAtualizacao = (versao: string) => chamar<void>("instalar_atualizacao", { versao });
 
 export function ouvirProgressoAtualizacao(
   aoReceber: (p: ProgressoAtualizacao) => void,
@@ -121,7 +121,8 @@ export interface Motor {
   ouvirProgressoLimpeza(aoReceber: (p: ProgressoLimpeza) => void): Promise<() => void>;
   ouvirAbertoPeloAviso(aoReceber: () => void): Promise<() => void>;
   procurarAtualizacao(automatica: boolean): Promise<EstadoAtualizacao>;
-  instalarAtualizacao(): Promise<void>;
+  /** `versao`: a que a pessoa viu. Se já for outra, recusa sem baixar. */
+  instalarAtualizacao(versao: string): Promise<void>;
   ouvirProgressoAtualizacao(aoReceber: (p: ProgressoAtualizacao) => void): Promise<() => void>;
 }
 

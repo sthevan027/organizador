@@ -135,7 +135,7 @@ export interface ResultadoProps {
   foraDaLimpeza?: readonly ForaDaLimpeza[];
   onAnalisarDeNovo(): void;
   onHistorico(): void;
-  /** Só passa quando o app sabe religar; o botão aparece se a hibernação foi apagada nesta limpeza. */
+  /** Só passa quando o app sabe religar; o botão aparece se a hibernação foi apagada, ou ficou sem confirmação, nesta limpeza. */
   religar?: { estado: EstadoReligar; onReligar(): void };
 }
 
@@ -143,10 +143,20 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
   const cancelada = r.estado === "cancelada";
   const falhou = r.estado === "falhou";
   const codigosPulados = new Set(r.pulados.map((x) => x.codigo));
-  const titulo = cancelada ? "Limpeza parada" : falhou ? "A limpeza não terminou" : "Limpeza concluída";
-  const diferenca = r.bytes_nao_apagados > 0;
   // Com item sem confirmação, a tela não afirma que ele ficou onde estava.
-  const incerto = r.pulados.some((x) => x.motivo === "resultado_incerto");
+  const semConfirmacao = r.pulados.filter((x) => x.motivo === "resultado_incerto");
+  const incerto = semConfirmacao.length > 0;
+  const bytesIncertos = semConfirmacao.reduce((s, x) => s + x.bytes_nao_apagados, 0);
+  const bytesSemApagar = r.bytes_nao_apagados - bytesIncertos;
+  const titulo = cancelada
+    ? "Limpeza parada"
+    : falhou
+      ? "A limpeza não terminou"
+      : incerto
+        ? "Limpeza terminou sem confirmar tudo"
+        : "Limpeza concluída";
+  const desligouHibernacao = r.apagados.some((a) => a.codigo === "hibernacao");
+  const hibernacaoIncerta = semConfirmacao.some((x) => x.codigo === "hibernacao");
   const semLixeira = r.apagados.filter((a) => a.sem_lixeira);
   const apagadosNormais = r.apagados.filter((a) => !a.sem_lixeira);
 
@@ -176,9 +186,8 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
         </p>
         <p className="suave">
           Anunciado antes de começar: {formatarBytes(r.bytes_anunciados)}.
-          {diferenca
-            ? ` ${incerto ? "Sem confirmação de que foi apagado" : "Ficou sem apagar"}: ${formatarBytes(r.bytes_nao_apagados)}.`
-            : ""}
+          {bytesSemApagar > 0 ? ` Ficou sem apagar: ${formatarBytes(bytesSemApagar)}.` : ""}
+          {bytesIncertos > 0 ? ` Sem confirmação de que foi apagado: ${formatarBytes(bytesIncertos)}.` : ""}
         </p>
       </div>
 
@@ -231,10 +240,14 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
             </>
           ) : null}
 
-          {religar && r.apagados.some((a) => a.codigo === "hibernacao") ? (
+          {religar && (desligouHibernacao || hibernacaoIncerta) ? (
             <>
               <h2>Hibernação</h2>
-              <p>A hibernação e a inicialização rápida ficaram desligadas.</p>
+              <p>
+                {desligouHibernacao
+                  ? "A hibernação e a inicialização rápida ficaram desligadas."
+                  : "Não deu para confirmar se a hibernação foi desligada. Se quiser garantir que ela continue ligada, religue."}
+              </p>
               <ReligarHibernacao estado={religar.estado} onReligar={religar.onReligar} />
             </>
           ) : null}

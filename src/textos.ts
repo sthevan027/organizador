@@ -96,6 +96,7 @@ export const TEXTO_ERRO: Record<CodigoErro, string> = {
   nao_implementado: "Esta parte do motor ainda não existe nesta versão.",
   atualizacao_bloqueada_por_operacao: "Há uma análise, limpeza ou religar da hibernação em andamento. Espere terminar e tente de novo.",
   atualizacao_em_andamento: "Uma atualização está sendo instalada.",
+  atualizacao_mudou: "A versão disponível mudou. Nada foi instalado. Procure de novo.",
   atualizacao_indisponivel: "Não deu para baixar a atualização. Confira a internet e procure de novo.",
   atualizacao_recusada: "O arquivo baixado não passou na conferência. Nada foi instalado.",
   interno: "O motor do app não respondeu.",

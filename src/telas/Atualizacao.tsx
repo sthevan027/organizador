@@ -151,6 +151,11 @@ export function TelaAtualizacao({
           Não consegui verificar agora. Confira a internet e tente de novo.
         </Caixa>
       ) : null}
+      {fase.t === "disponivel" && fase.mudou ? (
+        <Caixa tipo="atencao" papel="alert">
+          Saiu outra versão antes de instalar, e nada foi instalado. Confira o número e clique de novo para atualizar.
+        </Caixa>
+      ) : null}
       {fase.t === "erro_instalar" ? (
         <Caixa tipo="erro" papel="alert" titulo={`A versão ${fase.versao} não foi instalada.`}>
           {textoErro(fase.codigo)}
