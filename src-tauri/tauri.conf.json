@@ -41,6 +41,8 @@
       "nsis": {
         "installMode": "perMachine",
         "installerHooks": "./windows/hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
         "displayLanguageSelector": false,
         "languages": ["PortugueseBR"]
       }
