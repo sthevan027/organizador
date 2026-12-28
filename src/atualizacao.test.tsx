@@ -28,13 +28,13 @@ describe("procurar atualização", () => {
   it("ao abrir, mostra a versão nova", async () => {
     const { atualizacao } = montar("atualizacao");
     await atualizacao.procurar(true);
-    expect(atualizacao.lerEstado()).toMatchObject({ versaoAtual: "2.0.0", fase: { t: "disponivel", versao: "2.1.0" } });
+    expect(atualizacao.lerEstado()).toMatchObject({ versaoAtual: "2.0.1", fase: { t: "disponivel", versao: "2.1.0" } });
   });
 
   it("ao abrir, sem internet não mostra erro; no botão mostra", async () => {
     const { atualizacao } = montar("atualizacao_sem_internet");
     await atualizacao.procurar(true);
-    expect(atualizacao.lerEstado()).toMatchObject({ versaoAtual: "2.0.0", fase: { t: "nao_procurou" } });
+    expect(atualizacao.lerEstado()).toMatchObject({ versaoAtual: "2.0.1", fase: { t: "nao_procurou" } });
     const pedido = atualizacao.procurar(false);
     expect(atualizacao.lerEstado().fase.t).toBe("procurando");
     await pedido;

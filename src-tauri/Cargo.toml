@@ -1,6 +1,6 @@
 [package]
 name = "varrebit"
-version = "2.0.0"
+version = "2.0.1"
 description = "Limpeza profunda do Windows: analisa, mostra o que está parado e só apaga o que você aprovar"
 authors = ["Sthevan Santos"]
 edition = "2021"

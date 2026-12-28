@@ -1,9 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/imagens/icone-escuro.svg">
-  <img src="docs/imagens/icone-claro.svg" width="96" height="96" alt="Ícone do Varrebit: um disquete em pixels">
-</picture>
+<img src="docs/imagens/varrebit.svg" width="96" height="96" alt="Mascote do Varrebit: um disquete roxo em pixels, com carinha e uma vassoura">
 
 # Varrebit
 
@@ -19,10 +16,6 @@
 </picture>
 
 </div>
-
-> [!IMPORTANT]
-> **A versão 2.0 ainda não foi publicada.**
-> A v1.0.0 em Releases é o app antigo, em Python, e não tem nada do que as imagens mostram.
 
 ## O que faz
 
@@ -80,11 +73,12 @@ Detalhes em [Instalar, desinstalar e limites](docs/instalacao.md).
 
 ## Instalar
 
-Quando o instalador for publicado: baixe o `Varrebit_<versão>_x64-setup.exe` **só pela
-[página Releases deste repositório](https://github.com/sthevan027/organizador/releases)**. Antes de abrir, confira o
-SHA-256 (a "impressão digital" do arquivo): no PowerShell, na pasta do download, rode
-`Get-FileHash .\Varrebit_<versão>_x64-setup.exe` e compare o resultado com a linha desse
-arquivo no `SHA256SUMS.txt`, que vem junto na mesma página. Se for diferente, não abra.
+Baixe o `Varrebit_<versão>_x64-setup.exe` da versão mais recente, **só pela
+[página Releases deste repositório](https://github.com/sthevan027/organizador/releases)**. A v1.0.0 que aparece lá é o app antigo,
+em Python. Antes de abrir, confira o SHA-256 (a "impressão digital" do arquivo): no
+PowerShell, na pasta do download, rode `Get-FileHash .\Varrebit_<versão>_x64-setup.exe` e
+compare o resultado com a linha desse arquivo no `SHA256SUMS.txt`, que vem junto na mesma
+página. Se for diferente, não abra.
 
 Ele pede administrador para instalar em `C:\Program Files\Varrebit`. O instalador é assinado
 com um certificado próprio (`Sthevan.Dev`), não emitido por uma autoridade que o Windows já
