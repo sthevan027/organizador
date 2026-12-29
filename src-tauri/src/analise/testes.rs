@@ -1997,18 +1997,100 @@ fn caso12_git_em_subpasta_de_repositorio_maior() {
 }
 
 #[test]
-fn caso12_git_com_indice_dividido() {
+fn caso12_git_com_indice_dividido_nao_sabe() {
+    precisa_de_git!();
+    for (versao, sem_soma) in [("2", "false"), ("2", "true"), ("4", "false"), ("4", "true")] {
+        let temp = tempfile::tempdir().unwrap();
+        let projeto = temp.path().join("projeto");
+        projeto_com_modulos(&projeto);
+        git_init(&projeto);
+        git_no(&projeto, &["config", "index.skipHash", sem_soma]);
+        git_no(&projeto, &["add", "-f", "node_modules/a.js"]);
+        git_no(&projeto, &["update-index", "--index-version", versao]);
+        git_no(&projeto, &["update-index", "--split-index"]);
+        let caso = format!("versão {versao}, skipHash {sem_soma}");
+        assert_eq!(respostas(&projeto, "node_modules"), (false, None), "{caso}");
+        // Mudar a configuração depois de dividir não muda a resposta.
+        git_no(&projeto, &["config", "index.skipHash", "false"]);
+        git_no(&projeto, &["add", ".gitignore"]);
+        assert_ne!(respostas(&projeto, "node_modules").1, Some(false), "{caso}");
+    }
+}
+
+/// Zeros de qualquer posição até o fim: "não sei" ou "versiona".
+#[test]
+fn caso12_git_indice_com_final_zerado() {
+    precisa_de_git!();
+    for (versao, sem_soma) in [("2", "false"), ("2", "true"), ("4", "false"), ("4", "true")] {
+        let temp = tempfile::tempdir().unwrap();
+        let projeto = temp.path().join("projeto");
+        fs::create_dir_all(projeto.join("node_modules")).unwrap();
+        for i in 0..20 {
+            fs::write(projeto.join(format!("a{i:02}.txt")), "a").unwrap();
+        }
+        fs::write(projeto.join("node_modules/guardado.js"), "g").unwrap();
+        // Sem o `read-tree` do `git_init`: o índice fica sem extensões.
+        git_no(&projeto, &["init", "-q"]);
+        git_no(&projeto, &["config", "index.skipHash", sem_soma]);
+        git_no(&projeto, &["add", "-f", "."]);
+        git_no(&projeto, &["update-index", "--index-version", versao]);
+        let indice = projeto.join(".git").join("index");
+        let inteiro = fs::read(&indice).unwrap();
+        for n in 0..inteiro.len() {
+            let mut zerado = inteiro.clone();
+            zerado[n..].fill(0);
+            fs::write(&indice, &zerado).unwrap();
+            // Recusado antes de chamar o Git já é "não sei".
+            if sistema::raiz_do_repositorio(&projeto, "node_modules").is_none() {
+                continue;
+            }
+            assert_ne!(
+                sistema::git_versionados_real(&projeto, "node_modules"),
+                Some(false),
+                "versão {versao}, skipHash {sem_soma}, zerado de {n} em diante"
+            );
+        }
+        fs::write(&indice, &inteiro).unwrap();
+        assert_eq!(respostas(&projeto, "node_modules"), (false, Some(true)));
+    }
+}
+
+/// Sem a soma, um índice bom com nome de 4095 bytes ou mais e com marcas
+/// extras continua aceito.
+#[test]
+fn caso12_git_indice_sem_soma_com_nome_longo_e_marcas_extras() {
     precisa_de_git!();
     let temp = tempfile::tempdir().unwrap();
     let projeto = temp.path().join("projeto");
     projeto_com_modulos(&projeto);
     git_init(&projeto);
+    git_no(&projeto, &["config", "index.skipHash", "true"]);
     git_no(&projeto, &["add", "-f", "node_modules/a.js"]);
-    git_no(&projeto, &["update-index", "--split-index"]);
-    // Pode responder ou dizer "não sei"; "não versionada" seria erro.
-    let (ignorada, versionada) = respostas(&projeto, "node_modules");
-    assert!(!ignorada);
-    assert_ne!(versionada, Some(false));
+    fs::write(projeto.join("nova.txt"), "n").unwrap();
+    git_no(&projeto, &["add", "-N", "nova.txt"]);
+    git_no(
+        &projeto,
+        &["update-index", "--skip-worktree", "node_modules/a.js"],
+    );
+    let soma = git_no(&projeto, &["hash-object", "-w", "node_modules/a.js"]);
+    let longo = format!("node_modules/{}f.js", "aaaaaaaaa/".repeat(450));
+    let entrada = format!("100644,{soma},{longo}");
+    git_no(
+        &projeto,
+        &["update-index", "--add", "--cacheinfo", &entrada],
+    );
+    for versao in ["3", "4"] {
+        git_no(&projeto, &["update-index", "--index-version", versao]);
+        assert!(
+            sistema::raiz_do_repositorio(&projeto, "node_modules").is_some(),
+            "versão {versao}"
+        );
+        assert_eq!(
+            sistema::git_versionados_real(&projeto, "node_modules"),
+            Some(true),
+            "versão {versao}"
+        );
+    }
 }
 
 #[test]
@@ -2234,39 +2316,6 @@ fn caso12_git_com_juncao_entre_o_projeto_e_a_raiz_nao_sabe() {
         (false, None)
     );
     fs::remove_dir(raiz.join("apps")).unwrap();
-}
-
-#[cfg(windows)]
-#[test]
-fn caso12_git_com_indice_dividido_em_atalho_nao_sabe() {
-    precisa_de_git!();
-    let temp = tempfile::tempdir().unwrap();
-    let projeto = temp.path().join("projeto");
-    projeto_com_modulos(&projeto);
-    git_init(&projeto);
-    git_no(&projeto, &["add", "-f", "node_modules/a.js"]);
-    git_no(&projeto, &["update-index", "--split-index"]);
-    let dividido = fs::read_dir(projeto.join(".git"))
-        .unwrap()
-        .map(|i| i.unwrap().path())
-        .find(|p| {
-            p.file_name()
-                .unwrap()
-                .to_string_lossy()
-                .starts_with("sharedindex.")
-        })
-        .expect("índice dividido");
-    assert!(sistema::raiz_do_repositorio(&projeto, "node_modules").is_some());
-    let fora = temp.path().join("sharedindex");
-    fs::rename(&dividido, &fora).unwrap();
-    // Criar atalho de arquivo exige permissão, que a CI tem.
-    match std::os::windows::fs::symlink_file(&fora, &dividido) {
-        Ok(()) => {
-            assert!(sistema::raiz_do_repositorio(&projeto, "node_modules").is_none());
-            assert_eq!(respostas(&projeto, "node_modules"), (false, None));
-        }
-        Err(e) => assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "{e}"),
-    }
 }
 
 #[cfg(windows)]

@@ -193,9 +193,8 @@ fn descartar(mut de: impl std::io::Read + Send + 'static) -> mpsc::Receiver<std:
 
 /// Raiz do repositório de `projeto`, se der para perguntar sobre `alvo`: o
 /// primeiro `.git` subindo as pastas tem que ser uma pasta comum, com o índice
-/// num arquivo comum. Não podem ser atalho: `sharedindex.*`, os `.gitignore` do
-/// caminho e as pastas do projeto até a raiz. Nada aqui segue atalho. `None` é
-/// "não sei".
+/// num arquivo comum. Não podem ser atalho: os `.gitignore` do caminho e as
+/// pastas do projeto até a raiz. Nada aqui segue atalho. `None` é "não sei".
 pub(super) fn raiz_do_repositorio(projeto: &Path, alvo: &str) -> Option<PathBuf> {
     // `Some(None)`: não existe. `None`: não deu para saber.
     let olhar = |caminho: PathBuf| match std::fs::symlink_metadata(caminho_longo(&caminho)) {
@@ -217,13 +216,6 @@ pub(super) fn raiz_do_repositorio(projeto: &Path, alvo: &str) -> Option<PathBuf>
     if !indice_inteiro(&std::fs::read(caminho_longo(&raiz.join(".git").join("index"))).ok()?) {
         return None;
     }
-    for item in std::fs::read_dir(caminho_longo(&raiz.join(".git"))).ok()? {
-        let item = item.ok()?;
-        let nome = item.file_name().to_string_lossy().to_lowercase();
-        if nome.starts_with("sharedindex.") && eh_atalho(&item.metadata().ok()?) {
-            return None;
-        }
-    }
     for pasta in projeto.ancestors().take_while(|p| *p != raiz) {
         if eh_atalho(&olhar(pasta.to_path_buf())??) {
             return None;
@@ -242,21 +234,21 @@ pub(super) fn raiz_do_repositorio(projeto: &Path, alvo: &str) -> Option<PathBuf>
 }
 
 /// O índice termina com a soma SHA-1 do que vem antes; sem bater, é "não sei".
-/// Zeros no lugar da soma é o que o Git grava com `index.skipHash`; como um
-/// índice cortado também pode terminar em zeros, aí as entradas têm de caber.
+/// Zeros no lugar da soma é o que o Git grava com `index.skipHash`. Nos dois
+/// casos as entradas têm de caber.
 fn indice_inteiro(indice: &[u8]) -> bool {
     let Some(corte) = indice.len().checked_sub(20) else {
         return false;
     };
     let (conteudo, soma) = indice.split_at(corte);
-    if soma == [0; 20] {
-        return entradas_cabem(conteudo).is_some();
-    }
-    sha1(conteudo).is_some_and(|s| s == soma)
+    (soma == [0; 20] || sha1(conteudo).is_some_and(|s| s == soma))
+        && entradas_cabem(conteudo).is_some()
 }
 
 /// As entradas que o cabeçalho anuncia, e as extensões depois delas, ocupam o
-/// índice exatamente até o fim.
+/// índice exatamente até o fim. Cada nome tem o tamanho que as marcas dizem.
+/// Índice dividido (extensão `link`) não é aceito: parte das entradas fica em
+/// outro arquivo.
 fn entradas_cabem(indice: &[u8]) -> Option<()> {
     let numero = |p: usize| Some(u32::from_be_bytes(indice.get(p..p + 4)?.try_into().ok()?));
     let versao = numero(4)?;
@@ -264,6 +256,8 @@ fn entradas_cabem(indice: &[u8]) -> Option<()> {
         return None;
     }
     let mut p = 12;
+    // Versão 4: tamanho do nome anterior.
+    let mut anterior = 0usize;
     for _ in 0..numero(8)? {
         // 62 bytes fixos; mais 2 quando a entrada tem marcas extras.
         let fixo = if indice.get(p + 60)? & 0x40 == 0 {
@@ -271,15 +265,27 @@ fn entradas_cabem(indice: &[u8]) -> Option<()> {
         } else {
             64
         };
+        let marcas = u16::from_be_bytes(indice.get(p + 60..p + 62)?.try_into().ok()?);
         let mut nome = p + fixo;
+        let mut aproveitado = 0;
         if versao == 4 {
-            // Antes do nome, quantos bytes aproveitar do anterior.
-            while indice.get(nome)? & 0x80 != 0 {
+            // Antes do nome, quantos bytes cortar do fim do anterior.
+            let mut b = *indice.get(nome)?;
+            let mut corte = usize::from(b & 0x7F);
+            while b & 0x80 != 0 {
                 nome += 1;
+                b = *indice.get(nome)?;
+                corte = corte.checked_add(1)?.checked_mul(128)? + usize::from(b & 0x7F);
             }
             nome += 1;
+            aproveitado = anterior.checked_sub(corte)?;
         }
         let fim = nome + indice.get(nome..)?.iter().position(|&b| b == 0)?;
+        anterior = aproveitado + (fim - nome);
+        // 12 bits para o tamanho; 0xFFF quer dizer 4095 ou mais.
+        if anterior == 0 || anterior.min(0xFFF) != usize::from(marcas & 0xFFF) {
+            return None;
+        }
         p = if versao == 4 {
             fim + 1
         } else {
@@ -288,6 +294,10 @@ fn entradas_cabem(indice: &[u8]) -> Option<()> {
         };
     }
     while p < indice.len() {
+        let assinatura = indice.get(p..p + 4)?;
+        if assinatura == [0; 4] || assinatura == b"link" {
+            return None;
+        }
         p = p
             .checked_add(8)?
             .checked_add(usize::try_from(numero(p + 4)?).ok()?)?;
