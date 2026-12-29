@@ -3,6 +3,8 @@ name: Instalador - casos
 # Casos do app instalado em maquinas descartaveis, sempre no commit da execucao. Sem segredos.
 on:
   workflow_dispatch:
+  push:
+    branches: [claude/qa-p4a-ci]
 
 permissions:
   contents: read
