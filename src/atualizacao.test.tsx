@@ -104,7 +104,7 @@ describe("instalar atualização", () => {
     await atualizacao.instalar();
     const fase = atualizacao.lerEstado().fase;
     expect(fase).toMatchObject({ t: "disponivel", versao: "2.2.0", mudou: true });
-    expect(tela(fase)).toContain("Saiu outra versão antes de instalar");
+    expect(tela(fase)).toContain("A versão disponível mudou antes da instalação, então nada foi instalado.");
     expect(tela(fase)).toContain("A versão 2.2.0 está disponível.");
     await atualizacao.instalar();
     expect(atualizacao.lerEstado().fase).toMatchObject({ t: "instalando", versao: "2.2.0" });

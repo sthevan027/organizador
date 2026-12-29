@@ -389,10 +389,32 @@ describe("resultado com item sem confirmação", () => {
     expect(html).toContain("Limpeza terminou sem confirmar tudo");
     expect(html).not.toContain("Limpeza concluída");
     expect(html).toContain(`Ficou sem apagar: ${formatarBytes(20_000_000)}.`);
-    expect(html).toContain(`Sem confirmação de que foi apagado: ${formatarBytes(6_400_000_000)}.`);
+    expect(html).toContain(`<strong>Sem confirmação: ${formatarBytes(6_400_000_000)}</strong>`);
+    expect(html).toContain("Não sabemos se foi apagado.");
+    expect(html.indexOf("Liberado de verdade")).toBeLessThan(html.indexOf("Sem confirmação:"));
+    expect(html.indexOf("Sem confirmação:")).toBeLessThan(html.indexOf("Enviado para a Lixeira"));
+    expect(html).toContain("Sem confirmação (1)");
+    expect(html.indexOf("Sem confirmação (1)")).toBeLessThan(html.indexOf("Pulados (") >>> 0);
+    expect(html).not.toContain('class="boneco');
+    expect(html).not.toContain('class="fita');
     expect(html).toContain("Não deu para confirmar se a hibernação foi desligada.");
     expect(html).toContain("Religar hibernação");
     expect(html).not.toContain("ficaram desligadas");
+  });
+
+  it("limpeza parada com item sem confirmação e 0 bytes: lista o item, sem bloco de total nem Pulados", async () => {
+    const { resultado } = await limpar("resultado_incerto", ["temporarios_usuario", "hibernacao"]);
+    const pulados = resultado.pulados
+      .filter((x) => x.motivo === "resultado_incerto")
+      .map((x) => ({ ...x, bytes_nao_apagados: 0 }));
+    const html = tela({ ...resultado, estado: "cancelada", pulados, bytes_nao_apagados: 0 });
+    expect(html).toContain("Limpeza parada");
+    expect(html).toContain("Sem confirmação (1)");
+    expect(html).toContain(pulados[0]!.nome);
+    expect(html).not.toContain("Sem confirmação:");
+    expect(html).not.toContain("Pulados");
+    expect(html).not.toContain('class="boneco');
+    expect(html).not.toContain('class="fita');
   });
 
   it("sem dúvida nenhuma, segue concluída e sem a segunda linha", async () => {
@@ -400,6 +422,8 @@ describe("resultado com item sem confirmação", () => {
     const html = tela(resultado);
     expect(html).toContain("Limpeza concluída");
     expect(html).not.toContain("Sem confirmação");
+    expect(html).toContain('class="boneco');
+    expect(html).toContain('class="fita');
     expect(html).not.toContain("Religar hibernação");
   });
 });

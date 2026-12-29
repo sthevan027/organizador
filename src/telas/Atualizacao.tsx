@@ -153,7 +153,7 @@ export function TelaAtualizacao({
       ) : null}
       {fase.t === "disponivel" && fase.mudou ? (
         <Caixa tipo="atencao" papel="alert">
-          Saiu outra versão antes de instalar, e nada foi instalado. Confira o número e clique de novo para atualizar.
+          A versão disponível mudou antes da instalação, então nada foi instalado. Confira o número acima e clique em Atualizar agora.
         </Caixa>
       ) : null}
       {fase.t === "erro_instalar" ? (
@@ -172,7 +172,7 @@ export function TelaAtualizacao({
       {fase.t === "instalando" ? <Barra feitos={0} total={null} rotulo="Instalação da atualização" /> : null}
       {fase.t === "disponivel" || fase.t === "erro_instalar" ? <Novidades texto={fase.novidades} /> : null}
       {instalando || fase.t === "disponivel" || fase.t === "erro_instalar" ? (
-        <Caixa tipo="atencao">{AVISO_INSTALAR}</Caixa>
+        <Caixa tipo={fase.t === "disponivel" && fase.mudou ? "info" : "atencao"}>{AVISO_INSTALAR}</Caixa>
       ) : null}
       {bloqueio ? <p id="motivo-bloqueio">{TEXTO_BLOQUEIO_VERSAO[bloqueio]}</p> : null}
       {instalando ? null : (

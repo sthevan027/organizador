@@ -64,7 +64,6 @@ fn versao_aceita(atual: &str, nova: &str) -> Option<[u16; 4]> {
     ])
 }
 
-/// Texto puro e curto: sem caracteres de controle.
 /// Só instala a versão que a pessoa viu na tela.
 fn e_a_vista(vista: &str, achada: &str) -> Result<(), ErroContrato> {
     if vista == achada {
@@ -73,6 +72,7 @@ fn e_a_vista(vista: &str, achada: &str) -> Result<(), ErroContrato> {
     Err(erro(CodigoErro::AtualizacaoMudou))
 }
 
+/// Texto puro e curto: sem caracteres de controle.
 fn limpar_novidades(texto: &str) -> Option<String> {
     let limpo: String = texto
         .chars()

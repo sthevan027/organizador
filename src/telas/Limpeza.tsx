@@ -148,6 +148,7 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
   const incerto = semConfirmacao.length > 0;
   const bytesIncertos = semConfirmacao.reduce((s, x) => s + x.bytes_nao_apagados, 0);
   const bytesSemApagar = r.bytes_nao_apagados - bytesIncertos;
+  const outrosPulados = r.pulados.filter((x) => x.motivo !== "resultado_incerto");
   const titulo = cancelada
     ? "Limpeza parada"
     : falhou
@@ -179,6 +180,13 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
         <p className="placar">
           <strong>Liberado de verdade: {formatarBytes(r.bytes_liberados)}</strong>
         </p>
+        {bytesIncertos > 0 ? (
+          <p>
+            <strong>Sem confirmação: {formatarBytes(bytesIncertos)}</strong>
+            <br />
+            <span className="suave">Não sabemos se foi apagado.</span>
+          </p>
+        ) : null}
         <p>
           <strong>Enviado para a Lixeira: {formatarBytes(r.bytes_enviados_lixeira)}</strong>
           <br />
@@ -187,11 +195,10 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
         <p className="suave">
           Anunciado antes de começar: {formatarBytes(r.bytes_anunciados)}.
           {bytesSemApagar > 0 ? ` Ficou sem apagar: ${formatarBytes(bytesSemApagar)}.` : ""}
-          {bytesIncertos > 0 ? ` Sem confirmação de que foi apagado: ${formatarBytes(bytesIncertos)}.` : ""}
         </p>
       </div>
 
-      {!cancelada && !falhou ? <Mascote t={4} /> : null}
+      {!cancelada && !falhou && !incerto ? <Mascote t={4} /> : null}
       <p className="acoes">
         <button type="button" className="botao primario" onClick={onAnalisarDeNovo} autoFocus>
           Analisar de novo
@@ -201,7 +208,8 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
         </button>
       </p>
 
-      <Fita liberado={r.bytes_liberados} lixeira={r.bytes_enviados_lixeira} />
+      {/* Com item sem confirmação a fita pareceria uma barra concluída. */}
+      {incerto ? null : <Fita liberado={r.bytes_liberados} lixeira={r.bytes_enviados_lixeira} />}
 
       <div className="colunas">
         <section>
@@ -253,17 +261,29 @@ export function ResultadoTela({ resultado: r, foraDaLimpeza = [], onAnalisarDeNo
           ) : null}
         </section>
         <section>
-          {r.pulados.length > 0 ? (
+          {incerto ? (
             <>
-              <h2>Pulados ({r.pulados.length})</h2>
+              <h2>Sem confirmação ({semConfirmacao.length})</h2>
               <ul className="lista-previa">
-                {r.pulados.map((x, n) => (
+                {semConfirmacao.map((x, n) => (
                   <li key={`${x.codigo}-${n}`}>
                     <span className="nome">{x.nome}</span>
                     <span className="suave">{TEXTO_PULO[x.motivo]}</span>
-                    {x.motivo === "resultado_incerto" ? null : (
-                      <span className="tamanho">ficou {formatarBytes(x.bytes_nao_apagados)}</span>
-                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+
+          {outrosPulados.length > 0 ? (
+            <>
+              <h2>Pulados ({outrosPulados.length})</h2>
+              <ul className="lista-previa">
+                {outrosPulados.map((x, n) => (
+                  <li key={`${x.codigo}-${n}`}>
+                    <span className="nome">{x.nome}</span>
+                    <span className="suave">{TEXTO_PULO[x.motivo]}</span>
+                    <span className="tamanho">ficou {formatarBytes(x.bytes_nao_apagados)}</span>
                   </li>
                 ))}
               </ul>
