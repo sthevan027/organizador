@@ -189,6 +189,16 @@ switch ($Passo) {
       if (-not (Test-Path $destino)) { Erro "o destino da juncao sumiu: $destino" }
       if ($caso -eq 'cheio' -and -not (Test-Path (Join-Path $destino 'guardar.txt'))) { Erro "sumiu o arquivo do destino: $destino" }
     }
+
+    # Juncao no meio do caminho: a pasta vazia do destino, o destino e o atalho ficam.
+    $destino = 'C:\varrebit-destino-meio'
+    $juncao = 'C:\varrebit-juncao-meio'
+    New-Item -ItemType Directory -Force (Join-Path $destino 'vazia') | Out-Null
+    New-Item -ItemType Junction -Path $juncao -Target $destino | Out-Null
+    Recusar (Join-Path $juncao 'vazia')
+    if (-not (Test-Path (Join-Path $destino 'vazia'))) { Erro 'a pasta do destino sumiu' }
+    $item = Get-Item $juncao -Force -ErrorAction SilentlyContinue
+    if (-not $item -or -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Erro "a juncao devia ter ficado: $juncao" }
     if (@(ChavesDeProgramas).Count -gt 0) { Erro 'ficou entrada em Programas instalados' }
   }
   'semear' {

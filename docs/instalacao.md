@@ -38,7 +38,8 @@ O instalador só aceita pastas dentro de `Program Files`. Fora dela, ele não in
 nada e sai com o código 2; com `/S`, sem nenhuma mensagem na tela. A pasta de destino
 é removida se ficar vazia. Limites: uma pasta vazia que já existia também pode sumir,
 e as pastas-mãe criadas pelo `/D=` ficam. Pasta com arquivos, junção e o destino dela
-ficam como estão.
+ficam como estão. Se alguma pasta do caminho for um atalho ou junção, ou não der para
+conferir, nada é removido, mesmo que a pasta de destino esteja vazia.
 
 Instalação silenciosa (para quem administra): `Varrebit_<versão>_x64-setup.exe /S`.
 

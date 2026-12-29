@@ -9,12 +9,23 @@
     MessageBox MB_ICONSTOP "O Varrebit s${U+00F3} pode ser instalado dentro de Program Files." /SD IDOK
     SetErrorLevel 2
     ; O modelo do Tauri já criou a pasta: sai só se estiver vazia (sem /r e sem
-    ; /REBOOTOK) e não for junção (FILE_ATTRIBUTE_REPARSE_POINT, 0x400).
+    ; /REBOOTOK) e nenhuma pasta do caminho for atalho (0x400). Atributo ilegível
+    ; vem como -1, que também tem o bit. Cada volta encurta o caminho.
     SetOutPath $TEMP
-    System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i .r1'
-    IntOp $1 $1 & 0x400
-    ${If} $1 = 0
-      RMDir "$INSTDIR"
+    StrCpy $2 "$0"
+    ${Do}
+      System::Call 'kernel32::GetFileAttributesW(w r2) i .r1'
+      IntOp $1 $1 & 0x400
+      ${If} $1 <> 0
+        ${ExitDo}
+      ${EndIf}
+      ${GetParent} "$2" $2
+      StrLen $1 $2
+    ${LoopUntil} $1 <= 2
+    ; Só apaga se a subida chegou à unidade ("C:").
+    StrCpy $1 $2 "" 1
+    ${If} $1 == ":"
+      RMDir "$0"
     ${EndIf}
     Abort
   ${EndIf}
