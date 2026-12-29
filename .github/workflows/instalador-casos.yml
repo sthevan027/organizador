@@ -4,7 +4,7 @@ name: Instalador - casos
 on:
   workflow_dispatch:
   push:
-    branches: [claude/qa-p4a-ci]
+    branches: [claude/qa-p4a2-ci]
 
 permissions:
   contents: read
