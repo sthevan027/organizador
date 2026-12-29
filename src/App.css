@@ -317,8 +317,9 @@ label:has(>[role=switch]) {display:inline-flex;align-items:center;gap:var(--e2);
 .app p.acoes {margin-top:var(--e5)}
 /* Sem a fita (resultado sem confirmação), as colunas não colam nos botões. */
 .app p.acoes+.colunas {margin-top:var(--e4)}
-.app .fita+.colunas h2 {margin-top:var(--e4)}
-.app .fita+.colunas section>h2:first-child {margin-top:0}
+.app :is(.fita,p.acoes)+.colunas {row-gap:var(--e4)}
+.app :is(.fita,p.acoes)+.colunas h2 {margin-top:var(--e4)}
+.app :is(.fita,p.acoes)+.colunas section>h2:first-child {margin-top:0}
 .app .conteudo>.miolo>.fita,.app section>.fita {margin:var(--e4) 0}
 .app .miolo>form+h2,.app .miolo>.lista-simples,.app .miolo>p:has(>.botao) {margin-top:var(--e5)}
 .aviso-item {font-weight:600}
