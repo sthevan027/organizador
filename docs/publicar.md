@@ -26,7 +26,8 @@
 6. Publicar à mão, como release normal (não "pre-release"), para o `latest.json` ser encontrado.
 
 ## Se der errado
-- Antes de publicar: apagar o rascunho, a tag e o artefato `assinado` da execução (seção **Artifacts**, ícone da lixeira).
+- Antes de publicar: apagar o rascunho e o artefato `assinado` da execução (seção **Artifacts**, ícone da lixeira).
+- A tag `vX.Y.Z` fica: as tags `v*` não podem ser movidas nem apagadas. O conserto é subir o número e publicar uma versão **maior**.
 - Depois de publicar: voltar o rascunho tira a versão do `latest`, mas quem já atualizou fica nela. O conserto é publicar uma versão **maior**; nunca repetir um número.
 
 ## Raiz do certificado do Windows

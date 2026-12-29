@@ -253,8 +253,8 @@ impl Sistema for SistemaVazio {
     fn caminhos_de_processos(&self) -> Option<Vec<PathBuf>> {
         Some(Vec::new())
     }
-    fn programas(&self) -> Vec<Programa> {
-        Vec::new()
+    fn programas(&self) -> (Vec<Programa>, bool) {
+        (Vec::new(), true)
     }
     fn git_ignora(&self, _: &Path, _: &str) -> bool {
         false
@@ -467,8 +467,8 @@ fn os_arquivos_gravados_usam_provisorio_unico_e_renomeiam() {
 #[test]
 fn duas_gravacoes_ao_mesmo_tempo_nao_corrompem_nem_deixam_provisorio() {
     let pasta = tempfile::tempdir().unwrap();
+    // Um `Armazem` só para as duas linhas, como no app (um por processo).
     let a = Armazem::novo(pasta.path().to_path_buf());
-    let b = Armazem::novo(pasta.path().to_path_buf());
     std::thread::scope(|s| {
         s.spawn(|| {
             for h in 0..40u8 {
@@ -477,7 +477,7 @@ fn duas_gravacoes_ao_mesmo_tempo_nao_corrompem_nem_deixam_provisorio() {
         });
         s.spawn(|| {
             for m in 0..40u8 {
-                let _ = b.mudar(|g| g.config.minuto = m % 60);
+                let _ = a.mudar(|g| g.config.minuto = m % 60);
             }
         });
     });
@@ -491,6 +491,33 @@ fn duas_gravacoes_ao_mesmo_tempo_nao_corrompem_nem_deixam_provisorio() {
         .filter(|n| n.ends_with(".tmp"))
         .collect();
     assert!(sobras.is_empty(), "sobrou provisório: {sobras:?}");
+}
+
+#[test]
+fn duas_mudancas_ao_mesmo_tempo_ficam_as_duas() {
+    let pasta = tempfile::tempdir().unwrap();
+    let a = Armazem::novo(pasta.path().to_path_buf());
+    let (li, leu) = std::sync::mpsc::channel();
+    let (fim, terminou) = std::sync::mpsc::channel();
+    std::thread::scope(|s| {
+        let a = &a;
+        s.spawn(move || {
+            a.mudar(|g| {
+                li.send(()).unwrap();
+                // Dá tempo para a outra linha tentar mudar no meio.
+                let _ = terminou.recv_timeout(Dur::from_millis(300));
+                g.config.hora = 7;
+            })
+            .unwrap();
+        });
+        s.spawn(move || {
+            leu.recv().unwrap();
+            a.mudar(|g| g.config.minuto = 45).unwrap();
+            let _ = fim.send(());
+        });
+    });
+    let g = a.ler();
+    assert_eq!((g.config.hora, g.config.minuto), (7, 45));
 }
 
 // ---------------------------------------------------------------------------
@@ -581,4 +608,98 @@ fn servico_com_falha_devolve_agendamento_falhou_e_guarda_a_config_antiga() {
     let e = s.aplicar(config(true)).unwrap_err();
     assert_eq!(e.codigo, CodigoErro::AgendamentoFalhou);
     assert!(!s.estado().config.ligado, "a config antiga ficou");
+}
+
+#[cfg(windows)]
+#[test]
+fn sem_conseguir_ler_nao_grava_o_padrao_por_cima() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let pasta = tempfile::tempdir().unwrap();
+    let arquivo = pasta.path().join("aviso.json");
+    let a = Armazem::novo(pasta.path().to_path_buf());
+    a.mudar(|g| g.config.hora = 7).unwrap();
+    let antes = std::fs::read(&arquivo).unwrap();
+    // Só `FILE_SHARE_DELETE`: a leitura falha, mas trocar o arquivo ainda daria.
+    let preso = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(4)
+        .open(&arquivo)
+        .unwrap();
+    assert!(std::fs::read(&arquivo).is_err());
+    assert_eq!(a.mudar(|g| g.config.minuto = 45), Err(Falhou));
+    drop(preso);
+    assert_eq!(std::fs::read(&arquivo).unwrap(), antes);
+}
+
+/// Grava uma configuração e prende o arquivo: a leitura falha, a troca não.
+#[cfg(windows)]
+fn prender_config(s: &Servico, pasta: &std::path::Path) -> (Vec<u8>, std::fs::File) {
+    use std::os::windows::fs::OpenOptionsExt;
+    s.aplicar(config(true)).unwrap();
+    let arquivo = pasta.join("aviso.json");
+    let antes = std::fs::read(&arquivo).unwrap();
+    let preso = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(4)
+        .open(&arquivo)
+        .unwrap();
+    (antes, preso)
+}
+
+#[cfg(windows)]
+#[test]
+fn arquivo_preso_que_solta_logo_e_lido_na_nova_tentativa() {
+    let (pasta, _ag, s) = servico();
+    let (_antes, preso) = prender_config(&s, pasta.path());
+    let soltar = std::thread::spawn(move || {
+        std::thread::sleep(Dur::from_millis(5));
+        drop(preso);
+    });
+    let a = Armazem::novo(pasta.path().to_path_buf());
+    assert_eq!(a.mudar(|g| g.config.hora = 7), Ok(()));
+    soltar.join().unwrap();
+    assert_eq!(a.ler().config.hora, 7);
+    assert!(a.ler().config.ligado);
+}
+
+#[cfg(windows)]
+#[test]
+fn sem_conseguir_ler_o_servico_nao_mexe_na_tarefa() {
+    let (pasta, ag, s) = servico();
+    let (antes, preso) = prender_config(&s, pasta.path());
+    for ligado in [false, true] {
+        let mut nova = config(ligado);
+        nova.hora = 7;
+        assert_eq!(s.aplicar(nova).unwrap_err().codigo, CodigoErro::Interno);
+        assert_eq!(*ag.tarefa.lock().unwrap(), Some(config(true)));
+    }
+    drop(preso);
+    assert_eq!(
+        std::fs::read(pasta.path().join("aviso.json")).unwrap(),
+        antes
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn sem_conseguir_ler_a_remocao_devolve_1_e_nao_grava() {
+    let (pasta, ag, s) = servico();
+    let (antes, preso) = prender_config(&s, pasta.path());
+    let armazem = Armazem::novo(pasta.path().to_path_buf());
+    assert_eq!(remover_aviso(&armazem, ag.as_ref()), 1);
+    assert!(!ag.existe(), "a tarefa sai mesmo assim");
+    drop(preso);
+    assert_eq!(
+        std::fs::read(pasta.path().join("aviso.json")).unwrap(),
+        antes
+    );
+}
+
+#[test]
+fn conteudo_invalido_nao_impede_salvar() {
+    let (pasta, _ag, s) = servico();
+    std::fs::write(pasta.path().join("aviso.json"), "{ pela metade").unwrap();
+    assert!(!s.estado().config.ligado);
+    s.aplicar(config(true)).unwrap();
+    assert_eq!(s.estado().config, config(true));
 }

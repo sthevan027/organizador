@@ -47,6 +47,8 @@ struct Falso {
     /// Com `true`, listar processos falha (`None`).
     processos_falham: AtomicBool,
     programas: Vec<Programa>,
+    /// Com `true`, a lista de instalados vem incompleta.
+    programas_incompletos: AtomicBool,
     git: Git,
     /// PATH que o sistema de mentira informa; `None` = não deu para ler.
     path: Option<Vec<PathBuf>>,
@@ -65,6 +67,7 @@ impl Falso {
             caminhos: Mutex::new(Vec::new()),
             processos_falham: AtomicBool::new(false),
             programas: Vec::new(),
+            programas_incompletos: AtomicBool::new(false),
             git: Git::Nunca,
             path: Some(Vec::new()),
             panica: AtomicBool::new(false),
@@ -79,6 +82,7 @@ impl Falso {
             caminhos: Mutex::new(Vec::new()),
             processos_falham: AtomicBool::new(false),
             programas,
+            programas_incompletos: AtomicBool::new(false),
             git: Git::Nunca,
             path: Some(Vec::new()),
             panica: AtomicBool::new(false),
@@ -93,6 +97,7 @@ impl Falso {
             caminhos: Mutex::new(Vec::new()),
             processos_falham: AtomicBool::new(false),
             programas: Vec::new(),
+            programas_incompletos: AtomicBool::new(false),
             git,
             path: Some(Vec::new()),
             panica: AtomicBool::new(false),
@@ -107,6 +112,7 @@ impl Falso {
             caminhos: Mutex::new(Vec::new()),
             processos_falham: AtomicBool::new(false),
             programas,
+            programas_incompletos: AtomicBool::new(false),
             git: Git::Nunca,
             path,
             panica: AtomicBool::new(false),
@@ -155,8 +161,9 @@ impl Sistema for Falso {
         Some(self.caminhos.lock().unwrap().clone())
     }
 
-    fn programas(&self) -> Vec<Programa> {
-        self.programas.clone()
+    fn programas(&self) -> (Vec<Programa>, bool) {
+        let completa = !self.programas_incompletos.load(Ordering::Relaxed);
+        (self.programas.clone(), completa)
     }
 
     fn git_ignora(&self, projeto: &Path, alvo: &str) -> bool {
@@ -1265,6 +1272,8 @@ fn a_analise_serve_pasta_inexistente_e_pasta_vazia_sem_item() {
 // Revisão da Tarefa 3: possíveis restos de programas, ilegíveis, Lixeira, pânico
 // ---------------------------------------------------------------------------
 
+const AVISO_DE_RESTOS: &str = "Não deu para conferir todas as pastas de programas do Windows. Por segurança, não procuramos restos de programas desta vez.";
+
 fn nomes_dos_restos(s: &Saida) -> Vec<String> {
     achar(&s.itens, "restos_programas")
         .map(|i| i.sub_itens.iter().map(|x| x.nome.clone()).collect())
@@ -1322,10 +1331,144 @@ fn sem_conseguir_ler_o_path_nao_lista_nenhum_resto() {
     arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
     let sistema = Falso::com_path(Vec::new(), None);
     let s = rodar(&arv, sistema.as_ref(), futuro());
-    assert!(achar(&s.itens, "restos_programas").is_none());
+    // Só o aviso: sem pastas, sem tamanho e sem ação.
+    so_o_aviso_de_restos(&s);
+    assert!(!achar(&s.itens, "restos_programas").unwrap().vem_marcado);
     // Com o PATH legível, a mesma pasta aparece.
     let s = rodar(&arv, Falso::novo().as_ref(), futuro());
     assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+}
+
+// --- Lista de programas instalados ---
+
+/// Um programa em `Local\Programs`, com dados de mesmo nome em `Roaming`, e uma
+/// pasta que sobrou de outro.
+#[cfg(windows)]
+fn arvore_com_programa_do_usuario() -> Arvore {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Local/Programs/ProgTeste/leia.txt", 10);
+    arv.arquivo("usuario/AppData/Roaming/ProgTeste/dados.bin", 2 * MIB);
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    arv
+}
+
+fn so_o_aviso_de_restos(s: &Saida) {
+    let item = achar(&s.itens, "restos_programas").expect("aviso");
+    assert_eq!(item.grupo, Grupo::SoParaSaber);
+    assert_eq!(item.explicacao, AVISO_DE_RESTOS);
+    assert!(item.sub_itens.is_empty() && item.acao.is_none() && item.destino.is_none());
+    assert_eq!((item.tamanho_bytes, item.quantidade_arquivos), (0, 0));
+}
+
+/// Leva `Local` para `destino` e deixa um atalho no lugar.
+#[cfg(windows)]
+fn mover_local(arv: &Arvore, destino: &str) {
+    let local = arv.caminho("usuario/AppData/Local");
+    let destino = arv.caminho(destino);
+    fs::create_dir_all(destino.parent().unwrap()).unwrap();
+    fs::rename(&local, &destino).unwrap();
+    assert!(criar_junction(&local, &destino));
+}
+
+#[cfg(windows)]
+#[test]
+fn restos_com_local_em_outro_nome_so_avisa() {
+    let arv = arvore_com_programa_do_usuario();
+    mover_local(&arv, "guardado/OutroNome");
+    so_o_aviso_de_restos(&rodar(&arv, Falso::novo().as_ref(), futuro()));
+}
+
+#[cfg(windows)]
+#[test]
+fn restos_com_local_no_lugar_ou_movida_com_o_mesmo_nome() {
+    let arv = arvore_com_programa_do_usuario();
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+    mover_local(&arv, "guardado/Local");
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+}
+
+#[cfg(windows)]
+#[test]
+fn restos_conta_o_nome_de_atalho_na_pasta_de_programas() {
+    let arv = arvore_com_programa_do_usuario();
+    let programa = arv.caminho("usuario/AppData/Local/Programs/ProgTeste");
+    let destino = arv.caminho("guardado/versao1");
+    fs::create_dir_all(arv.caminho("guardado")).unwrap();
+    fs::rename(&programa, &destino).unwrap();
+    assert!(criar_junction(&programa, &destino));
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+}
+
+#[test]
+fn restos_com_pasta_de_programas_ilegivel_so_avisa() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    // Sem `Local\Programs` nem `Program Files`: normal.
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+    // Existe e não dá para listar (aqui, um arquivo no lugar da pasta).
+    arv.arquivo("usuario/AppData/Local/Programs", 10);
+    so_o_aviso_de_restos(&rodar(&arv, Falso::novo().as_ref(), futuro()));
+}
+
+#[test]
+fn restos_com_lista_do_windows_incompleta_so_avisa() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    let sistema = Falso::novo();
+    sistema.programas_incompletos.store(true, Ordering::Relaxed);
+    so_o_aviso_de_restos(&rodar(&arv, sistema.as_ref(), futuro()));
+}
+
+fn restos_com_raizes(raizes: &Raizes) -> Saida {
+    let cancelar = AtomicBool::new(false);
+    match analisar(raizes, Falso::novo().as_ref(), futuro(), &cancelar, |_| {}) {
+        Ok(saida) => saida,
+        Err(_) => panic!("a análise não devia ser cancelada"),
+    }
+}
+
+#[test]
+fn restos_sem_a_pasta_principal_de_programas_so_avisa() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    let mut raizes = arv.raizes();
+    raizes.sem_program_files = true;
+    so_o_aviso_de_restos(&restos_com_raizes(&raizes));
+}
+
+#[test]
+fn restos_soma_a_pasta_de_programas_informada_a_fixa() {
+    let arv = Arvore::nova();
+    for nome in ["NaFixa", "NaOutra", "SoDados"] {
+        arv.arquivo(
+            &format!("usuario/AppData/Roaming/{nome}/dados.bin"),
+            2 * MIB,
+        );
+    }
+    arv.pasta("usuario/AppData/Local/Programs/NaFixa");
+    arv.pasta("outro/Apps/NaOutra");
+    let mut raizes = arv.raizes();
+
+    raizes.programas_do_usuario = Some(arv.caminho("outro/Apps"));
+    let s = restos_com_raizes(&raizes);
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+
+    // A mesma pasta fixa, ou uma que ainda não existe: sem aviso.
+    for informada in ["usuario/AppData/Local/Programs", "nao-criada"] {
+        raizes.programas_do_usuario = Some(arv.caminho(informada));
+        let mut nomes = nomes_dos_restos(&restos_com_raizes(&raizes));
+        nomes.sort();
+        assert_eq!(nomes, vec!["NaOutra".to_string(), "SoDados".to_string()]);
+    }
+
+    // Existe e não dá para listar.
+    arv.arquivo("ilegivel", 10);
+    raizes.programas_do_usuario = Some(arv.caminho("ilegivel"));
+    so_o_aviso_de_restos(&restos_com_raizes(&raizes));
 }
 
 // --- Parte A da Tarefa 5: PATH normalizado, processos e extensões ---
@@ -1854,18 +1997,182 @@ fn caso12_git_em_subpasta_de_repositorio_maior() {
 }
 
 #[test]
-fn caso12_git_com_indice_dividido() {
+fn caso12_git_com_indice_dividido_nao_sabe() {
+    precisa_de_git!();
+    for (versao, sem_soma) in [("2", "false"), ("2", "true"), ("4", "false"), ("4", "true")] {
+        let temp = tempfile::tempdir().unwrap();
+        let projeto = temp.path().join("projeto");
+        projeto_com_modulos(&projeto);
+        git_init(&projeto);
+        git_no(&projeto, &["config", "index.skipHash", sem_soma]);
+        git_no(&projeto, &["add", "-f", "node_modules/a.js"]);
+        git_no(&projeto, &["update-index", "--index-version", versao]);
+        git_no(&projeto, &["update-index", "--split-index"]);
+        let caso = format!("versão {versao}, skipHash {sem_soma}");
+        assert_eq!(respostas(&projeto, "node_modules"), (false, None), "{caso}");
+        // Mudar a configuração depois de dividir não muda a resposta.
+        git_no(&projeto, &["config", "index.skipHash", "false"]);
+        git_no(&projeto, &["add", ".gitignore"]);
+        assert_ne!(respostas(&projeto, "node_modules").1, Some(false), "{caso}");
+    }
+}
+
+/// Zeros de qualquer posição até o fim: "não sei" ou "versiona".
+#[test]
+fn caso12_git_indice_com_final_zerado() {
+    precisa_de_git!();
+    for (versao, sem_soma) in [("2", "false"), ("2", "true"), ("4", "false"), ("4", "true")] {
+        let temp = tempfile::tempdir().unwrap();
+        let projeto = temp.path().join("projeto");
+        fs::create_dir_all(projeto.join("node_modules")).unwrap();
+        for i in 0..20 {
+            fs::write(projeto.join(format!("a{i:02}.txt")), "a").unwrap();
+        }
+        fs::write(projeto.join("node_modules/guardado.js"), "g").unwrap();
+        // Sem o `read-tree` do `git_init`: o índice fica sem extensões.
+        git_no(&projeto, &["init", "-q"]);
+        git_no(&projeto, &["config", "index.skipHash", sem_soma]);
+        git_no(&projeto, &["add", "-f", "."]);
+        git_no(&projeto, &["update-index", "--index-version", versao]);
+        let indice = projeto.join(".git").join("index");
+        let inteiro = fs::read(&indice).unwrap();
+        for n in 0..inteiro.len() {
+            let mut zerado = inteiro.clone();
+            zerado[n..].fill(0);
+            fs::write(&indice, &zerado).unwrap();
+            // Recusado antes de chamar o Git já é "não sei".
+            if sistema::raiz_do_repositorio(&projeto, "node_modules").is_none() {
+                continue;
+            }
+            assert_ne!(
+                sistema::git_versionados_real(&projeto, "node_modules"),
+                Some(false),
+                "versão {versao}, skipHash {sem_soma}, zerado de {n} em diante"
+            );
+        }
+        fs::write(&indice, &inteiro).unwrap();
+        assert_eq!(respostas(&projeto, "node_modules"), (false, Some(true)));
+    }
+}
+
+/// Sem a soma, um índice bom com nome de 4095 bytes ou mais e com marcas
+/// extras continua aceito.
+#[test]
+fn caso12_git_indice_sem_soma_com_nome_longo_e_marcas_extras() {
     precisa_de_git!();
     let temp = tempfile::tempdir().unwrap();
     let projeto = temp.path().join("projeto");
     projeto_com_modulos(&projeto);
     git_init(&projeto);
+    git_no(&projeto, &["config", "index.skipHash", "true"]);
     git_no(&projeto, &["add", "-f", "node_modules/a.js"]);
-    git_no(&projeto, &["update-index", "--split-index"]);
-    // Pode responder ou dizer "não sei"; "não versionada" seria erro.
-    let (ignorada, versionada) = respostas(&projeto, "node_modules");
-    assert!(!ignorada);
-    assert_ne!(versionada, Some(false));
+    fs::write(projeto.join("nova.txt"), "n").unwrap();
+    git_no(&projeto, &["add", "-N", "nova.txt"]);
+    git_no(
+        &projeto,
+        &["update-index", "--skip-worktree", "node_modules/a.js"],
+    );
+    let soma = git_no(&projeto, &["hash-object", "-w", "node_modules/a.js"]);
+    let longo = format!("node_modules/{}f.js", "aaaaaaaaa/".repeat(450));
+    let entrada = format!("100644,{soma},{longo}");
+    git_no(
+        &projeto,
+        &["update-index", "--add", "--cacheinfo", &entrada],
+    );
+    for versao in ["3", "4"] {
+        git_no(&projeto, &["update-index", "--index-version", versao]);
+        assert!(
+            sistema::raiz_do_repositorio(&projeto, "node_modules").is_some(),
+            "versão {versao}"
+        );
+        assert_eq!(
+            sistema::git_versionados_real(&projeto, "node_modules"),
+            Some(true),
+            "versão {versao}"
+        );
+    }
+}
+
+#[test]
+fn caso12_git_indice_conferido() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let projeto = temp.path().join("projeto");
+    projeto_com_modulos(&projeto);
+    git_init(&projeto);
+    git_no(&projeto, &["add", "-f", ".gitignore", "node_modules/a.js"]);
+    let indice = projeto.join(".git").join("index");
+    let inteiro = fs::read(&indice).unwrap();
+    for n in (12..inteiro.len()).step_by(4) {
+        fs::write(&indice, &inteiro[..n]).unwrap();
+        assert_ne!(
+            sistema::git_versionados_real(&projeto, "node_modules"),
+            Some(false),
+            "cortado em {n} de {}",
+            inteiro.len()
+        );
+    }
+    fs::write(&indice, &inteiro).unwrap();
+    assert_eq!(respostas(&projeto, "node_modules"), (false, Some(true)));
+}
+
+/// `git read-tree` grava as datas zeradas; um índice cortado nesse trecho
+/// termina em zeros.
+#[test]
+fn caso12_git_indice_de_read_tree() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let projeto = temp.path().join("projeto");
+    projeto_com_modulos(&projeto);
+    git_init(&projeto);
+    git_no(&projeto, &["add", "-f", ".gitignore", "node_modules/a.js"]);
+    git_no(
+        &projeto,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "t",
+        ],
+    );
+    git_no(&projeto, &["read-tree", "HEAD"]);
+    let indice = projeto.join(".git").join("index");
+    let inteiro = fs::read(&indice).unwrap();
+    for n in 12..inteiro.len() {
+        // Só os cortes que terminam em zeros: os outros não batem a soma.
+        if !inteiro[..n].ends_with(&[0; 20]) {
+            continue;
+        }
+        fs::write(&indice, &inteiro[..n]).unwrap();
+        assert_ne!(
+            sistema::git_versionados_real(&projeto, "node_modules"),
+            Some(false),
+            "cortado em {n} de {}",
+            inteiro.len()
+        );
+    }
+    fs::write(&indice, &inteiro).unwrap();
+    assert_eq!(respostas(&projeto, "node_modules"), (false, Some(true)));
+}
+
+/// Com `index.skipHash` o Git grava zeros no lugar da soma do índice.
+#[test]
+fn caso12_git_indice_skiphash() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let projeto = temp.path().join("projeto");
+    projeto_com_modulos(&projeto);
+    git_init(&projeto);
+    git_no(&projeto, &["config", "index.skipHash", "true"]);
+    assert_eq!(respostas(&projeto, "node_modules"), (true, Some(false)));
+    git_no(&projeto, &["add", "-f", "node_modules/a.js"]);
+    assert_eq!(respostas(&projeto, "node_modules"), (false, Some(true)));
+    // Versão 4 do índice (nomes abreviados), também sem a soma.
+    git_no(&projeto, &["update-index", "--index-version", "4"]);
+    assert_eq!(respostas(&projeto, "node_modules"), (false, Some(true)));
 }
 
 #[test]
@@ -2009,39 +2316,6 @@ fn caso12_git_com_juncao_entre_o_projeto_e_a_raiz_nao_sabe() {
         (false, None)
     );
     fs::remove_dir(raiz.join("apps")).unwrap();
-}
-
-#[cfg(windows)]
-#[test]
-fn caso12_git_com_indice_dividido_em_atalho_nao_sabe() {
-    precisa_de_git!();
-    let temp = tempfile::tempdir().unwrap();
-    let projeto = temp.path().join("projeto");
-    projeto_com_modulos(&projeto);
-    git_init(&projeto);
-    git_no(&projeto, &["add", "-f", "node_modules/a.js"]);
-    git_no(&projeto, &["update-index", "--split-index"]);
-    let dividido = fs::read_dir(projeto.join(".git"))
-        .unwrap()
-        .map(|i| i.unwrap().path())
-        .find(|p| {
-            p.file_name()
-                .unwrap()
-                .to_string_lossy()
-                .starts_with("sharedindex.")
-        })
-        .expect("índice dividido");
-    assert!(sistema::raiz_do_repositorio(&projeto, "node_modules").is_some());
-    let fora = temp.path().join("sharedindex");
-    fs::rename(&dividido, &fora).unwrap();
-    // Criar atalho de arquivo exige permissão, que a CI tem.
-    match std::os::windows::fs::symlink_file(&fora, &dividido) {
-        Ok(()) => {
-            assert!(sistema::raiz_do_repositorio(&projeto, "node_modules").is_none());
-            assert_eq!(respostas(&projeto, "node_modules"), (false, None));
-        }
-        Err(e) => assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "{e}"),
-    }
 }
 
 #[cfg(windows)]

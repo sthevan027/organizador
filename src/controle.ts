@@ -27,6 +27,7 @@ import {
   marcarGrupoSeguro,
   podeMarcar,
   removerInvalidas,
+  soAviso,
   substituirItem,
   type Marcados,
 } from "./selecao";
@@ -313,7 +314,7 @@ export class Controle {
       if (!ehAnalise(a)) throw INVALIDA;
       if (!this.mesmaEpoca(e)) return;
       this.verificandoLimpar();
-      if (a.itens.length === 0) {
+      if (a.itens.every(soAviso)) {
         this.ir({ t: "vazio" }, { analise: a, marcados: new Set() });
         return;
       }

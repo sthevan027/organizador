@@ -69,8 +69,8 @@ A compilação não assina nada (`createUpdaterArtifacts` fica desligado): a ass
 `setup.exe` é um passo separado da publicação, com
 `tauri signer sign --app-version <versão> <setup.exe>`.
 
-A chave pública em `src-tauri/tauri.conf.json` ainda é a de teste. Antes de publicar, este
-comando tem que passar (hoje ele falha de propósito):
+A chave pública em `src-tauri/tauri.conf.json` é a definitiva. Antes de publicar, este
+comando tem que passar (ele falha se a chave de teste voltar para lá):
 
 ```sh
 cargo test --manifest-path src-tauri/Cargo.toml --locked --test publicacao -- --ignored

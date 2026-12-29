@@ -117,21 +117,20 @@ pub(crate) fn dentro(p: &[String], base: &[String], estrito: bool) -> bool {
 
 impl Limites {
     pub fn de(r: &Raizes) -> Self {
+        // Base recusada não é lugar de apagar nem ponto de partida: quem passa
+        // por ela é conferido pedaço a pedaço e para no atalho.
+        let recusadas = r.bases_recusadas();
+        let do_usuario: Vec<PathBuf> = [&r.usuario, &r.local_appdata, &r.appdata]
+            .into_iter()
+            .filter(|base| !recusadas.contains(base))
+            .cloned()
+            .collect();
+        let mut confiaveis = do_usuario.clone();
+        confiaveis.extend([r.windows.clone(), r.program_data.clone(), r.disco.clone()]);
         Self {
-            apagaveis: vec![
-                r.usuario.clone(),
-                r.local_appdata.clone(),
-                r.appdata.clone(),
-            ],
+            apagaveis: do_usuario,
             lixeira: r.disco.join("$Recycle.Bin"),
-            confiaveis: vec![
-                r.usuario.clone(),
-                r.local_appdata.clone(),
-                r.appdata.clone(),
-                r.windows.clone(),
-                r.program_data.clone(),
-                r.disco.clone(),
-            ],
+            confiaveis,
             disco: r.disco.clone(),
         }
     }
@@ -990,6 +989,9 @@ pub fn rodar(
         } else if let Some((verif, alvo)) = alvo_info {
             match conf.conferir(verif, alvo) {
                 Veredito::Pula(m) => {
+                    // Cancelado durante a conferência: vale para a operação,
+                    // mesmo que este seja o último item.
+                    cancelada |= m == MotivoPulo::Cancelado;
                     ac.pular(m, arquivos_u, bytes_u);
                     sem_apagado = true;
                 }

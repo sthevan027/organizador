@@ -519,7 +519,10 @@ pub enum MotivoPulo {
     NavegadorAberto,
     /// A pessoa cancelou antes de chegar neste item.
     Cancelado,
-    /// Pasta de compilação sem arquivo de projeto ao lado, ou não ignorada pelo Git.
+    /// `target` ou `node_modules` sem arquivo de projeto ao lado; ou pasta de
+    /// projeto (também `bin` e `obj`) não ignorada pelo Git, com arquivo
+    /// versionado, com o Git sem resposta, com `.git` dentro ou que não pôde ser
+    /// lida inteira. A análise não marca `bin` e `obj` sem projeto ao lado.
     NaoEhDeProjeto,
     /// O item sumiu entre a análise e a limpeza (alguém já apagou). Não é erro.
     JaNaoExiste,

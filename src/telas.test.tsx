@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Analise, PreviaLimpeza, ResultadoLimpeza } from "./contrato";
 import { criarMotorExemplo, type Cenario } from "./motorExemplo";
 import { marcarGrupoSeguro } from "./selecao";
@@ -13,19 +13,24 @@ import { AVISO_POR_CODIGO } from "./textos";
 import { Limpando, ResultadoTela } from "./telas/Limpeza";
 
 const nada = () => {};
-const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// O motor de exemplo anda por temporizadores. Com o relógio falso, o teste não
+// depende da velocidade da máquina (no Windows, cada espera real custa ~15 ms).
+async function semEsperar<T>(iniciar: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  try {
+    const iniciado = await iniciar();
+    await vi.runAllTimersAsync();
+    return iniciado;
+  } finally {
+    vi.useRealTimers();
+  }
+}
 
 async function analisar(cenario: Cenario = "normal") {
   const motor = criarMotorExemplo({ passoMs: 0, cenario });
-  const { analise_id } = await motor.iniciarAnalise();
-  for (let i = 0; i < 300; i++) {
-    try {
-      return { motor, analise: await motor.resultadoAnalise(analise_id) };
-    } catch {
-      await esperar(1);
-    }
-  }
-  throw new Error("sem análise");
+  const { analise_id } = await semEsperar(() => motor.iniciarAnalise());
+  return { motor, analise: await motor.resultadoAnalise(analise_id) };
 }
 
 function lista(analise: Analise, extra: Partial<Parameters<typeof Lista>[0]> = {}) {
@@ -136,20 +141,13 @@ async function limpar(cenario: Cenario, codigos?: string[]) {
   const { motor, analise } = await analisar(cenario);
   const marcados = codigos ?? [...marcarGrupoSeguro(analise, new Set())];
   const previa = await motor.previaLimpeza({ analise_id: analise.analise_id, codigos: marcados });
-  const { limpeza_id } = await motor.limpar({
+  const { limpeza_id } = await semEsperar(() => motor.limpar({
     analise_id: analise.analise_id,
     previa_id: previa.previa_id,
     codigos: marcados,
     confirmacao: { confirmado: true, bytes_exibidos: previa.bytes_total },
-  });
-  for (let i = 0; i < 300; i++) {
-    try {
-      return { previa, resultado: await motor.resultadoLimpeza(limpeza_id), analise };
-    } catch {
-      await esperar(1);
-    }
-  }
-  throw new Error("sem resultado");
+  }));
+  return { previa, resultado: await motor.resultadoLimpeza(limpeza_id), analise };
 }
 
 describe("confirmação e resultado", () => {

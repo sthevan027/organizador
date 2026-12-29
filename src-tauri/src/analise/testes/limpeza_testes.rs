@@ -308,6 +308,78 @@ fn caso3_junction_para_fora_nao_e_entrada_na_limpeza() {
     );
 }
 
+/// Move uma pasta-base para `destino` e deixa uma junction no lugar.
+#[cfg(windows)]
+fn mover_base(amb: &Amb, fora: &Arvore, base: &str, destino: &str) -> bool {
+    let de = amb.arv.caminho(base);
+    let para = fora.caminho(destino);
+    fs::create_dir_all(para.parent().unwrap()).unwrap();
+    fs::rename(&de, &para).unwrap();
+    criar_junction(&de, &para)
+}
+
+#[cfg(windows)]
+fn amb_com_bases() -> Amb {
+    let amb = Amb::novo(Arvore::nova(), Falso::novo());
+    amb.arv
+        .arquivo("usuario/AppData/Local/npm-cache/p.tgz", 500);
+    amb.arv.arquivo("usuario/Downloads/dl_unico.bin", 900);
+    amb
+}
+
+/// Cada caso: pasta movida e se o app continua seguindo a junction dela.
+#[cfg(windows)]
+const BASES_MOVIDAS: [(&str, &str, bool); 5] = [
+    ("usuario", "disco2/usuario", true),
+    ("usuario/AppData/Local", "disco2/local", true),
+    ("usuario", "disco2/outra", false),
+    ("usuario/AppData/Local", "disco2/outra", false),
+    ("usuario/AppData", "disco2/outra", false),
+];
+
+#[cfg(windows)]
+#[test]
+fn caso4_pastas_base_movidas_na_analise() {
+    for (base, destino, segue) in BASES_MOVIDAS {
+        let amb = amb_com_bases();
+        let fora = Arvore::nova();
+        if !mover_base(&amb, &fora, base, destino) {
+            eprintln!("sem como criar junction aqui; teste pulado");
+            return;
+        }
+        let a = amb.analisar();
+        let cache = achar(&a.itens, "cache_npm").is_some_and(|i| i.tamanho_bytes == 500);
+        assert_eq!(cache, segue, "{base} -> {destino}");
+        let download = na_lista(&a, "downloads_antigos", "dl_unico");
+        assert_eq!(download, segue || base != "usuario", "{base} -> {destino}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn caso4_pastas_base_movidas_depois_da_analise() {
+    for (base, destino, segue) in BASES_MOVIDAS {
+        let amb = amb_com_bases();
+        let fora = Arvore::nova();
+        let a = amb.analisar();
+        if !mover_base(&amb, &fora, base, destino) {
+            eprintln!("sem como criar junction aqui; teste pulado");
+            return;
+        }
+        let antes = hash_arvore(fora.raiz());
+        let r = amb.limpar(&a, &["cache_npm"]);
+        if segue {
+            assert_eq!(r.bytes_liberados, 500, "{base} -> {destino}");
+        } else {
+            assert!(
+                pulado(&r, "cache_npm", MotivoPulo::AtalhoParaFora),
+                "{base} -> {destino}: {r:?}"
+            );
+            assert_eq!(hash_arvore(fora.raiz()), antes);
+        }
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn caso4_pasta_trocada_por_junction_depois_da_analise() {
@@ -1068,6 +1140,43 @@ fn caso8_sem_lista_de_processos_o_que_depende_dela_e_bloqueado() {
 // ---------------------------------------------------------------------------
 
 #[test]
+fn caso9_cancelar_na_conferencia_do_ultimo_item_termina_como_cancelada() {
+    let Irmaos { amb, sai, .. } = irmaos_restos();
+    let a = amb.analisar();
+    let codigo = sub(&a, "restos_programas", "ResBb");
+    let antes = hash_arvore(&sai);
+
+    let id_celula: Arc<Mutex<Option<IdOperacao>>> = Arc::default();
+    let motor = amb.motor.clone();
+    let celula = id_celula.clone();
+    *amb.sistema.gancho.lock().unwrap() = Some(Arc::new(move || {
+        let limite = Instant::now() + Duration::from_secs(10);
+        let id = loop {
+            if let Some(i) = celula.lock().unwrap().clone() {
+                break i;
+            }
+            assert!(Instant::now() < limite, "o id da limpeza não chegou");
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        let _ = motor.cancelar(&id, &ColetorL::default());
+    }));
+
+    let c = Arc::new(ColetorL::default());
+    let id = amb
+        .motor
+        .limpar(&amb.confirmado(&a, &[&codigo]), c.clone())
+        .unwrap()
+        .limpeza_id;
+    *id_celula.lock().unwrap() = Some(id.clone());
+    c.esperar_final();
+
+    let r = amb.motor.resultado_limpeza(&id).unwrap();
+    assert!(r.invariantes_ok(), "{r:?}");
+    assert_eq!(r.estado, EstadoOperacao::Cancelada, "{r:?}");
+    assert_eq!(hash_arvore(&sai), antes);
+}
+
+#[test]
 fn caso9_cancelar_no_meio_para_e_devolve_o_que_foi_feito() {
     let amb = amb_completo();
     let a = amb.analisar();
@@ -1359,10 +1468,36 @@ fn caso12_selecao_git_arquivo() {
 }
 
 #[test]
+fn caso12_selecao_formas_de_repositorio() {
+    // Na própria pasta e dentro de um pacote.
+    let (_amb, a) = amb_selecao(&[
+        "pc/target/HEAD",
+        "pc/target/objects/o",
+        "pc/target/refs/heads/main",
+        "js/node_modules/m/r/head",
+        "js/node_modules/m/r/Objects/o",
+        "js/node_modules/m/r/refs/heads/main",
+    ]);
+    assert!(!na_lista(&a, "pastas_compilacao", "pc"));
+    assert!(!na_lista(&a, "node_modules_parados", "js"));
+    // Só parte disso é uma pasta comum.
+    let (_amb, a) = amb_selecao(&["pc/target/HEAD", "pc/target/objects/o", "pc/target/refs"]);
+    assert!(na_lista(&a, "pastas_compilacao", "pc"));
+}
+
+#[test]
 fn caso12_selecao_conferida_de_novo_na_limpeza() {
     for extra in [
-        ["pc/target/z/.git/HEAD", "js/node_modules/m/z/.git/HEAD"],
-        ["pc/target/z/.git", "js/node_modules/m/.Git"],
+        &["pc/target/z/.git/HEAD", "js/node_modules/m/z/.git/HEAD"][..],
+        &["pc/target/z/.git", "js/node_modules/m/.Git"],
+        &[
+            "pc/target/z/HEAD",
+            "pc/target/z/objects/o",
+            "pc/target/z/refs/r",
+            "js/node_modules/m/HEAD",
+            "js/node_modules/m/objects/o",
+            "js/node_modules/m/refs/r",
+        ],
     ] {
         let (amb, a) = amb_selecao(&[]);
         let pc = sub(&a, "pastas_compilacao", "pc");

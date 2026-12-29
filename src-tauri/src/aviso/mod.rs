@@ -22,6 +22,7 @@ use crate::contrato::{
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDateTime, TimeZone, Utc, Weekday};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -157,6 +158,13 @@ fn config_padrao() -> ConfigAvisoSemanal {
     }
 }
 
+fn guardado_padrao() -> Guardado {
+    Guardado {
+        config: config_padrao(),
+        ultimo_resultado: None,
+    }
+}
+
 /// Arquivo `aviso.json` na pasta do app. Escrita atômica (arquivo provisório).
 pub struct Armazem {
     pasta: PathBuf,
@@ -171,22 +179,36 @@ impl Armazem {
         }
     }
 
+    /// Para mostrar: na dúvida, o padrão. Quem vai gravar usa `tentar_ler`.
     fn ler(&self) -> Guardado {
-        fs::read(self.pasta.join(NOME_ARQUIVO))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or(Guardado {
-                config: config_padrao(),
-                ultimo_resultado: None,
-            })
+        self.tentar_ler().unwrap_or_else(|_| guardado_padrao())
+    }
+
+    /// `Err` só quando o arquivo existe (ou pode existir) e não deu para ler.
+    /// Sem arquivo, ou com conteúdo que não se entende, vale o padrão.
+    /// Outra falha costuma ser passageira (o arquivo está sendo trocado ou
+    /// preso por um instante), então tenta mais duas vezes antes de desistir.
+    fn tentar_ler(&self) -> Result<Guardado, Falhou> {
+        let caminho = self.pasta.join(NOME_ARQUIVO);
+        for tentativa in 1..=3 {
+            match fs::read(&caminho) {
+                Ok(b) => {
+                    return Ok(serde_json::from_slice(&b).unwrap_or_else(|_| guardado_padrao()))
+                }
+                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(guardado_padrao()),
+                Err(_) if tentativa < 3 => std::thread::sleep(std::time::Duration::from_millis(20)),
+                Err(_) => {}
+            }
+        }
+        Err(Falhou)
     }
 
     fn existe(&self) -> bool {
         self.pasta.join(NOME_ARQUIVO).is_file()
     }
 
+    /// Só `mudar` chama, já com a trava.
     fn gravar(&self, g: &Guardado) -> Result<(), Falhou> {
-        let _g = self.escrita.lock().unwrap_or_else(|e| e.into_inner());
         fs::create_dir_all(&self.pasta).map_err(|_| Falhou)?;
         let texto = serde_json::to_vec(g).map_err(|_| Falhou)?;
         let provisorio = self
@@ -197,7 +219,10 @@ impl Armazem {
     }
 
     fn mudar(&self, f: impl FnOnce(&mut Guardado)) -> Result<(), Falhou> {
-        let mut g = self.ler();
+        // Ler, mudar e gravar na mesma trava: duas mudanças não se atropelam.
+        let _trava = self.escrita.lock().unwrap_or_else(|e| e.into_inner());
+        // Sem ler o que está gravado, não grava o padrão por cima.
+        let mut g = self.tentar_ler()?;
         f(&mut g);
         self.gravar(&g)
     }
@@ -259,6 +284,11 @@ impl Servico {
     /// recusar, devolve `agendamento_falhou` e a configuração antiga fica.
     pub fn aplicar(&self, config: ConfigAvisoSemanal) -> Result<EstadoAvisoSemanal, ErroContrato> {
         validar_config_aviso(&config)?;
+        // Ler antes: se não der, a tarefa nem é tocada e não fica diferente
+        // do que está gravado.
+        self.armazem
+            .tentar_ler()
+            .map_err(|_| ErroContrato::novo(CodigoErro::Interno))?;
         let feito = if config.ligado {
             self.agendador.criar(&config)
         } else {

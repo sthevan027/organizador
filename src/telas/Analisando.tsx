@@ -117,14 +117,26 @@ export function ErroTela({ titulo, codigo, rotuloAcao, onAcao, onInicio }: ErroT
   );
 }
 
-export function AnaliseVazia({ onAnalisar, onInicio }: { onAnalisar(): void; onInicio(): void }) {
+export function AnaliseVazia({
+  aviso,
+  onAnalisar,
+  onInicio,
+}: {
+  /** O que a análise deixou de procurar, quando deixou. */
+  aviso?: string;
+  onAnalisar(): void;
+  onInicio(): void;
+}) {
   return (
     <Colunas rotuladoPor="titulo-vazio">
       <div className="b-abre">
         <h1 id="titulo-vazio" tabIndex={-1}>
           Nada para limpar agora
         </h1>
-        <p className="frase">Não achamos nada que valha a pena limpar. O seu disco está em ordem.</p>
+        <p className="frase">
+          Não achamos nada que valha a pena limpar.{aviso ? "" : " O seu disco está em ordem."}
+        </p>
+        {aviso ? <p className="suave">{aviso}</p> : null}
         <p className="acoes">
           <button type="button" className="botao primario" onClick={onAnalisar} autoFocus>
             Analisar de novo
