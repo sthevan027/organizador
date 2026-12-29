@@ -10,7 +10,7 @@ import { Lista } from "./telas/Lista";
 
 const nada = () => {};
 const TEXTO =
-  "Não deu para ler a lista de pastas de programas do Windows (PATH). Por segurança, não procuramos restos de programas desta vez.";
+  "Não deu para conferir todas as pastas de programas do Windows. Por segurança, não procuramos restos de programas desta vez.";
 
 async function analisar() {
   const motor = criarMotorExemplo({ passoMs: 0, cenario: "path_ilegivel" });

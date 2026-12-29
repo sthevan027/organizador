@@ -5,8 +5,8 @@
 use super::raizes::Raizes;
 use super::sistema::{Programa, Sistema};
 use super::varredura::{
-    caminho_longo, eh_antigo, filhos, leitura_negada, mais_velho_que, sem_prefixo, varrer,
-    varrer_varios, Cancelado, Contexto, Medida, Varrido,
+    caminho_longo, eh_antigo, filhos, leitura_negada, mais_velho_que, nomes_das_pastas,
+    sem_prefixo, varrer, varrer_varios, Cancelado, Contexto, Medida, Varrido,
 };
 use crate::contrato::{
     AcaoItem, Bloqueio, CodigoBloqueio, CodigoItem, Destino, EstadoItem, Grupo, Item,
@@ -126,7 +126,7 @@ pub struct Corpo<'a, 'b> {
     /// `Some(None)` = já perguntou e não deu para listar.
     processos: Option<Option<Vec<String>>>,
     caminhos: Option<Option<Vec<PathBuf>>>,
-    programas: Option<Vec<Programa>>,
+    programas: Option<(Vec<Programa>, bool)>,
 }
 
 impl<'a, 'b> Corpo<'a, 'b> {
@@ -167,7 +167,8 @@ impl<'a, 'b> Corpo<'a, 'b> {
         Some(ProgramasAbertos::novo(nomes, &caminhos))
     }
 
-    fn programas(&mut self) -> Vec<Programa> {
+    /// Programas instalados segundo o Windows, e se a lista está completa.
+    fn programas(&mut self) -> (Vec<Programa>, bool) {
         let sistema = self.sistema;
         self.programas
             .get_or_insert_with(|| sistema.programas())
@@ -1097,37 +1098,55 @@ pub(super) fn tem_executavel(pasta: &Path, ctx: &mut Contexto) -> Result<bool, C
     Ok(false)
 }
 
+/// No lugar dos restos: só conta para a pessoa por que não foram procurados.
+fn aviso_sem_restos(c: &mut Corpo) {
+    let def = Def::nova(
+        "restos_programas",
+        "Possíveis restos de programas",
+        "Não deu para conferir todas as pastas de programas do Windows. Por segurança, não procuramos restos de programas desta vez.",
+        None,
+        Grupo::SoParaSaber,
+        None,
+    );
+    let item = montar(&def, Medida::default(), None, false, Vec::new(), None);
+    c.guardar(item, Verif::default());
+}
+
+/// Nomes (sem pontuação) dos programas instalados. `None` se a lista não pôde
+/// ser montada por inteiro.
+fn nomes_instalados(c: &mut Corpo) -> Result<Option<Vec<String>>, Cancelado> {
+    let (programas, completa) = c.programas();
+    if !completa {
+        return Ok(None);
+    }
+    let mut instalados: Vec<String> = programas.iter().map(|p| normalizar(&p.nome)).collect();
+    let mut pastas_de_programas = c.raizes.program_files.clone();
+    pastas_de_programas.push(c.raizes.local_appdata.join("Programs"));
+    for base in &pastas_de_programas {
+        let Some(nomes) = nomes_das_pastas(base, &mut c.ctx)? else {
+            return Ok(None);
+        };
+        instalados.extend(nomes.iter().map(|n| normalizar(n)));
+    }
+    Ok(Some(instalados))
+}
+
 fn restos_programas(c: &mut Corpo) -> Result<(), Cancelado> {
     let agora = c.agora();
-    // Sem o PATH não dá para saber o que está em uso: não lista nenhum resto,
-    // só conta para a pessoa por quê.
+    // Sem o PATH não dá para saber o que está em uso, e sem a lista inteira de
+    // instalados não dá para saber o que sobrou: não lista nenhum resto.
     let Some(pastas_path) = c.sistema.pastas_do_path() else {
-        let def = Def::nova(
-            "restos_programas",
-            "Possíveis restos de programas",
-            "Não deu para ler a lista de pastas de programas do Windows (PATH). Por segurança, não procuramos restos de programas desta vez.",
-            None,
-            Grupo::SoParaSaber,
-            None,
-        );
-        let item = montar(&def, Medida::default(), None, false, Vec::new(), None);
-        c.guardar(item, Verif::default());
+        aviso_sem_restos(c);
         return Ok(());
     };
     let path: Vec<String> = pastas_path.iter().map(|p| chave_de_pasta(p)).collect();
     // Programas abertos agora (por nome e por pasta). Se não der para listar,
     // o item aparece bloqueado: sem saber o que está aberto, nada é limpo.
     let abertos = c.programas_abertos();
-    let mut instalados: Vec<String> = c.programas().iter().map(|p| normalizar(&p.nome)).collect();
-    let mut pastas_de_programas = c.raizes.program_files.clone();
-    pastas_de_programas.push(c.raizes.local_appdata.join("Programs"));
-    for base in &pastas_de_programas {
-        for (caminho, meta) in filhos(base, &mut c.ctx)? {
-            if meta.is_dir() {
-                instalados.push(normalizar(&nome_de(&caminho)));
-            }
-        }
-    }
+    let Some(instalados) = nomes_instalados(c)? else {
+        aviso_sem_restos(c);
+        return Ok(());
+    };
     let combina = |pasta: &str| {
         instalados
             .iter()
@@ -1315,6 +1334,7 @@ fn programas_e_pastas_grandes(c: &mut Corpo) -> Result<(), Cancelado> {
     // Programas grandes, pelo tamanho que eles mesmos informam.
     let mut programas: Vec<Programa> = c
         .programas()
+        .0
         .into_iter()
         .filter(|p| p.tamanho_bytes.unwrap_or(0) >= MINIMO_PROGRAMA)
         .collect();

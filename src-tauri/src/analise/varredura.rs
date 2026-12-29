@@ -345,6 +345,45 @@ pub fn filhos(pasta: &Path, ctx: &mut Contexto) -> Result<Vec<(PathBuf, fs::Meta
     Ok(saida)
 }
 
+/// Nomes das subpastas e dos atalhos de `pasta`. `None` se a lista não sai por
+/// inteiro (pasta recusada ou ilegível); pasta que não existe é lista vazia.
+pub fn nomes_das_pastas(
+    pasta: &Path,
+    ctx: &mut Contexto,
+) -> Result<Option<Vec<String>>, Cancelado> {
+    if ctx.esta_fora(pasta) {
+        ctx.pulos.atalhos += 1;
+        return Ok(None);
+    }
+    let pasta = caminho_longo(pasta);
+    match fs::symlink_metadata(&pasta) {
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Some(Vec::new())),
+        Err(e) => {
+            ctx.negado(&e);
+            return Ok(None);
+        }
+    }
+    let lista = match fs::read_dir(&pasta) {
+        Ok(l) => l,
+        Err(e) => {
+            ctx.negado(&e);
+            return Ok(None);
+        }
+    };
+    let mut nomes = Vec::new();
+    for entrada in lista {
+        ctx.conferir()?;
+        let Ok((entrada, meta)) = entrada.and_then(|e| e.metadata().map(|m| (e, m))) else {
+            return Ok(None);
+        };
+        if meta.is_dir() || eh_atalho(&meta) {
+            nomes.push(entrada.file_name().to_string_lossy().into_owned());
+        }
+    }
+    Ok(Some(nomes))
+}
+
 /// A pasta existe e dá para listá-la? (Usado para conferir `sem_permissao`.)
 pub fn leitura_negada(pasta: &Path) -> bool {
     matches!(

@@ -253,8 +253,8 @@ impl Sistema for SistemaVazio {
     fn caminhos_de_processos(&self) -> Option<Vec<PathBuf>> {
         Some(Vec::new())
     }
-    fn programas(&self) -> Vec<Programa> {
-        Vec::new()
+    fn programas(&self) -> (Vec<Programa>, bool) {
+        (Vec::new(), true)
     }
     fn git_ignora(&self, _: &Path, _: &str) -> bool {
         false

@@ -47,6 +47,8 @@ struct Falso {
     /// Com `true`, listar processos falha (`None`).
     processos_falham: AtomicBool,
     programas: Vec<Programa>,
+    /// Com `true`, a lista de instalados vem incompleta.
+    programas_incompletos: AtomicBool,
     git: Git,
     /// PATH que o sistema de mentira informa; `None` = não deu para ler.
     path: Option<Vec<PathBuf>>,
@@ -65,6 +67,7 @@ impl Falso {
             caminhos: Mutex::new(Vec::new()),
             processos_falham: AtomicBool::new(false),
             programas: Vec::new(),
+            programas_incompletos: AtomicBool::new(false),
             git: Git::Nunca,
             path: Some(Vec::new()),
             panica: AtomicBool::new(false),
@@ -79,6 +82,7 @@ impl Falso {
             caminhos: Mutex::new(Vec::new()),
             processos_falham: AtomicBool::new(false),
             programas,
+            programas_incompletos: AtomicBool::new(false),
             git: Git::Nunca,
             path: Some(Vec::new()),
             panica: AtomicBool::new(false),
@@ -93,6 +97,7 @@ impl Falso {
             caminhos: Mutex::new(Vec::new()),
             processos_falham: AtomicBool::new(false),
             programas: Vec::new(),
+            programas_incompletos: AtomicBool::new(false),
             git,
             path: Some(Vec::new()),
             panica: AtomicBool::new(false),
@@ -107,6 +112,7 @@ impl Falso {
             caminhos: Mutex::new(Vec::new()),
             processos_falham: AtomicBool::new(false),
             programas,
+            programas_incompletos: AtomicBool::new(false),
             git: Git::Nunca,
             path,
             panica: AtomicBool::new(false),
@@ -155,8 +161,9 @@ impl Sistema for Falso {
         Some(self.caminhos.lock().unwrap().clone())
     }
 
-    fn programas(&self) -> Vec<Programa> {
-        self.programas.clone()
+    fn programas(&self) -> (Vec<Programa>, bool) {
+        let completa = !self.programas_incompletos.load(Ordering::Relaxed);
+        (self.programas.clone(), completa)
     }
 
     fn git_ignora(&self, projeto: &Path, alvo: &str) -> bool {
@@ -1265,6 +1272,8 @@ fn a_analise_serve_pasta_inexistente_e_pasta_vazia_sem_item() {
 // Revisão da Tarefa 3: possíveis restos de programas, ilegíveis, Lixeira, pânico
 // ---------------------------------------------------------------------------
 
+const AVISO_DE_RESTOS: &str = "Não deu para conferir todas as pastas de programas do Windows. Por segurança, não procuramos restos de programas desta vez.";
+
 fn nomes_dos_restos(s: &Saida) -> Vec<String> {
     achar(&s.itens, "restos_programas")
         .map(|i| i.sub_itens.iter().map(|x| x.nome.clone()).collect())
@@ -1323,18 +1332,95 @@ fn sem_conseguir_ler_o_path_nao_lista_nenhum_resto() {
     let sistema = Falso::com_path(Vec::new(), None);
     let s = rodar(&arv, sistema.as_ref(), futuro());
     // Só o aviso: sem pastas, sem tamanho e sem ação.
-    let item = achar(&s.itens, "restos_programas").expect("aviso do PATH");
-    assert_eq!(item.grupo, Grupo::SoParaSaber);
-    assert_eq!(
-        item.explicacao,
-        "Não deu para ler a lista de pastas de programas do Windows (PATH). Por segurança, não procuramos restos de programas desta vez."
-    );
-    assert!(item.sub_itens.is_empty() && item.acao.is_none() && item.destino.is_none());
-    assert_eq!((item.tamanho_bytes, item.quantidade_arquivos), (0, 0));
-    assert!(!item.vem_marcado);
+    so_o_aviso_de_restos(&s);
+    assert!(!achar(&s.itens, "restos_programas").unwrap().vem_marcado);
     // Com o PATH legível, a mesma pasta aparece.
     let s = rodar(&arv, Falso::novo().as_ref(), futuro());
     assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+}
+
+// --- Lista de programas instalados ---
+
+/// Um programa em `Local\Programs`, com dados de mesmo nome em `Roaming`, e uma
+/// pasta que sobrou de outro.
+#[cfg(windows)]
+fn arvore_com_programa_do_usuario() -> Arvore {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Local/Programs/ProgTeste/leia.txt", 10);
+    arv.arquivo("usuario/AppData/Roaming/ProgTeste/dados.bin", 2 * MIB);
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    arv
+}
+
+fn so_o_aviso_de_restos(s: &Saida) {
+    let item = achar(&s.itens, "restos_programas").expect("aviso");
+    assert_eq!(item.grupo, Grupo::SoParaSaber);
+    assert_eq!(item.explicacao, AVISO_DE_RESTOS);
+    assert!(item.sub_itens.is_empty() && item.acao.is_none() && item.destino.is_none());
+    assert_eq!((item.tamanho_bytes, item.quantidade_arquivos), (0, 0));
+}
+
+/// Leva `Local` para `destino` e deixa um atalho no lugar.
+#[cfg(windows)]
+fn mover_local(arv: &Arvore, destino: &str) {
+    let local = arv.caminho("usuario/AppData/Local");
+    let destino = arv.caminho(destino);
+    fs::create_dir_all(destino.parent().unwrap()).unwrap();
+    fs::rename(&local, &destino).unwrap();
+    assert!(criar_junction(&local, &destino));
+}
+
+#[cfg(windows)]
+#[test]
+fn restos_com_local_em_outro_nome_so_avisa() {
+    let arv = arvore_com_programa_do_usuario();
+    mover_local(&arv, "guardado/OutroNome");
+    so_o_aviso_de_restos(&rodar(&arv, Falso::novo().as_ref(), futuro()));
+}
+
+#[cfg(windows)]
+#[test]
+fn restos_com_local_no_lugar_ou_movida_com_o_mesmo_nome() {
+    let arv = arvore_com_programa_do_usuario();
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+    mover_local(&arv, "guardado/Local");
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+}
+
+#[cfg(windows)]
+#[test]
+fn restos_conta_o_nome_de_atalho_na_pasta_de_programas() {
+    let arv = arvore_com_programa_do_usuario();
+    let programa = arv.caminho("usuario/AppData/Local/Programs/ProgTeste");
+    let destino = arv.caminho("guardado/versao1");
+    fs::create_dir_all(arv.caminho("guardado")).unwrap();
+    fs::rename(&programa, &destino).unwrap();
+    assert!(criar_junction(&programa, &destino));
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+}
+
+#[test]
+fn restos_com_pasta_de_programas_ilegivel_so_avisa() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    // Sem `Local\Programs` nem `Program Files`: normal.
+    let s = rodar(&arv, Falso::novo().as_ref(), futuro());
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+    // Existe e não dá para listar (aqui, um arquivo no lugar da pasta).
+    arv.arquivo("usuario/AppData/Local/Programs", 10);
+    so_o_aviso_de_restos(&rodar(&arv, Falso::novo().as_ref(), futuro()));
+}
+
+#[test]
+fn restos_com_lista_do_windows_incompleta_so_avisa() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    let sistema = Falso::novo();
+    sistema.programas_incompletos.store(true, Ordering::Relaxed);
+    so_o_aviso_de_restos(&rodar(&arv, sistema.as_ref(), futuro()));
 }
 
 // --- Parte A da Tarefa 5: PATH normalizado, processos e extensões ---
@@ -1900,6 +1986,48 @@ fn caso12_git_indice_conferido() {
     assert_eq!(respostas(&projeto, "node_modules"), (false, Some(true)));
 }
 
+/// `git read-tree` grava as datas zeradas; um índice cortado nesse trecho
+/// termina em zeros.
+#[test]
+fn caso12_git_indice_de_read_tree() {
+    precisa_de_git!();
+    let temp = tempfile::tempdir().unwrap();
+    let projeto = temp.path().join("projeto");
+    projeto_com_modulos(&projeto);
+    git_init(&projeto);
+    git_no(&projeto, &["add", "-f", ".gitignore", "node_modules/a.js"]);
+    git_no(
+        &projeto,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "t",
+        ],
+    );
+    git_no(&projeto, &["read-tree", "HEAD"]);
+    let indice = projeto.join(".git").join("index");
+    let inteiro = fs::read(&indice).unwrap();
+    for n in 12..inteiro.len() {
+        // Só os cortes que terminam em zeros: os outros não batem a soma.
+        if !inteiro[..n].ends_with(&[0; 20]) {
+            continue;
+        }
+        fs::write(&indice, &inteiro[..n]).unwrap();
+        assert_ne!(
+            sistema::git_versionados_real(&projeto, "node_modules"),
+            Some(false),
+            "cortado em {n} de {}",
+            inteiro.len()
+        );
+    }
+    fs::write(&indice, &inteiro).unwrap();
+    assert_eq!(respostas(&projeto, "node_modules"), (false, Some(true)));
+}
+
 /// Com `index.skipHash` o Git grava zeros no lugar da soma do índice.
 #[test]
 fn caso12_git_indice_skiphash() {
@@ -1911,6 +2039,9 @@ fn caso12_git_indice_skiphash() {
     git_no(&projeto, &["config", "index.skipHash", "true"]);
     assert_eq!(respostas(&projeto, "node_modules"), (true, Some(false)));
     git_no(&projeto, &["add", "-f", "node_modules/a.js"]);
+    assert_eq!(respostas(&projeto, "node_modules"), (false, Some(true)));
+    // Versão 4 do índice (nomes abreviados), também sem a soma.
+    git_no(&projeto, &["update-index", "--index-version", "4"]);
     assert_eq!(respostas(&projeto, "node_modules"), (false, Some(true)));
 }
 

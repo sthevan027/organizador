@@ -47,10 +47,10 @@ export const CENARIOS: readonly { id: Cenario; nome: string }[] = [
   { id: "path_ilegivel", nome: "PATH ilegível" },
 ];
 
-/** O que o motor manda no lugar dos restos quando não lê o PATH. */
+/** O que o motor manda no lugar dos restos quando não confere as pastas de programas. */
 const SEM_PATH: Partial<Item> = {
   explicacao:
-    "Não deu para ler a lista de pastas de programas do Windows (PATH). Por segurança, não procuramos restos de programas desta vez.",
+    "Não deu para conferir todas as pastas de programas do Windows. Por segurança, não procuramos restos de programas desta vez.",
   motivo_listagem: null,
   grupo: "so_para_saber",
   destino: null,

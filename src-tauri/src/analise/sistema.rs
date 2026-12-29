@@ -24,7 +24,9 @@ pub trait Sistema: Sync {
     /// listar.
     fn caminhos_de_processos(&self) -> Option<Vec<PathBuf>>;
     /// Programas instalados, segundo o Windows.
-    fn programas(&self) -> Vec<Programa>;
+    /// Programas instalados e se a lista está completa (`false` se alguma
+    /// parte dela não pôde ser lida).
+    fn programas(&self) -> (Vec<Programa>, bool);
     /// O Git do projeto ignora `alvo` (pasta dentro de `projeto`)?
     fn git_ignora(&self, projeto: &Path, alvo: &str) -> bool;
     /// O Git do projeto versiona algum arquivo dentro de `alvo`? `None` quando
@@ -240,13 +242,57 @@ pub(super) fn raiz_do_repositorio(projeto: &Path, alvo: &str) -> Option<PathBuf>
 }
 
 /// O índice termina com a soma SHA-1 do que vem antes; sem bater, é "não sei".
-/// Zeros no lugar da soma é o que o Git grava com `index.skipHash`.
+/// Zeros no lugar da soma é o que o Git grava com `index.skipHash`; como um
+/// índice cortado também pode terminar em zeros, aí as entradas têm de caber.
 fn indice_inteiro(indice: &[u8]) -> bool {
     let Some(corte) = indice.len().checked_sub(20) else {
         return false;
     };
     let (conteudo, soma) = indice.split_at(corte);
-    soma == [0; 20] || sha1(conteudo).is_some_and(|s| s == soma)
+    if soma == [0; 20] {
+        return entradas_cabem(conteudo).is_some();
+    }
+    sha1(conteudo).is_some_and(|s| s == soma)
+}
+
+/// As entradas que o cabeçalho anuncia, e as extensões depois delas, ocupam o
+/// índice exatamente até o fim.
+fn entradas_cabem(indice: &[u8]) -> Option<()> {
+    let numero = |p: usize| Some(u32::from_be_bytes(indice.get(p..p + 4)?.try_into().ok()?));
+    let versao = numero(4)?;
+    if !indice.starts_with(b"DIRC") || !(2..=4).contains(&versao) {
+        return None;
+    }
+    let mut p = 12;
+    for _ in 0..numero(8)? {
+        // 62 bytes fixos; mais 2 quando a entrada tem marcas extras.
+        let fixo = if indice.get(p + 60)? & 0x40 == 0 {
+            62
+        } else {
+            64
+        };
+        let mut nome = p + fixo;
+        if versao == 4 {
+            // Antes do nome, quantos bytes aproveitar do anterior.
+            while indice.get(nome)? & 0x80 != 0 {
+                nome += 1;
+            }
+            nome += 1;
+        }
+        let fim = nome + indice.get(nome..)?.iter().position(|&b| b == 0)?;
+        p = if versao == 4 {
+            fim + 1
+        } else {
+            // Completada com zeros até um múltiplo de 8.
+            p + (fim - p + 8) / 8 * 8
+        };
+    }
+    while p < indice.len() {
+        p = p
+            .checked_add(8)?
+            .checked_add(usize::try_from(numero(p + 4)?).ok()?)?;
+    }
+    (p == indice.len()).then_some(())
 }
 
 #[cfg(windows)]
@@ -472,28 +518,49 @@ impl Sistema for SistemaReal {
     }
 
     #[cfg(windows)]
-    fn programas(&self) -> Vec<Programa> {
+    fn programas(&self) -> (Vec<Programa>, bool) {
         use winreg::enums::{
             HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
         };
         use winreg::RegKey;
         const CAMINHO: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
+        // Valor de outro tipo (`ERROR_BAD_FILE_TYPE`): não é um nome de programa.
+        let sem_nome = |e: &std::io::Error| {
+            e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(222)
+        };
         let mut lista: Vec<Programa> = Vec::new();
+        let mut completa = true;
         let bases = [
             (HKEY_LOCAL_MACHINE, KEY_READ | KEY_WOW64_64KEY),
             (HKEY_LOCAL_MACHINE, KEY_READ | KEY_WOW64_32KEY),
             (HKEY_CURRENT_USER, KEY_READ),
         ];
         for (raiz, acesso) in bases {
-            let Ok(chave) = RegKey::predef(raiz).open_subkey_with_flags(CAMINHO, acesso) else {
-                continue;
+            let chave = match RegKey::predef(raiz).open_subkey_with_flags(CAMINHO, acesso) {
+                Ok(c) => c,
+                Err(e) => {
+                    completa &= e.kind() == std::io::ErrorKind::NotFound;
+                    continue;
+                }
             };
-            for nome in chave.enum_keys().flatten() {
-                let Ok(sub) = chave.open_subkey_with_flags(&nome, KEY_READ) else {
-                    continue;
+            for nome in chave.enum_keys() {
+                let Ok(nome) = nome else {
+                    completa = false;
+                    break;
                 };
-                let Ok(exibicao) = sub.get_value::<String, _>("DisplayName") else {
-                    continue;
+                let sub = match chave.open_subkey_with_flags(&nome, KEY_READ) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        completa &= e.kind() == std::io::ErrorKind::NotFound;
+                        continue;
+                    }
+                };
+                let exibicao = match sub.get_value::<String, _>("DisplayName") {
+                    Ok(n) => n,
+                    Err(e) => {
+                        completa &= sem_nome(&e);
+                        continue;
+                    }
                 };
                 // Atualizações e componentes aparecem aqui, mas não são programas.
                 if sub.get_value::<u32, _>("SystemComponent").unwrap_or(0) == 1
@@ -514,12 +581,12 @@ impl Sistema for SistemaReal {
                 }
             }
         }
-        lista
+        (lista, completa)
     }
 
     #[cfg(not(windows))]
-    fn programas(&self) -> Vec<Programa> {
-        Vec::new()
+    fn programas(&self) -> (Vec<Programa>, bool) {
+        (Vec::new(), true)
     }
 
     fn git_ignora(&self, projeto: &Path, alvo: &str) -> bool {
@@ -581,6 +648,22 @@ fn entradas(path: &str) -> impl Iterator<Item = &str> {
         .filter(|t| !t.is_empty())
 }
 
+#[cfg(windows)]
+const DA_PESSOA: [&str; 12] = [
+    "USERNAME",
+    "USERDOMAIN",
+    "USERDOMAIN_ROAMINGPROFILE",
+    "USERDNSDOMAIN",
+    "LOGONSERVER",
+    "SESSIONNAME",
+    "CLIENTNAME",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "HOMESHARE",
+    "TEMP",
+    "TMP",
+];
+
 /// Valor de uma variável usada no PATH do registro. Vem só do Windows: pastas
 /// conhecidas e as variáveis gravadas no registro. Nunca do ambiente deste
 /// processo, que quem abriu o app pode ter mudado.
@@ -602,6 +685,10 @@ fn variavel_confiavel(nome: &str, do_usuario: bool) -> Option<String> {
         .then(|| ler(HKEY_CURRENT_USER, "Environment"))
         .flatten()
         .or_else(|| {
+            // Estes mudam com a pessoa ou a sessão: o da máquina não serve.
+            if DA_PESSOA.iter().any(|n| nome.eq_ignore_ascii_case(n)) {
+                return None;
+            }
             ler(
                 HKEY_LOCAL_MACHINE,
                 r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
@@ -663,6 +750,19 @@ mod testes_do_path {
         for t in [r"%NAO_EXISTE%\bin", "%VOLTA%", r"%BASE%\%NAO_EXISTE%"] {
             assert_eq!(expandir(t, &valor, 0), None, "{t}");
         }
+    }
+
+    #[test]
+    fn variavel_da_pessoa_nao_vem_da_maquina() {
+        for nome in ["USERNAME", "username", "TEMP", "tmp"] {
+            assert_eq!(variavel_confiavel(nome, false), None, "{nome}");
+        }
+        for nome in ["USERNAME", "username"] {
+            let valor = variavel_confiavel(nome, true);
+            assert_ne!(valor.as_deref(), Some("SYSTEM"), "{nome}");
+        }
+        let valor = |nome: &str| variavel_confiavel(nome, false);
+        assert_eq!(expandir(r"C:\pastas\%USERNAME%\bin", &valor, 0), None);
     }
 
     #[test]
