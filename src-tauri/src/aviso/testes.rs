@@ -648,6 +648,22 @@ fn prender_config(s: &Servico, pasta: &std::path::Path) -> (Vec<u8>, std::fs::Fi
 
 #[cfg(windows)]
 #[test]
+fn arquivo_preso_que_solta_logo_e_lido_na_nova_tentativa() {
+    let (pasta, _ag, s) = servico();
+    let (_antes, preso) = prender_config(&s, pasta.path());
+    let soltar = std::thread::spawn(move || {
+        std::thread::sleep(Dur::from_millis(5));
+        drop(preso);
+    });
+    let a = Armazem::novo(pasta.path().to_path_buf());
+    assert_eq!(a.mudar(|g| g.config.hora = 7), Ok(()));
+    soltar.join().unwrap();
+    assert_eq!(a.ler().config.hora, 7);
+    assert!(a.ler().config.ligado);
+}
+
+#[cfg(windows)]
+#[test]
 fn sem_conseguir_ler_o_servico_nao_mexe_na_tarefa() {
     let (pasta, ag, s) = servico();
     let (antes, preso) = prender_config(&s, pasta.path());

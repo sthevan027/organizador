@@ -31,7 +31,7 @@ import {
 import { PARTES } from "./partes";
 
 export type Cenario = "normal" | "vazio" | "erro_analise" | "analise_velha" | "admin_negado" | "lista_mudou" | "resultado_incerto"
-  | "atualizacao" | "atualizacao_sem_internet" | "atualizacao_negada";
+  | "atualizacao" | "atualizacao_sem_internet" | "atualizacao_negada" | "path_ilegivel";
 
 export const CENARIOS: readonly { id: Cenario; nome: string }[] = [
   { id: "normal", nome: "Tudo certo" },
@@ -44,7 +44,20 @@ export const CENARIOS: readonly { id: Cenario; nome: string }[] = [
   { id: "atualizacao", nome: "Versão nova disponível" },
   { id: "atualizacao_sem_internet", nome: "Sem internet para atualizar" },
   { id: "atualizacao_negada", nome: "Atualização: permissão negada" },
+  { id: "path_ilegivel", nome: "PATH ilegível" },
 ];
+
+/** O que o motor manda no lugar dos restos quando não lê o PATH. */
+const SEM_PATH: Partial<Item> = {
+  explicacao:
+    "Não deu para ler a lista de pastas de programas do Windows (PATH). Por segurança, não procuramos restos de programas desta vez.",
+  motivo_listagem: null,
+  grupo: "so_para_saber",
+  destino: null,
+  tamanho_bytes: 0,
+  quantidade_arquivos: 0,
+  sub_itens: [],
+};
 
 const MB = 1_000_000;
 const GB = 1_000_000_000;
@@ -258,7 +271,12 @@ export function criarMotorExemplo(opcoes: OpcoesExemplo = {}): MotorExemplo {
       analise_id: id,
       criada_em: new Date(criada).toISOString(),
       valida_ate: new Date(criada + VALIDADE_ANALISE_MINUTOS * 60_000).toISOString(),
-      itens: cenario === "vazio" ? [] : itensDeExemplo(),
+      itens:
+        cenario === "vazio"
+          ? []
+          : itensDeExemplo().map((i) =>
+              cenario === "path_ilegivel" && i.codigo === "restos_programas" ? { ...i, ...SEM_PATH } : i,
+            ),
     };
   }
 

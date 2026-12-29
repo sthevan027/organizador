@@ -186,12 +186,21 @@ impl Armazem {
 
     /// `Err` só quando o arquivo existe (ou pode existir) e não deu para ler.
     /// Sem arquivo, ou com conteúdo que não se entende, vale o padrão.
+    /// Outra falha costuma ser passageira (o arquivo está sendo trocado ou
+    /// preso por um instante), então tenta mais duas vezes antes de desistir.
     fn tentar_ler(&self) -> Result<Guardado, Falhou> {
-        match fs::read(self.pasta.join(NOME_ARQUIVO)) {
-            Ok(b) => Ok(serde_json::from_slice(&b).unwrap_or_else(|_| guardado_padrao())),
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(guardado_padrao()),
-            Err(_) => Err(Falhou),
+        let caminho = self.pasta.join(NOME_ARQUIVO);
+        for tentativa in 1..=3 {
+            match fs::read(&caminho) {
+                Ok(b) => {
+                    return Ok(serde_json::from_slice(&b).unwrap_or_else(|_| guardado_padrao()))
+                }
+                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(guardado_padrao()),
+                Err(_) if tentativa < 3 => std::thread::sleep(std::time::Duration::from_millis(20)),
+                Err(_) => {}
+            }
         }
+        Err(Falhou)
     }
 
     fn existe(&self) -> bool {

@@ -10,7 +10,7 @@ import {
   type EstadoAvisoSemanal,
   type ResumoLimpeza,
 } from "./contrato";
-import { nomeDaUnidade } from "./selecao";
+import { nomeDaUnidade, soAviso } from "./selecao";
 import { Atualizacao, instalandoAtualizacao } from "./atualizacao";
 import { AnaliseVazia, Analisando, ErroTela } from "./telas/Analisando";
 import { AvisoSemanal } from "./telas/Aviso";
@@ -274,7 +274,13 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
       );
       break;
     case "vazio":
-      corpo = <AnaliseVazia onAnalisar={() => void controle.analisar()} onInicio={irInicio} />;
+      corpo = (
+        <AnaliseVazia
+          aviso={analise?.itens.find(soAviso)?.explicacao}
+          onAnalisar={() => void controle.analisar()}
+          onInicio={irInicio}
+        />
+      );
       break;
     case "lista":
       corpo = analise ? (

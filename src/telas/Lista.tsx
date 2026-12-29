@@ -15,6 +15,7 @@ import {
   marcadosDoItem,
   podeMarcar,
   proximoIndice,
+  soAviso,
   totaisMarcados,
   type Marcados,
 } from "../selecao";
@@ -79,7 +80,7 @@ export function Lista(p: ListaProps) {
       return novo;
     });
 
-  const folhas: Folha[] = itens.flatMap((item) =>
+  const folhas: Folha[] = itens.filter((i) => !soAviso(i)).flatMap((item) =>
     (item.sub_itens.length > 0 ? item.sub_itens : [item]).map((x) => ({
       codigo: x.codigo,
       nome: x === item ? item.nome : `${item.nome}: ${x.nome}`,
@@ -164,7 +165,7 @@ export function Lista(p: ListaProps) {
       lado={
         <div className="b-grupos" role="group" aria-label="Grupos">
           {comItens.map((g) => {
-            const doGrupo = itensDoGrupo(p.analise, g);
+            const doGrupo = itensDoGrupo(p.analise, g).filter((i) => !soAviso(i));
             const comMarca = doGrupo.filter((i) =>
               i.sub_itens.length > 0 ? marcadosDoItem(p.analise, i, p.marcados) > 0 : p.marcados.has(i.codigo),
             ).length;
@@ -184,14 +185,18 @@ export function Lista(p: ListaProps) {
                 <span className="b-gtxt">
                   <span className="b-gtop">
                     <span>{TITULO_GRUPO[g]}</span>
-                    <span className="num">{formatarBytes(doGrupo.reduce((t, i) => t + i.tamanho_bytes, 0))}</span>
+                    {doGrupo.length ? (
+                      <span className="num">{formatarBytes(doGrupo.reduce((t, i) => t + i.tamanho_bytes, 0))}</span>
+                    ) : null}
                   </span>
-                  <span className="b-gcont">
-                    {contar(doGrupo.length, "item", "itens")}
-                    {g === "so_para_saber"
-                      ? ""
-                      : `, ${comMarca ? contar(comMarca, "marcado", "marcados") : "nada marcado"}`}
-                  </span>
+                  {doGrupo.length ? (
+                    <span className="b-gcont">
+                      {contar(doGrupo.length, "item", "itens")}
+                      {g === "so_para_saber"
+                        ? ""
+                        : `, ${comMarca ? contar(comMarca, "marcado", "marcados") : "nada marcado"}`}
+                    </span>
+                  ) : null}
                 </span>
               </button>
             );
@@ -264,7 +269,9 @@ export function Lista(p: ListaProps) {
           </Caixa>
         ) : null}
 
-        <Mapa folhas={folhas} saber={saber} alvo={alvo} onApontar={setAlvo} onEscolher={escolherBloco} />
+        {folhas.length ? (
+          <Mapa folhas={folhas} saber={saber} alvo={alvo} onApontar={setAlvo} onEscolher={escolherBloco} />
+        ) : null}
 
         <ul className="itens">
           {itens.map((item) => (
@@ -308,6 +315,20 @@ function LinhaItem({
   const verificando = p.verificando.has(item.codigo);
   const aviso = AVISO_POR_CODIGO[item.codigo];
   const mostrarArquivos = !soSaber && item.quantidade_arquivos > 0;
+
+  if (soAviso(item)) {
+    return (
+      <li className="item" data-item={item.codigo}>
+        <div className="linha">
+          <span />
+          <span className="nome">{item.nome}</span>
+        </div>
+        <div className="detalhes">
+          <p>{item.explicacao}</p>
+        </div>
+      </li>
+    );
+  }
 
   return (
     <li className={`item${bloqueado ? " bloqueado" : ""}`} data-linha data-item={item.codigo}>

@@ -19,6 +19,8 @@ Fonte em código: `src-tauri/src/contrato.rs` (Rust) e `src/contrato.ts` (TypeSc
 - um item **sem** sub-itens (`temporarios_usuario`), ou
 - um **sub-item** (`downloads_antigos_01`).
 
+Se o motor não conseguir ler o PATH do Windows, `restos_programas` vem como aviso: `so_para_saber`, tamanho e quantidade 0, sem `sub_itens`, `destino` nem `acao`. A tela mostra só o nome e a `explicacao`, sem tamanho, fora das somas e contagens; uma análise só com ele conta como sem nada para limpar.
+
 Itens com `sub_itens` (downloads, possíveis restos de programas, pastas de compilação, `node_modules`) nunca vêm marcados e o código do item **não vale** (`item_tem_sub_itens`). `tamanho_bytes` e `quantidade_arquivos` do item são a soma dos sub-itens. Códigos são únicos na análise inteira.
 
 ## Itens

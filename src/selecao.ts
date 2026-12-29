@@ -72,6 +72,11 @@ export function totalLimpavel(analise: Analise): number {
   return analise.itens.filter((i) => i.grupo !== "so_para_saber").reduce((s, i) => s + i.tamanho_bytes, 0);
 }
 
+/** Item que só avisa que os restos não foram procurados (PATH ilegível): sem tamanho, fora das contagens. */
+export function soAviso(item: Item): boolean {
+  return item.codigo === "restos_programas" && item.grupo === "so_para_saber";
+}
+
 export function itensDoGrupo(analise: Analise, grupo: Item["grupo"]): Item[] {
   return analise.itens.filter((i) => i.grupo === grupo);
 }

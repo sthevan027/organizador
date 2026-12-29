@@ -1322,7 +1322,16 @@ fn sem_conseguir_ler_o_path_nao_lista_nenhum_resto() {
     arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
     let sistema = Falso::com_path(Vec::new(), None);
     let s = rodar(&arv, sistema.as_ref(), futuro());
-    assert!(achar(&s.itens, "restos_programas").is_none());
+    // Só o aviso: sem pastas, sem tamanho e sem ação.
+    let item = achar(&s.itens, "restos_programas").expect("aviso do PATH");
+    assert_eq!(item.grupo, Grupo::SoParaSaber);
+    assert_eq!(
+        item.explicacao,
+        "Não deu para ler a lista de pastas de programas do Windows (PATH). Por segurança, não procuramos restos de programas desta vez."
+    );
+    assert!(item.sub_itens.is_empty() && item.acao.is_none() && item.destino.is_none());
+    assert_eq!((item.tamanho_bytes, item.quantidade_arquivos), (0, 0));
+    assert!(!item.vem_marcado);
     // Com o PATH legível, a mesma pasta aparece.
     let s = rodar(&arv, Falso::novo().as_ref(), futuro());
     assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);

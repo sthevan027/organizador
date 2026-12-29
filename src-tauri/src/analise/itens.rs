@@ -1099,8 +1099,19 @@ pub(super) fn tem_executavel(pasta: &Path, ctx: &mut Contexto) -> Result<bool, C
 
 fn restos_programas(c: &mut Corpo) -> Result<(), Cancelado> {
     let agora = c.agora();
-    // Sem o PATH não dá para saber o que está em uso: não lista nenhum resto.
+    // Sem o PATH não dá para saber o que está em uso: não lista nenhum resto,
+    // só conta para a pessoa por quê.
     let Some(pastas_path) = c.sistema.pastas_do_path() else {
+        let def = Def::nova(
+            "restos_programas",
+            "Possíveis restos de programas",
+            "Não deu para ler a lista de pastas de programas do Windows (PATH). Por segurança, não procuramos restos de programas desta vez.",
+            None,
+            Grupo::SoParaSaber,
+            None,
+        );
+        let item = montar(&def, Medida::default(), None, false, Vec::new(), None);
+        c.guardar(item, Verif::default());
         return Ok(());
     };
     let path: Vec<String> = pastas_path.iter().map(|p| chave_de_pasta(p)).collect();
