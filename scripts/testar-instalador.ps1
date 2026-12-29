@@ -160,11 +160,35 @@ $guardados = @('aviso.json', 'historico.json', 'outro.txt', 'sub\outro.txt')
 
 switch ($Passo) {
   'recusa' {
-    $fora = 'C:\varrebit-fora'
-    $p = Start-Process -FilePath $Instalador -ArgumentList '/S', "/D=$fora" -Wait -PassThru
-    Write-Host "instalador saiu com codigo $($p.ExitCode)"
-    if ($p.ExitCode -eq 0) { Erro 'o instalador aceitou uma pasta fora de Program Files' }
-    if (Test-Path (Join-Path $fora 'varrebit.exe')) { Erro 'arquivos foram copiados para fora de Program Files' }
+    function Recusar([string]$destino) {
+      $p = Start-Process -FilePath $Instalador -ArgumentList '/S', "/D=$destino" -Wait -PassThru
+      Write-Host "$destino : instalador saiu com codigo $($p.ExitCode)"
+      if ($p.ExitCode -ne 2) { Erro "$destino : esperava codigo 2, veio $($p.ExitCode)" }
+      if (Test-Path (Join-Path $destino 'varrebit.exe')) { Erro "arquivos foram copiados para $destino" }
+    }
+    $nova = 'C:\varrebit-fora'
+    Recusar $nova
+    if (Test-Path $nova) { Erro 'a pasta criada pelo instalador ficou' }
+
+    $cheia = 'C:\varrebit-fora-cheia'
+    New-Item -ItemType Directory -Force $cheia | Out-Null
+    Set-Content (Join-Path $cheia 'guardar.txt') 'guardar'
+    Recusar $cheia
+    if ((Get-Content (Join-Path $cheia 'guardar.txt') -ErrorAction SilentlyContinue) -ne 'guardar') { Erro 'a pasta com arquivo mudou' }
+
+    # Juncao para pasta vazia e para pasta com arquivo: ficam o atalho e o destino.
+    foreach ($caso in 'vazio', 'cheio') {
+      $destino = "C:\varrebit-destino-$caso"
+      $juncao = "C:\varrebit-juncao-$caso"
+      New-Item -ItemType Directory -Force $destino | Out-Null
+      if ($caso -eq 'cheio') { Set-Content (Join-Path $destino 'guardar.txt') 'guardar' }
+      New-Item -ItemType Junction -Path $juncao -Target $destino | Out-Null
+      Recusar $juncao
+      $item = Get-Item $juncao -Force -ErrorAction SilentlyContinue
+      if (-not $item -or -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Erro "a juncao devia ter ficado: $juncao" }
+      if (-not (Test-Path $destino)) { Erro "o destino da juncao sumiu: $destino" }
+      if ($caso -eq 'cheio' -and -not (Test-Path (Join-Path $destino 'guardar.txt'))) { Erro "sumiu o arquivo do destino: $destino" }
+    }
     if (@(ChavesDeProgramas).Count -gt 0) { Erro 'ficou entrada em Programas instalados' }
   }
   'semear' {
@@ -247,7 +271,14 @@ switch ($Passo) {
       try {
         $app = ComoUsuario $exe '--remover-aviso --apagar-dados'
         $sinal = $false
+        $limite = (Get-Date).AddSeconds(60)
         while (-not $app.HasExited) {
+          if ((Get-Date) -ge $limite) {
+            Erro 'arquivo preso: o app nao terminou em 60 s'
+            $app.Kill()
+            $app.WaitForExit()
+            break
+          }
           try {
             $m = $null
             if ([Threading.Mutex]::TryOpenExisting('Local\varrebit-dados-ficaram', [ref]$m)) { $sinal = $true; $m.Dispose() }

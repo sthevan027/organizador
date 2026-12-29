@@ -34,7 +34,11 @@ Se o computador não tiver o WebView2 (componente da Microsoft que mostra a tela
 app), o instalador o baixa: a primeira instalação precisa de internet. Sem internet
 nesse caso, o app não é instalado.
 
-O instalador só aceita pastas dentro de `Program Files`.
+O instalador só aceita pastas dentro de `Program Files`. Fora dela, ele não instala
+nada e sai com o código 2; com `/S`, sem nenhuma mensagem na tela. A pasta de destino
+é removida se ficar vazia. Limites: uma pasta vazia que já existia também pode sumir,
+e as pastas-mãe criadas pelo `/D=` ficam. Pasta com arquivos, junção e o destino dela
+ficam como estão.
 
 Instalação silenciosa (para quem administra): `Varrebit_<versão>_x64-setup.exe /S`.
 
