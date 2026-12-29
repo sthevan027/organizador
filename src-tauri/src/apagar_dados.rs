@@ -27,7 +27,7 @@ const CONHECIDOS: [&str; 4] = [
 ];
 
 /// O navegador embutido pode levar uns segundos para soltar os arquivos.
-const TENTATIVAS: u32 = 16;
+const TENTATIVAS: u32 = 100_000;
 
 /// Código de saída quando o app abre com administrador na desinstalação.
 pub const COM_ADMINISTRADOR: i32 = 3;
