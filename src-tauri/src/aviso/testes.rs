@@ -609,3 +609,24 @@ fn servico_com_falha_devolve_agendamento_falhou_e_guarda_a_config_antiga() {
     assert_eq!(e.codigo, CodigoErro::AgendamentoFalhou);
     assert!(!s.estado().config.ligado, "a config antiga ficou");
 }
+
+#[cfg(windows)]
+#[test]
+fn sem_conseguir_ler_nao_grava_o_padrao_por_cima() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let pasta = tempfile::tempdir().unwrap();
+    let arquivo = pasta.path().join("aviso.json");
+    let a = Armazem::novo(pasta.path().to_path_buf());
+    a.mudar(|g| g.config.hora = 7).unwrap();
+    let antes = std::fs::read(&arquivo).unwrap();
+    // Só `FILE_SHARE_DELETE`: a leitura falha, mas trocar o arquivo ainda daria.
+    let preso = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(4)
+        .open(&arquivo)
+        .unwrap();
+    assert!(std::fs::read(&arquivo).is_err());
+    assert_eq!(a.mudar(|g| g.config.minuto = 45), Err(Falhou));
+    drop(preso);
+    assert_eq!(std::fs::read(&arquivo).unwrap(), antes);
+}

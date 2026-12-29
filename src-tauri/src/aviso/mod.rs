@@ -22,6 +22,7 @@ use crate::contrato::{
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDateTime, TimeZone, Utc, Weekday};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -157,6 +158,13 @@ fn config_padrao() -> ConfigAvisoSemanal {
     }
 }
 
+fn guardado_padrao() -> Guardado {
+    Guardado {
+        config: config_padrao(),
+        ultimo_resultado: None,
+    }
+}
+
 /// Arquivo `aviso.json` na pasta do app. Escrita atômica (arquivo provisório).
 pub struct Armazem {
     pasta: PathBuf,
@@ -171,14 +179,19 @@ impl Armazem {
         }
     }
 
+    /// Para mostrar: na dúvida, o padrão. Quem vai gravar usa `tentar_ler`.
     fn ler(&self) -> Guardado {
-        fs::read(self.pasta.join(NOME_ARQUIVO))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or(Guardado {
-                config: config_padrao(),
-                ultimo_resultado: None,
-            })
+        self.tentar_ler().unwrap_or_else(|_| guardado_padrao())
+    }
+
+    /// `Err` só quando o arquivo existe (ou pode existir) e não deu para ler.
+    /// Sem arquivo, ou com conteúdo que não se entende, vale o padrão.
+    fn tentar_ler(&self) -> Result<Guardado, Falhou> {
+        match fs::read(self.pasta.join(NOME_ARQUIVO)) {
+            Ok(b) => Ok(serde_json::from_slice(&b).unwrap_or_else(|_| guardado_padrao())),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(guardado_padrao()),
+            Err(_) => Err(Falhou),
+        }
     }
 
     fn existe(&self) -> bool {
@@ -199,7 +212,8 @@ impl Armazem {
     fn mudar(&self, f: impl FnOnce(&mut Guardado)) -> Result<(), Falhou> {
         // Ler, mudar e gravar na mesma trava: duas mudanças não se atropelam.
         let _trava = self.escrita.lock().unwrap_or_else(|e| e.into_inner());
-        let mut g = self.ler();
+        // Sem ler o que está gravado, não grava o padrão por cima.
+        let mut g = self.tentar_ler()?;
         f(&mut g);
         self.gravar(&g)
     }
