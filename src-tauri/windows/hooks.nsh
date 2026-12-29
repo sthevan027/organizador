@@ -2,6 +2,7 @@
 
 ; O app é instalado só dentro de Program Files (vale também para /D=).
 !macro NSIS_HOOK_PREINSTALL
+  DeleteRegKey HKCU "Software\Classes\varrebit-aviso"
   GetFullPathName $0 "$INSTDIR"
   StrLen $1 "$PROGRAMFILES64\"
   StrCpy $2 "$0" $1

@@ -147,6 +147,10 @@ pub fn sem_prefixo(p: &Path) -> PathBuf {
 /// Atalho de pasta ou de arquivo: link simbólico, junção ou qualquer ponto de
 /// reanálise (inclui arquivos só na nuvem). Nada disso é seguido nem contado.
 pub fn eh_atalho(meta: &fs::Metadata) -> bool {
+    if meta.len() != u64::MAX {
+        return false;
+    }
+
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;

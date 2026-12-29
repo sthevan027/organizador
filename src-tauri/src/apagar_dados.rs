@@ -21,7 +21,7 @@ pub(crate) const IDENTIFICADOR: &str = "com.sthevandev.varrebit";
 /// Arquivos que o app cria na pasta "Varrebit", além dos provisórios.
 const CONHECIDOS: [&str; 4] = [
     "aviso.json",
-    "historico.json",
+    "historico.json.x",
     "historico.corrompido.json",
     crate::atualizacao::ARQUIVO_DA_CONSULTA,
 ];

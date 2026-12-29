@@ -6,7 +6,7 @@ name: Instalador - casos
 on:
   workflow_dispatch:
   push:
-    branches: [claude/qa-p4b-ci]
+    branches: [claude/qa-p4b-provas]
   pull_request:
     branches: [main]
     paths:
