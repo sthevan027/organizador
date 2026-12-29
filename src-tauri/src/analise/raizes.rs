@@ -22,6 +22,12 @@ pub struct Raizes {
     pub disco: PathBuf,
     /// `Program Files` e `Program Files (x86)`.
     pub program_files: Vec<PathBuf>,
+    /// O Windows não informou `Program Files`: não dá para saber tudo o que
+    /// está instalado.
+    pub sem_program_files: bool,
+    /// Pasta de programas do usuário, como o Windows a conhece. `None` quando
+    /// ele não informa (ela pode nunca ter sido criada).
+    pub programas_do_usuario: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +65,8 @@ impl Raizes {
             program_data: raiz.join("ProgramData"),
             disco: raiz.to_path_buf(),
             program_files: vec![raiz.join("Program Files")],
+            sem_program_files: false,
+            programas_do_usuario: None,
         })
     }
 
@@ -212,12 +220,15 @@ fn bases_do_windows() -> Option<Raizes> {
     let windows = pasta_do_windows()?;
     // A raiz do disco do Windows: `C:\`.
     let disco: PathBuf = windows.components().take(2).collect();
+    let (program_files, sem_program_files) = programas_do_windows();
     Some(Raizes {
         usuario: pasta_conhecida(&FOLDERID_Profile)?,
         local_appdata: pasta_conhecida(&FOLDERID_LocalAppData)?,
         appdata: pasta_conhecida(&FOLDERID_RoamingAppData)?,
         program_data: pasta_program_data(&disco)?,
-        program_files: pastas_de_programas(),
+        program_files,
+        sem_program_files,
+        programas_do_usuario: programas_do_usuario(),
         windows,
         disco,
     })
@@ -254,14 +265,26 @@ fn bases_do_windows() -> Option<Raizes> {
 /// `Program Files` e `Program Files (x86)`, como o Windows os conhece.
 #[cfg(windows)]
 pub(super) fn pastas_de_programas() -> Vec<PathBuf> {
+    programas_do_windows().0
+}
+
+#[cfg(windows)]
+fn programas_do_windows() -> (Vec<PathBuf>, bool) {
     use windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86};
-    let mut pastas: Vec<PathBuf> = Vec::new();
-    for id in [FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86] {
-        if let Some(p) = pasta_conhecida(&id).filter(|p| !pastas.contains(p)) {
-            pastas.push(p);
-        }
-    }
-    pastas
+    juntar_programas(
+        pasta_conhecida(&FOLDERID_ProgramFiles),
+        pasta_conhecida(&FOLDERID_ProgramFilesX86),
+    )
+}
+
+/// As pastas informadas, sem repetir, e se faltou a principal. A x86 pode não
+/// existir.
+#[cfg(windows)]
+fn juntar_programas(principal: Option<PathBuf>, x86: Option<PathBuf>) -> (Vec<PathBuf>, bool) {
+    let sem_principal = principal.is_none();
+    let mut pastas: Vec<PathBuf> = principal.into_iter().collect();
+    pastas.extend(x86.filter(|p| !pastas.contains(p)));
+    (pastas, sem_principal)
 }
 
 /// A pasta que o Windows informa para os nomes de variável mais comuns no PATH
@@ -341,6 +364,21 @@ mod testes_windows {
         }
         let saida = String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned();
         assert!(saida.contains(&esperado), "{esperado}\n{saida}");
+    }
+
+    #[test]
+    fn so_a_falta_da_pasta_principal_de_programas_conta() {
+        let (principal, x86) = (PathBuf::from(r"Z:\Programas"), PathBuf::from(r"Z:\X86"));
+        let juntar = juntar_programas;
+        assert_eq!(juntar(None, Some(x86.clone())), (vec![x86.clone()], true));
+        assert_eq!(
+            juntar(Some(principal.clone()), None),
+            (vec![principal.clone()], false)
+        );
+        assert_eq!(
+            juntar(Some(principal.clone()), Some(principal.clone())),
+            (vec![principal], false)
+        );
     }
 
     #[test]

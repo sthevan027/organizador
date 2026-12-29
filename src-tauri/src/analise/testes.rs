@@ -1423,6 +1423,54 @@ fn restos_com_lista_do_windows_incompleta_so_avisa() {
     so_o_aviso_de_restos(&rodar(&arv, sistema.as_ref(), futuro()));
 }
 
+fn restos_com_raizes(raizes: &Raizes) -> Saida {
+    let cancelar = AtomicBool::new(false);
+    match analisar(raizes, Falso::novo().as_ref(), futuro(), &cancelar, |_| {}) {
+        Ok(saida) => saida,
+        Err(_) => panic!("a análise não devia ser cancelada"),
+    }
+}
+
+#[test]
+fn restos_sem_a_pasta_principal_de_programas_so_avisa() {
+    let arv = Arvore::nova();
+    arv.arquivo("usuario/AppData/Roaming/SoDados/dados.bin", 2 * MIB);
+    let mut raizes = arv.raizes();
+    raizes.sem_program_files = true;
+    so_o_aviso_de_restos(&restos_com_raizes(&raizes));
+}
+
+#[test]
+fn restos_soma_a_pasta_de_programas_informada_a_fixa() {
+    let arv = Arvore::nova();
+    for nome in ["NaFixa", "NaOutra", "SoDados"] {
+        arv.arquivo(
+            &format!("usuario/AppData/Roaming/{nome}/dados.bin"),
+            2 * MIB,
+        );
+    }
+    arv.pasta("usuario/AppData/Local/Programs/NaFixa");
+    arv.pasta("outro/Apps/NaOutra");
+    let mut raizes = arv.raizes();
+
+    raizes.programas_do_usuario = Some(arv.caminho("outro/Apps"));
+    let s = restos_com_raizes(&raizes);
+    assert_eq!(nomes_dos_restos(&s), vec!["SoDados".to_string()]);
+
+    // A mesma pasta fixa, ou uma que ainda não existe: sem aviso.
+    for informada in ["usuario/AppData/Local/Programs", "nao-criada"] {
+        raizes.programas_do_usuario = Some(arv.caminho(informada));
+        let mut nomes = nomes_dos_restos(&restos_com_raizes(&raizes));
+        nomes.sort();
+        assert_eq!(nomes, vec!["NaOutra".to_string(), "SoDados".to_string()]);
+    }
+
+    // Existe e não dá para listar.
+    arv.arquivo("ilegivel", 10);
+    raizes.programas_do_usuario = Some(arv.caminho("ilegivel"));
+    so_o_aviso_de_restos(&restos_com_raizes(&raizes));
+}
+
 // --- Parte A da Tarefa 5: PATH normalizado, processos e extensões ---
 
 /// Nome curto 8.3 de uma pasta, se o volume gera. `None` quando não gera.

@@ -1116,12 +1116,15 @@ fn aviso_sem_restos(c: &mut Corpo) {
 /// ser montada por inteiro.
 fn nomes_instalados(c: &mut Corpo) -> Result<Option<Vec<String>>, Cancelado> {
     let (programas, completa) = c.programas();
-    if !completa {
+    if !completa || c.raizes.sem_program_files {
         return Ok(None);
     }
     let mut instalados: Vec<String> = programas.iter().map(|p| normalizar(&p.nome)).collect();
     let mut pastas_de_programas = c.raizes.program_files.clone();
-    pastas_de_programas.push(c.raizes.local_appdata.join("Programs"));
+    let fixa = c.raizes.local_appdata.join("Programs");
+    let informada = c.raizes.programas_do_usuario.clone();
+    pastas_de_programas.extend(informada.filter(|p| *p != fixa));
+    pastas_de_programas.push(fixa);
     for base in &pastas_de_programas {
         let Some(nomes) = nomes_das_pastas(base, &mut c.ctx)? else {
             return Ok(None);
