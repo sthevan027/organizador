@@ -86,7 +86,12 @@ impl Raizes {
 /// Não é atalho, ou é um que só muda a pasta de disco ou de lugar.
 #[cfg(windows)]
 fn atalho_aceito(pasta: &std::path::Path) -> bool {
-    let e_atalho = std::fs::symlink_metadata(pasta).is_ok_and(|m| super::varredura::eh_atalho(&m));
+    let e_atalho = match std::fs::symlink_metadata(pasta) {
+        Ok(m) => super::varredura::eh_atalho(&m),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        // Não deu para saber: não usa a pasta.
+        Err(_) => return false,
+    };
     !e_atalho
         || std::fs::canonicalize(pasta).is_ok_and(|destino| {
             super::sistema::em_disco_local(&destino)
@@ -297,6 +302,14 @@ pub(super) fn programas_do_usuario() -> Option<PathBuf> {
 #[cfg(all(test, windows))]
 mod testes_windows {
     use super::*;
+
+    #[test]
+    fn so_pasta_que_nao_existe_conta_como_sem_atalho() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(atalho_aceito(&dir.path().join("nao-existe")));
+        // Nome inválido: o Windows recusa a consulta com outro erro.
+        assert!(!atalho_aceito(&dir.path().join("a<b")));
+    }
 
     #[test]
     fn as_bases_nao_mudam_com_as_variaveis_de_ambiente() {

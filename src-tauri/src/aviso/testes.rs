@@ -630,3 +630,60 @@ fn sem_conseguir_ler_nao_grava_o_padrao_por_cima() {
     drop(preso);
     assert_eq!(std::fs::read(&arquivo).unwrap(), antes);
 }
+
+/// Grava uma configuração e prende o arquivo: a leitura falha, a troca não.
+#[cfg(windows)]
+fn prender_config(s: &Servico, pasta: &std::path::Path) -> (Vec<u8>, std::fs::File) {
+    use std::os::windows::fs::OpenOptionsExt;
+    s.aplicar(config(true)).unwrap();
+    let arquivo = pasta.join("aviso.json");
+    let antes = std::fs::read(&arquivo).unwrap();
+    let preso = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(4)
+        .open(&arquivo)
+        .unwrap();
+    (antes, preso)
+}
+
+#[cfg(windows)]
+#[test]
+fn sem_conseguir_ler_o_servico_nao_mexe_na_tarefa() {
+    let (pasta, ag, s) = servico();
+    let (antes, preso) = prender_config(&s, pasta.path());
+    for ligado in [false, true] {
+        let mut nova = config(ligado);
+        nova.hora = 7;
+        assert_eq!(s.aplicar(nova).unwrap_err().codigo, CodigoErro::Interno);
+        assert_eq!(*ag.tarefa.lock().unwrap(), Some(config(true)));
+    }
+    drop(preso);
+    assert_eq!(
+        std::fs::read(pasta.path().join("aviso.json")).unwrap(),
+        antes
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn sem_conseguir_ler_a_remocao_devolve_1_e_nao_grava() {
+    let (pasta, ag, s) = servico();
+    let (antes, preso) = prender_config(&s, pasta.path());
+    let armazem = Armazem::novo(pasta.path().to_path_buf());
+    assert_eq!(remover_aviso(&armazem, ag.as_ref()), 1);
+    assert!(!ag.existe(), "a tarefa sai mesmo assim");
+    drop(preso);
+    assert_eq!(
+        std::fs::read(pasta.path().join("aviso.json")).unwrap(),
+        antes
+    );
+}
+
+#[test]
+fn conteudo_invalido_nao_impede_salvar() {
+    let (pasta, _ag, s) = servico();
+    std::fs::write(pasta.path().join("aviso.json"), "{ pela metade").unwrap();
+    assert!(!s.estado().config.ligado);
+    s.aplicar(config(true)).unwrap();
+    assert_eq!(s.estado().config, config(true));
+}

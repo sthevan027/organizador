@@ -275,6 +275,11 @@ impl Servico {
     /// recusar, devolve `agendamento_falhou` e a configuração antiga fica.
     pub fn aplicar(&self, config: ConfigAvisoSemanal) -> Result<EstadoAvisoSemanal, ErroContrato> {
         validar_config_aviso(&config)?;
+        // Ler antes: se não der, a tarefa nem é tocada e não fica diferente
+        // do que está gravado.
+        self.armazem
+            .tentar_ler()
+            .map_err(|_| ErroContrato::novo(CodigoErro::Interno))?;
         let feito = if config.ligado {
             self.agendador.criar(&config)
         } else {
