@@ -5,6 +5,8 @@ name: Instalador - casos
 # admin-apagando. Nao e verificacao obrigatoria: pulado pelo filtro nao e prova.
 on:
   workflow_dispatch:
+  push:
+    branches: [claude/qa-p4b-ci]
   pull_request:
     branches: [main]
     paths:
@@ -37,7 +39,7 @@ jobs:
           persist-credentials: false
       # So para o caso do app antigo junto do novo: o ultimo commit antes da troca de nome.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'push'
         with:
           persist-credentials: false
           ref: 46a17506282070a6e124d2568b4a51efcc056e66
@@ -56,7 +58,7 @@ jobs:
       - name: Instaladores e testes
         shell: pwsh
         env:
-          TODOS: ${{ github.event_name != 'pull_request' }}
+          TODOS: ${{ github.event_name != 'push' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -97,7 +99,7 @@ jobs:
           path: ${{ runner.temp }}/instaladores
           retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'push'
         with:
           name: qa-ensaio-atualizacao
           path: ${{ runner.temp }}/ensaio-atualizacao
@@ -112,7 +114,7 @@ jobs:
       matrix:
         # Listas fixas: nada vindo do PR entra aqui.
         caso: >-
-          ${{ fromJSON(github.event_name == 'pull_request'
+          ${{ fromJSON(github.event_name == 'push'
           && '["juncoes","atualizacao","admin-apagando"]'
           || '["admin-apagando","admin-mantendo","comum-outro-admin","executar-como-admin","shell-elevado","sem-area-sistema","sem-area-sem-explorer","mensagem-arquivo-preso","espera-30s","atualizacao","juncoes","duas-contas","antigo-sai","novo-sai","contas","sistema","historico","guia","atualizacao-app","tela-atualizacao"]') }}
     steps:
@@ -155,4 +157,4 @@ jobs:
         with:
           name: qa-resultado-${{ matrix.caso }}
           path: ${{ runner.temp }}/resultado
-          retention-days: ${{ github.event_name == 'pull_request' && 3 || 14 }}
+          retention-days: ${{ github.event_name == 'push' && 3 || 14 }}
