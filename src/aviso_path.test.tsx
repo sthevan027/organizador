@@ -66,6 +66,17 @@ describe("aviso do PATH na lista", () => {
     expect(botao).not.toMatch(/\d|class="num"|b-gcont/);
     expect(html).not.toContain('class="mapa"');
   });
+
+  it("vem no topo do grupo, mesmo sendo o último na análise", async () => {
+    const { analise } = await analisar();
+    const aviso = analise.itens.find(soAviso)!;
+    const outros = analise.itens.filter((i) => !soAviso(i));
+    const linhas = (h: string) => [...h.matchAll(/<li[^>]*data-item="([^"]+)"/g)].map((m) => m[1]);
+    const semAviso = linhas(lista({ ...analise, itens: outros }));
+    expect(semAviso.length).toBeGreaterThan(1);
+
+    expect(linhas(lista({ ...analise, itens: [...outros, aviso] }))).toEqual([aviso.codigo, ...semAviso]);
+  });
 });
 
 describe("análise só com o aviso do PATH", () => {
@@ -100,5 +111,4 @@ describe("análise só com o aviso do PATH", () => {
     expect(html).toContain(TEXTO);
     expect(html).not.toContain("em ordem");
   });
-
 });

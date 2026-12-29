@@ -69,7 +69,7 @@ export function Lista(p: ListaProps) {
   const nada = totais.quantidade === 0;
   const comItens = ORDEM_GRUPOS.filter((g) => itensDoGrupo(p.analise, g).length > 0);
   const grupo = escolhido && comItens.includes(escolhido) ? escolhido : (comItens[0] ?? "seguro");
-  const itens = itensDoGrupo(p.analise, grupo);
+  const itens = itensDoGrupo(p.analise, grupo).sort((a, b) => Number(soAviso(b)) - Number(soAviso(a)));
   const saber = grupo === "so_para_saber";
 
   const mudar = (id: string, aberto: boolean) =>
