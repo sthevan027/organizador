@@ -90,6 +90,11 @@ export function App({ motor, topo }: { motor: Motor; topo?: ReactNode }) {
     document.querySelector<HTMLElement>("main h1")?.focus();
   }, [tela.t]);
 
+  // Uma limpeza vai mudar o total: o Início volta a ler antes de mostrar qualquer valor.
+  useEffect(() => {
+    if (tela.t === "limpando") setUltima(undefined);
+  }, [tela.t]);
+
   // Início: última limpeza e estado do aviso semanal.
   useEffect(() => {
     if (tela.t !== "inicio") return;

@@ -115,7 +115,7 @@ Lista fixa: hoje só `abrir_desinstalar` (abre a tela de desinstalar programas d
 
 ### Motivos de pulo (`MotivoPulo`)
 
-`em_uso`, `recente`, `atalho_para_fora`, `mudou_desde_analise`, `sem_permissao`, `admin_negado`, `resultado_incerto`, `navegador_aberto`, `cancelado`, `nao_eh_de_projeto`, `ja_nao_existe`, `lixeira_recusou`, `nao_cabe_na_lixeira`. Os que só existem em código: `recente` (arquivo mexido há pouco), `atalho_para_fora` (atalho/junção que aponta para fora da pasta analisada) e `nao_eh_de_projeto` (pasta de compilação sem arquivo de projeto ao lado, ou não ignorada pelo Git), `ja_nao_existe` (o item sumiu entre a análise e a limpeza; não é erro e não soma bytes) e `lixeira_recusou` (o Windows não aceitou mandar para a Lixeira, ex.: caminho com mais de 259 caracteres; o item fica onde estava e nunca é apagado de vez no lugar) e `nao_cabe_na_lixeira` (o item, medido inteiro sem seguir atalhos, passa de 90% da capacidade da Lixeira do volume, ou a capacidade não pôde ser lida: o motor não envia, para o Windows não apagar de vez; o item fica onde estava).
+`em_uso`, `recente`, `atalho_para_fora`, `mudou_desde_analise`, `sem_permissao`, `admin_negado`, `resultado_incerto`, `navegador_aberto`, `cancelado`, `nao_eh_de_projeto`, `ja_nao_existe`, `lixeira_recusou`, `nao_cabe_na_lixeira`. Os que só existem em código: `recente` (arquivo mexido há pouco), `atalho_para_fora` (atalho/junção que aponta para fora da pasta analisada) e `nao_eh_de_projeto` (pasta de compilação ou `node_modules` sem arquivo de projeto ao lado, não ignorada pelo Git, com `.git` dentro ou que não pôde ser lida inteira; na limpeza, também quando tem arquivo versionado ou o Git não respondeu), `ja_nao_existe` (o item sumiu entre a análise e a limpeza; não é erro e não soma bytes) e `lixeira_recusou` (o Windows não aceitou mandar para a Lixeira, ex.: caminho com mais de 259 caracteres; o item fica onde estava e nunca é apagado de vez no lugar) e `nao_cabe_na_lixeira` (o item, medido inteiro sem seguir atalhos, passa de 90% da capacidade da Lixeira do volume, ou a capacidade não pôde ser lida: o motor não envia, para o Windows não apagar de vez; o item fica onde estava).
 
 Para pasta de compilação e `node_modules`, o motor considera os arquivos `.gitignore`, as regras globais do Git e o índice do repositório. Regra só em `.git/info/exclude` não conta, e worktree, submódulo ou repositório ainda sem índice não são oferecidos.
 
@@ -196,14 +196,14 @@ A tela não fala com a internet nem com o plugin de atualização: só com os do
 | Comando | Entrada | Saída |
 |---|---|---|
 | `procurar_atualizacao` | `{ automatica }` | `EstadoAtualizacao` |
-| `instalar_atualizacao` | , | , (o app fecha, instala e reabre sozinho) |
+| `instalar_atualizacao` | `{ versao }` | , (o app fecha, instala e reabre sozinho) |
 
 `EstadoAtualizacao`: `{ situacao, versao_atual, versao_nova?, novidades? }`, com `situacao` em `em_dia`, `disponivel` ou `erro`. `versao_nova` e `novidades` só existem em `disponivel`.
 
 - `automatica: true` é a procura ao abrir o app: vai à internet no máximo uma vez por dia; antes disso devolve o último resultado guardado (só `em_dia` e `disponivel` são guardados; `erro` não conta como procura do dia). `automatica: false` é o botão: procura na hora.
 - `situacao: "erro"` (sem internet, por exemplo): na procura automática a tela não mostra nada; no botão, "Não consegui verificar agora".
 - `novidades` é texto de fora do app: mostrar como texto puro, nunca como HTML ou link clicável.
-- `instalar_atualizacao` só é chamada depois do clique da pessoa. Antes de fechar, o Windows pede permissão de administrador.
+- `instalar_atualizacao` só é chamada depois do clique da pessoa. `versao` é a `versao_nova` que ela viu: o motor consulta de novo e só instala essa. Antes de fechar, o Windows pede permissão de administrador.
 
 Evento `progresso_atualizacao`: `{ baixado, total }`, em bytes. `total` pode ser `null` (barra indeterminada).
 
@@ -215,4 +215,5 @@ Erros de `instalar_atualizacao`:
 | `atualizacao_em_andamento` | já há uma instalação em curso. `iniciar_analise`, `limpar` e `religar_hibernacao` também respondem isto enquanto ela durar |
 | `atualizacao_indisponivel` | não há versão maior, ou não deu para consultar ou baixar |
 | `atualizacao_recusada` | o arquivo baixado não passou nas conferências. Nada foi executado |
+| `atualizacao_mudou` | a versão disponível já não é a de `versao`. Nada foi baixado; a tela procura de novo e pede outro clique |
 | `admin_negado` | a permissão do Windows foi negada. Nada mudou |

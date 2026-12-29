@@ -12,7 +12,8 @@ export type FaseAtualizacao =
   | { t: "procurando" }
   | { t: "em_dia" }
   | { t: "erro_procura" }
-  | ({ t: "disponivel" } & VersaoNova)
+  /** `mudou`: saiu outra versão depois do clique, e a pessoa precisa confirmar de novo. */
+  | ({ t: "disponivel"; mudou?: boolean } & VersaoNova)
   | ({ t: "baixando"; baixado: number; total: number | null } & VersaoNova)
   | ({ t: "instalando" } & VersaoNova)
   | ({ t: "erro_instalar"; codigo: CodigoErro } & VersaoNova);
@@ -110,10 +111,18 @@ export class Atualizacao {
     this.mudar({ fase: { t: "baixando", versao, novidades, baixado: 0, total: null } });
     try {
       await this.pronto;
-      await this.motor.instalarAtualizacao();
+      await this.motor.instalarAtualizacao(versao);
       this.mudar({ fase: { t: "instalando", versao, novidades } });
     } catch (e) {
-      this.mudar({ fase: { t: "erro_instalar", codigo: comoErroContrato(e).codigo, versao, novidades } });
+      const codigo = comoErroContrato(e).codigo;
+      if (codigo !== "atualizacao_mudou") {
+        this.mudar({ fase: { t: "erro_instalar", codigo, versao, novidades } });
+        return;
+      }
+      this.mudar({ fase: { t: "nao_procurou" } });
+      await this.procurar(false);
+      const nova = this.lerEstado().fase;
+      if (nova.t === "disponivel") this.mudar({ fase: { ...nova, mudou: true } });
     }
   }
 

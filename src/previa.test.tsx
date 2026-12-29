@@ -158,7 +158,7 @@ describe("resultado que não dá para confirmar", () => {
     const html = renderToStaticMarkup(<ResultadoTela resultado={resultado} onAnalisarDeNovo={nada} onHistorico={nada} />);
     expect(TEXTO_PULO.resultado_incerto).toBe(INCERTO);
     expect(html).toContain(INCERTO);
-    expect(html).toContain("Sem confirmação de que foi apagado");
+    expect(html).toContain("<strong>Sem confirmação: 6,0 GB</strong>");
     expect(html).toContain("Nenhuma exclusão foi confirmada.");
     expect(html).not.toContain(TEXTO_PULO.admin_negado);
     expect(html).not.toMatch(/Ficou sem apagar|Nada foi apagado|>ficou /);

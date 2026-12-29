@@ -83,7 +83,7 @@ export function AvisoSemanal({ estado, erro, salvando, versao = 0, onSalvar, onT
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!lendo) onSalvar({ ligado, dia, hora, minuto });
+          if (!lendo && !salvando) onSalvar({ ligado, dia, hora, minuto });
         }}
       >
         {/* Enquanto a configuração real não chegou, os campos nem aparecem: valores padrão pareceriam a configuração de verdade. */}
@@ -128,7 +128,8 @@ export function AvisoSemanal({ estado, erro, salvando, versao = 0, onSalvar, onT
           </label>
         </p>
         <p className="acoes">
-          <button type="submit" className="botao primario" disabled={salvando}>
+          {/* aria-disabled em vez de disabled: o foco fica no botão enquanto salva. */}
+          <button type="submit" className="botao primario" aria-disabled={salvando || undefined}>
             {salvando ? "Salvando..." : "Salvar"}
           </button>
         </p>

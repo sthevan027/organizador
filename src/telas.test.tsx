@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Analise, PreviaLimpeza, ResultadoLimpeza } from "./contrato";
 import { criarMotorExemplo, type Cenario } from "./motorExemplo";
 import { marcarGrupoSeguro } from "./selecao";
@@ -11,21 +11,27 @@ import { ReligarHibernacao, religarAoEntrarNaTela } from "./telas/Hibernacao";
 import { AvisoSemanal } from "./telas/Aviso";
 import { AVISO_POR_CODIGO } from "./textos";
 import { Limpando, ResultadoTela } from "./telas/Limpeza";
+import { formatarBytes } from "./formato";
 
 const nada = () => {};
-const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// O motor de exemplo anda por temporizadores. Com o relógio falso, o teste não
+// depende da velocidade da máquina (no Windows, cada espera real custa ~15 ms).
+async function semEsperar<T>(iniciar: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  try {
+    const iniciado = await iniciar();
+    await vi.runAllTimersAsync();
+    return iniciado;
+  } finally {
+    vi.useRealTimers();
+  }
+}
 
 async function analisar(cenario: Cenario = "normal") {
   const motor = criarMotorExemplo({ passoMs: 0, cenario });
-  const { analise_id } = await motor.iniciarAnalise();
-  for (let i = 0; i < 300; i++) {
-    try {
-      return { motor, analise: await motor.resultadoAnalise(analise_id) };
-    } catch {
-      await esperar(1);
-    }
-  }
-  throw new Error("sem análise");
+  const { analise_id } = await semEsperar(() => motor.iniciarAnalise());
+  return { motor, analise: await motor.resultadoAnalise(analise_id) };
 }
 
 function lista(analise: Analise, extra: Partial<Parameters<typeof Lista>[0]> = {}) {
@@ -136,20 +142,13 @@ async function limpar(cenario: Cenario, codigos?: string[]) {
   const { motor, analise } = await analisar(cenario);
   const marcados = codigos ?? [...marcarGrupoSeguro(analise, new Set())];
   const previa = await motor.previaLimpeza({ analise_id: analise.analise_id, codigos: marcados });
-  const { limpeza_id } = await motor.limpar({
+  const { limpeza_id } = await semEsperar(() => motor.limpar({
     analise_id: analise.analise_id,
     previa_id: previa.previa_id,
     codigos: marcados,
     confirmacao: { confirmado: true, bytes_exibidos: previa.bytes_total },
-  });
-  for (let i = 0; i < 300; i++) {
-    try {
-      return { previa, resultado: await motor.resultadoLimpeza(limpeza_id), analise };
-    } catch {
-      await esperar(1);
-    }
-  }
-  throw new Error("sem resultado");
+  }));
+  return { previa, resultado: await motor.resultadoLimpeza(limpeza_id), analise };
 }
 
 describe("confirmação e resultado", () => {
@@ -376,5 +375,55 @@ describe("tarefa 8: hibernação e passos com administrador", () => {
     const comum = renderToStaticMarkup(<Limpando {...props} progresso={prog("temporarios_usuario")} />);
     expect(comum).not.toContain("não para no meio");
     expect(comum).toContain("Cancelar limpeza");
+  });
+});
+
+describe("resultado com item sem confirmação", () => {
+  const religar = { estado: { t: "parado" } as const, onReligar: nada };
+  const tela = (r: Parameters<typeof ResultadoTela>[0]["resultado"]) =>
+    renderToStaticMarkup(<ResultadoTela resultado={r} onAnalisarDeNovo={nada} onHistorico={nada} religar={religar} />);
+
+  it("o título não diz concluída, os totais saem separados e dá para religar", async () => {
+    const { resultado } = await limpar("resultado_incerto", ["temporarios_usuario", "hibernacao"]);
+    const html = tela(resultado);
+    expect(html).toContain("Limpeza terminou sem confirmar tudo");
+    expect(html).not.toContain("Limpeza concluída");
+    expect(html).toContain(`Ficou sem apagar: ${formatarBytes(20_000_000)}.`);
+    expect(html).toContain(`<strong>Sem confirmação: ${formatarBytes(6_400_000_000)}</strong>`);
+    expect(html).toContain("Não sabemos se foi apagado.");
+    expect(html.indexOf("Liberado de verdade")).toBeLessThan(html.indexOf("Sem confirmação:"));
+    expect(html.indexOf("Sem confirmação:")).toBeLessThan(html.indexOf("Enviado para a Lixeira"));
+    expect(html).toContain("Sem confirmação (1)");
+    expect(html.indexOf("Sem confirmação (1)")).toBeLessThan(html.indexOf("Pulados (") >>> 0);
+    expect(html).not.toContain('class="boneco');
+    expect(html).not.toContain('class="fita');
+    expect(html).toContain("Não deu para confirmar se a hibernação foi desligada.");
+    expect(html).toContain("Religar hibernação");
+    expect(html).not.toContain("ficaram desligadas");
+  });
+
+  it("limpeza parada com item sem confirmação e 0 bytes: lista o item, sem bloco de total nem Pulados", async () => {
+    const { resultado } = await limpar("resultado_incerto", ["temporarios_usuario", "hibernacao"]);
+    const pulados = resultado.pulados
+      .filter((x) => x.motivo === "resultado_incerto")
+      .map((x) => ({ ...x, bytes_nao_apagados: 0 }));
+    const html = tela({ ...resultado, estado: "cancelada", pulados, bytes_nao_apagados: 0 });
+    expect(html).toContain("Limpeza parada");
+    expect(html).toContain("Sem confirmação (1)");
+    expect(html).toContain(pulados[0]!.nome);
+    expect(html).not.toContain("Sem confirmação:");
+    expect(html).not.toContain("Pulados");
+    expect(html).not.toContain('class="boneco');
+    expect(html).not.toContain('class="fita');
+  });
+
+  it("sem dúvida nenhuma, segue concluída e sem a segunda linha", async () => {
+    const { resultado } = await limpar("normal", ["temporarios_usuario"]);
+    const html = tela(resultado);
+    expect(html).toContain("Limpeza concluída");
+    expect(html).not.toContain("Sem confirmação");
+    expect(html).toContain('class="boneco');
+    expect(html).toContain('class="fita');
+    expect(html).not.toContain("Religar hibernação");
   });
 });

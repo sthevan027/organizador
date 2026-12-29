@@ -35,6 +35,15 @@ export function manterFocoNoClique(e: { target: unknown; currentTarget: unknown;
   if (e.target === e.currentTarget) e.preventDefault();
 }
 
+/** Devolve o foco a quem abriu a janela. Se a tela mudou de largura, o botão foi recriado: vale o de mesmo texto. */
+export function devolverFoco(quemAbriu: unknown, rotulo: string | null | undefined, doc?: Pick<Document, "querySelectorAll">) {
+  const alvo = quemAbriu as HTMLElement | null;
+  if (!alvo?.focus) return;
+  if (alvo.isConnected) return alvo.focus();
+  const botoes = Array.from((doc ?? document).querySelectorAll<HTMLButtonElement>("main button"));
+  botoes.find((b) => b.textContent === rotulo)?.focus();
+}
+
 export function JanelaPermissao({
   children,
   classeContinuar,
@@ -54,15 +63,16 @@ export function JanelaPermissao({
 
   // Lido no primeiro desenho, quando o foco ainda está no botão que abriu a janela.
   const [quemAbriu] = useState(() => (typeof document === "undefined" ? null : document.activeElement));
+  const [rotulo] = useState(() => quemAbriu?.textContent);
 
   useEffect(() => {
     janela.current?.showModal();
     voltar.current?.focus();
     return () => {
       janela.current?.close();
-      if (quemAbriu instanceof HTMLElement) quemAbriu.focus();
+      devolverFoco(quemAbriu, rotulo);
     };
-  }, [quemAbriu]);
+  }, [quemAbriu, rotulo]);
 
   return (
     <dialog

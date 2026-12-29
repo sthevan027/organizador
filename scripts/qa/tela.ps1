@@ -166,7 +166,7 @@ httpd.serve_forever()
   # 4c. Ja em andamento e operacao em andamento (o motor responde; a tela tem de explicar).
   Anunciar $novo $assinatura 'parado'
   Reabrir; EsperarTela "Versão $maior disponível" | Out-Null
-  Js "(() => { __TAURI_INTERNALS__.invoke('instalar_atualizacao').catch(() => {}); return 1 })()" | Out-Null
+  Js "(() => { __TAURI_INTERNALS__.invoke('instalar_atualizacao', { versao: '$maior' }).catch(() => {}); return 1 })()" | Out-Null
   Start-Sleep 5
   Clicar 'Atualizar agora'
   ErroNaTela 'em-andamento' 'Uma atualização está sendo instalada.' 30 -SemClique
@@ -182,7 +182,7 @@ httpd.serve_forever()
 
   # 5a. Analise em andamento pela tela: procurar e atualizar ficam desligados, com o motivo.
   Reabrir; EsperarTela "Versão $maior disponível" | Out-Null
-  $r = (Js "(async () => { __t.clica('Analisar o disco'); await __t.ate('espere a análise', 10); const b = __t.botoes(); const clicou = __t.clica('Procurar atualização'); await new Promise(r => setTimeout(r, 500)); const depois = document.querySelector('h1')?.innerText; let e = 'aceitou'; try { await __TAURI_INTERNALS__.invoke('instalar_atualizacao') } catch (x) { e = x.codigo } return { b, depois, e, texto: document.querySelector('main').innerText } })()").ok
+  $r = (Js "(async () => { __t.clica('Analisar o disco'); await __t.ate('espere a análise', 10); const b = __t.botoes(); const clicou = __t.clica('Procurar atualização'); await new Promise(r => setTimeout(r, 500)); const depois = document.querySelector('h1')?.innerText; let e = 'aceitou'; try { await __TAURI_INTERNALS__.invoke('instalar_atualizacao', { versao: '$maior' }) } catch (x) { e = x.codigo } return { b, depois, e, texto: document.querySelector('main').innerText } })()").ok
   Conferir 'analise pela tela: atualizacao desligada' '[off], motivo, recusa do motor' (($r.b -contains 'Procurar atualização [off]') -and $r.texto -match 'espere a análise terminar' -and $r.depois -ne 'Atualização' -and $r.e -eq 'atualizacao_bloqueada_por_operacao') "botoes=$($r.b -join '|') titulo=$($r.depois) motor=$($r.e)"
 
   # 3b. Barra de progresso com total e sem total.
@@ -225,7 +225,7 @@ httpd.serve_forever()
   $sel = (Js "(async () => { const c = [...document.querySelectorAll('input[type=checkbox]')].filter(c => !c.disabled && !c.checked); c.forEach(x => { if (!x.checked && !x.disabled) x.click() }); await new Promise(r => setTimeout(r, 2000)); __t.clica('Limpar selecionados'); await new Promise(r => setTimeout(r, 4000)); return { n: c.length, b: __t.botoes() } })()").ok
   Write-Host "selecionados=$($sel.n) botoes=$($sel.b -join ' | ')"
   Foto2 'confirmacao' | Out-Null
-  $r = (Js "(async () => { let bt; for (let i = 0; i < 60; i++) { bt = document.querySelector('button.perigo'); if (bt && !bt.disabled) break; await new Promise(r => setTimeout(r, 500)) } if (!bt || bt.disabled) return { semBotao: __t.botoes() }; bt.click(); await new Promise(r => setTimeout(r, 500)); const ps = document.querySelectorAll('button.perigo'); if (ps.length > 1) ps[ps.length - 1].click(); await __t.ate('espere a limpeza', 10); const b = __t.botoes(); __t.clica('Procurar atualização'); await new Promise(r => setTimeout(r, 300)); const h = document.querySelector('h1')?.innerText; let e = 'aceitou'; try { await __TAURI_INTERNALS__.invoke('instalar_atualizacao') } catch (x) { e = x.codigo } return { b, h, e, texto: document.querySelector('main').innerText } })()").ok
+  $r = (Js "(async () => { let bt; for (let i = 0; i < 60; i++) { bt = document.querySelector('button.perigo'); if (bt && !bt.disabled) break; await new Promise(r => setTimeout(r, 500)) } if (!bt || bt.disabled) return { semBotao: __t.botoes() }; bt.click(); await new Promise(r => setTimeout(r, 500)); const ps = document.querySelectorAll('button.perigo'); if (ps.length > 1) ps[ps.length - 1].click(); await __t.ate('espere a limpeza', 10); const b = __t.botoes(); __t.clica('Procurar atualização'); await new Promise(r => setTimeout(r, 300)); const h = document.querySelector('h1')?.innerText; let e = 'aceitou'; try { await __TAURI_INTERNALS__.invoke('instalar_atualizacao', { versao: '$maior' }) } catch (x) { e = x.codigo } return { b, h, e, texto: document.querySelector('main').innerText } })()").ok
   Conferir 'limpeza pela tela: atualizacao desligada' 'motivo, sem sair da limpeza, recusa do motor' ($r.texto -match 'espere a limpeza terminar' -and ($r.b -contains 'Procurar atualização [off]') -and $r.h -ne 'Atualização' -and $r.e -eq 'atualizacao_bloqueada_por_operacao') "titulo=$($r.h) motor=$($r.e) botoes=$($r.b -join '|') $($r.semBotao -join '|')"
   Foto2 'limpando' | Out-Null
   FecharApp

@@ -317,6 +317,7 @@ export type CodigoErro =
   | "atualizacao_bloqueada_por_operacao"
   | "atualizacao_em_andamento"
   | "atualizacao_indisponivel"
+  | "atualizacao_mudou"
   | "atualizacao_recusada"
   | "nao_implementado"
   | "interno";
@@ -479,6 +480,7 @@ export const CODIGOS_ERRO: readonly CodigoErro[] = [
   "atualizacao_bloqueada_por_operacao",
   "atualizacao_em_andamento",
   "atualizacao_indisponivel",
+  "atualizacao_mudou",
   "atualizacao_recusada",
   "nao_implementado",
   "interno",

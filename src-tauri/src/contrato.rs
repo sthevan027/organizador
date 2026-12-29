@@ -784,6 +784,8 @@ pub enum CodigoErro {
     AtualizacaoIndisponivel,
     /// O arquivo baixado não passou nas conferências: nada foi executado.
     AtualizacaoRecusada,
+    /// A versão à venda já não é a que a pessoa viu: nada é baixado.
+    AtualizacaoMudou,
     /// Comando existe no contrato, mas o motor ainda não o implementa.
     NaoImplementado,
     Interno,

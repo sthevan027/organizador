@@ -27,10 +27,10 @@ button,select {font:inherit;color:inherit}
 .app select {min-height:40px;padding:var(--e2) var(--e3);margin:2px}
 .botao:active {transform:translateY(1px)}
 .botao.primario {background:var(--acao);color:var(--sobre-acao);--c:var(--acao)}
-.botao.primario:active {background:var(--acao-forte);--c:var(--acao-forte)}
+.botao.primario:not([aria-disabled=true]):active {background:var(--acao-forte);--c:var(--acao-forte)}
 .botao.grande {min-height:48px;padding:var(--e3) var(--e5);font-size:var(--t-secao)}
 .botao.perigo {background:var(--perigo);color:var(--sobre-perigo);--c:var(--perigo)}
-.botao.perigo:active {background:var(--perigo-forte);--c:var(--perigo-forte)}
+.botao.perigo:not([aria-disabled=true]):active {background:var(--perigo-forte);--c:var(--perigo-forte)}
 .botao:disabled,.botao[aria-disabled=true],.app select:disabled {background:var(--papel);color:var(--suave);--c:var(--linha);cursor:not-allowed;transform:none}
 .texto-botao {border:0;background:none;padding:var(--e1) var(--e2);margin:0 -8px;min-height:32px;white-space:nowrap;color:var(--tinta-acao);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;cursor:pointer;display:inline-flex;align-items:center;gap:var(--e2)}
 .texto-botao:focus-visible {outline-offset:0}
@@ -127,8 +127,8 @@ input[type=checkbox]:not([role=switch]):focus-visible {outline-offset:2px}
 .campos label {display:grid;gap:var(--e1);font-weight:600}
 @media (hover:hover) {
   .botao:enabled:not(.primario,.perigo,[aria-disabled=true]):hover {background:var(--marcado)}
-  .botao.primario:enabled:hover {background:var(--acao-forte);--c:var(--acao-forte)}
-  .botao.perigo:enabled:hover {background:var(--perigo-forte);--c:var(--perigo-forte)}
+  .botao.primario:enabled:not([aria-disabled=true]):hover {background:var(--acao-forte);--c:var(--acao-forte)}
+  .botao.perigo:enabled:not([aria-disabled=true]):hover {background:var(--perigo-forte);--c:var(--perigo-forte)}
   .texto-botao:hover {text-decoration-thickness:2px}
   .linha:not(.marcada):hover {background:var(--folha)}
 }
@@ -315,8 +315,11 @@ input[role=switch] {width:40px;height:20px;accent-color:var(--acao);cursor:point
 label:has(>[role=switch]) {display:inline-flex;align-items:center;gap:var(--e2);min-height:44px}
 .religar {margin-top:var(--e4)}
 .app p.acoes {margin-top:var(--e5)}
-.app .fita+.colunas h2 {margin-top:var(--e4)}
-.app .fita+.colunas section>h2:first-child {margin-top:0}
+/* Sem a fita (resultado sem confirmação), as colunas não colam nos botões. */
+.app p.acoes+.colunas {margin-top:var(--e4)}
+.app :is(.fita,p.acoes)+.colunas {row-gap:var(--e4)}
+.app :is(.fita,p.acoes)+.colunas h2 {margin-top:var(--e4)}
+.app :is(.fita,p.acoes)+.colunas section>h2:first-child {margin-top:0}
 .app .conteudo>.miolo>.fita,.app section>.fita {margin:var(--e4) 0}
 .app .miolo>form+h2,.app .miolo>.lista-simples,.app .miolo>p:has(>.botao) {margin-top:var(--e5)}
 .aviso-item {font-weight:600}
