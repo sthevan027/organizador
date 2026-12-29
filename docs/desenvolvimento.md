@@ -38,6 +38,13 @@ de `.github/workflows/app.yml`, com `scripts/testar-instalador.ps1`, que se recu
 do GitHub Actions). O CI também guarda o instalador como artefato (`varrebit-instalador-teste`);
 nada é publicado.
 
+Os casos do app instalado ficam em `.github/workflows/instalador-casos.yml`. À mão, rodam todos.
+Num PR para a `main` que mexe no instalador, no apagamento de dados, na atualização, no
+`Cargo.*`, nos scripts de teste ou nos workflows, rodam só `juncoes`, `atualizacao` e
+`admin-apagando`; `comum-outro-admin` segue manual. Essa verificação não é obrigatória
+(pulada pelo filtro, ficaria pendente e travaria o merge): **"pulado" não é prova** de que
+os casos passam.
+
 Ganchos em `src-tauri/windows/hooks.nsh`:
 
 - instalar: só aceita pasta dentro de Program Files (vale também para `/D=`);

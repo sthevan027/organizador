@@ -1,11 +1,31 @@
 name: Instalador - casos
 
 # Casos do app instalado em maquinas descartaveis, sempre no commit da execucao. Sem segredos.
+# A mao roda todos os casos. No PR que mexe nos caminhos abaixo, so juncoes, atualizacao e
+# admin-apagando. Nao e verificacao obrigatoria: pulado pelo filtro nao e prova.
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src-tauri/windows/**'
+      - 'src-tauri/tauri*.json'
+      - 'src-tauri/src/apagar_dados.rs'
+      - 'src-tauri/src/lib.rs'
+      - 'src-tauri/src/atualizacao.rs'
+      - 'src-tauri/Cargo.*'
+      - 'scripts/testar-instalador.ps1'
+      - 'scripts/ensaio-atualizacao.ps1'
+      - 'scripts/qa/**'
+      - '.github/workflows/**'
 
 permissions:
   contents: read
+
+# Um push novo no mesmo PR cancela a execucao anterior; as manuais nao se cancelam.
+concurrency:
+  group: instalador-casos-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   construir:
@@ -17,6 +37,7 @@ jobs:
           persist-credentials: false
       # So para o caso do app antigo junto do novo: o ultimo commit antes da troca de nome.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: github.event_name != 'pull_request'
         with:
           persist-credentials: false
           ref: 46a17506282070a6e124d2568b4a51efcc056e66
@@ -34,6 +55,8 @@ jobs:
             antigo/src-tauri
       - name: Instaladores e testes
         shell: pwsh
+        env:
+          TODOS: ${{ github.event_name != 'pull_request' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -59,12 +82,14 @@ jobs:
           Construir atual-setup.exe testes.exe @()
           '{"version":"9.9.9"}' | Set-Content versao.json
           Construir novo-setup.exe '' @('--config', 'versao.json')
-          Push-Location antigo
-          bun install --frozen-lockfile
-          Construir antigo-setup.exe testes-antigo.exe @()
-          Pop-Location
-          # Versoes 2.0.0, 2.0.1 e 1.9.9 com chaves descartaveis, para os casos de atualizacao.
-          ./scripts/ensaio-atualizacao.ps1 -Passo construir
+          if ($env:TODOS -eq 'true') {
+            Push-Location antigo
+            bun install --frozen-lockfile
+            Construir antigo-setup.exe testes-antigo.exe @()
+            Pop-Location
+            # Versoes 2.0.0, 2.0.1 e 1.9.9 com chaves descartaveis, para os casos de atualizacao.
+            ./scripts/ensaio-atualizacao.ps1 -Passo construir
+          }
           Get-FileHash "$saida\*" | Format-List Path, Hash
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -72,6 +97,7 @@ jobs:
           path: ${{ runner.temp }}/instaladores
           retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request'
         with:
           name: qa-ensaio-atualizacao
           path: ${{ runner.temp }}/ensaio-atualizacao
@@ -84,27 +110,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso:
-          - admin-apagando
-          - admin-mantendo
-          - comum-outro-admin
-          - executar-como-admin
-          - shell-elevado
-          - sem-area-sistema
-          - sem-area-sem-explorer
-          - mensagem-arquivo-preso
-          - espera-30s
-          - atualizacao
-          - juncoes
-          - duas-contas
-          - antigo-sai
-          - novo-sai
-          - contas
-          - sistema
-          - historico
-          - guia
-          - atualizacao-app
-          - tela-atualizacao
+        # Listas fixas: nada vindo do PR entra aqui.
+        caso: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '["juncoes","atualizacao","admin-apagando"]'
+          || '["admin-apagando","admin-mantendo","comum-outro-admin","executar-como-admin","shell-elevado","sem-area-sistema","sem-area-sem-explorer","mensagem-arquivo-preso","espera-30s","atualizacao","juncoes","duas-contas","antigo-sai","novo-sai","contas","sistema","historico","guia","atualizacao-app","tela-atualizacao"]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -145,4 +155,4 @@ jobs:
         with:
           name: qa-resultado-${{ matrix.caso }}
           path: ${{ runner.temp }}/resultado
-          retention-days: 14
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 14 }}
