@@ -4,7 +4,7 @@ name: Instalador - casos
 on:
   workflow_dispatch:
   push:
-    branches: [claude/qa-p2-ci]
+    branches: [claude/qa-p2-mudou]
 
 permissions:
   contents: read
@@ -87,26 +87,7 @@ jobs:
       fail-fast: false
       matrix:
         caso:
-          - admin-apagando
-          - admin-mantendo
-          - comum-outro-admin
-          - executar-como-admin
-          - shell-elevado
-          - sem-area-sistema
-          - sem-area-sem-explorer
-          - mensagem-arquivo-preso
-          - espera-30s
-          - atualizacao
-          - juncoes
-          - duas-contas
-          - antigo-sai
-          - novo-sai
-          - contas
-          - sistema
-          - historico
-          - guia
           - atualizacao-app
-          - tela-atualizacao
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

@@ -138,6 +138,10 @@ httpd.serve_forever()
   Conferir 'consulta-do-dia: o erro nao apagou o achado' "disponivel $maior" ($v -eq "disponivel $maior") $v
   $web = LigarServidor; Start-Sleep 3
 
+  # QA: versao diferente da vista nao instala.
+  $r = Js "(async () => { try { await __TAURI_INTERNALS__.invoke('instalar_atualizacao', { versao: '0.0.1' }); return 'aceitou' } catch (e) { return e.codigo } })()"
+  Conferir 'versao diferente da vista: recusada sem instalar' 'atualizacao_mudou' ($r.ok -eq 'atualizacao_mudou') "$($r.ok)$($r.erro)"
+  Intacto 'versao diferente da vista'
   # Analise em andamento recusa a atualizacao.
   $r = Js "(async () => { const i = __TAURI_INTERNALS__.invoke; const a = await i('iniciar_analise'); let u = 'aceitou'; try { await i('instalar_atualizacao', { versao: '$maior' }) } catch (e) { u = e.codigo } try { await i('cancelar', { operacaoId: a.analise_id }) } catch {} return u })()"
   Conferir 'analise em andamento: atualizacao recusada' 'atualizacao_bloqueada_por_operacao' ($r.ok -eq 'atualizacao_bloqueada_por_operacao') "$($r.ok)$($r.erro)"
